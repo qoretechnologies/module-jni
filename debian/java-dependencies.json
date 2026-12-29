@@ -94,8 +94,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-mail/2.0.5/angus-mail-2.0.5.jar"
       }
     },
-    "avro-1.12.0.jar": {
-      "coordinate": "org.apache.avro:avro:1.12.0",
+    "avro-1.12.2.jar": {
+      "coordinate": "org.apache.avro:avro:1.12.2",
       "licenses": [
         {
           "distribution": "repo",
@@ -104,13 +104,13 @@
         }
       ],
       "paths": [
-        "qlib/AvroDataProvider/jar/avro-1.12.0.jar"
+        "qlib/AvroDataProvider/jar/avro-1.12.2.jar"
       ],
-      "sha256": "1f5fbfff9b7427d6832cc3031a3c81413d3e21d9e2551847d9231c28493f9492",
+      "sha256": "6522e2a146b859ad158bb024dcc3b0bc826680794a2523b0881dafcbd59ce2df",
       "upstream": {
-        "sha256": "1f5fbfff9b7427d6832cc3031a3c81413d3e21d9e2551847d9231c28493f9492",
-        "size": 713436,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/avro/avro/1.12.0/avro-1.12.0.jar"
+        "sha256": "6522e2a146b859ad158bb024dcc3b0bc826680794a2523b0881dafcbd59ce2df",
+        "size": 733218,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/avro/avro/1.12.2/avro-1.12.2.jar"
       }
     },
     "batik-anim-1.20.jar": {
@@ -3955,10 +3955,10 @@
       "size": 8005,
       "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-mail/2.0.5/angus-mail-2.0.5.pom"
     },
-    "poms/avro-1.12.0.pom": {
-      "sha256": "bf8a0903b9ea69e69bc16a336d68b13c90cb8d8418dfaec35425553c8b5753d6",
-      "size": 8257,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/avro/avro/1.12.0/avro-1.12.0.pom"
+    "poms/avro-1.12.2.pom": {
+      "sha256": "58729d54b51d36ac5f41c2d7fdf9e8521e4cff330f7c5677aaa110d7915695b8",
+      "size": 8261,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/avro/avro/1.12.2/avro-1.12.2.pom"
     },
     "poms/batik-anim-1.20.pom": {
       "sha256": "7d78c901cf214027c63a5cc7ddda203816549690cec743636d0fcc6c380bdd96",
@@ -4995,10 +4995,10 @@
       "size": 490630,
       "url": "https://repo.maven.apache.org/maven2/org/eclipse/angus/angus-mail/2.0.5/angus-mail-2.0.5-sources.jar"
     },
-    "sources/avro-1.12.0-sources.jar": {
-      "sha256": "849c191df0725e414f0b987e3e3fa7fd8841887b8456b649376b6fada4ca3fae",
-      "size": 408830,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/avro/avro/1.12.0/avro-1.12.0-sources.jar"
+    "sources/avro-1.12.2-sources.jar": {
+      "sha256": "2f0ce1e25ea35b542c5dc8087bad960614b549ebe21063d9838f96e1105669af",
+      "size": 426251,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/avro/avro/1.12.2/avro-1.12.2-sources.jar"
     },
     "sources/batik-anim-1.20-sources.jar": {
       "sha256": "90e94bf3dea63de273da99207dabfe3910326063820279f0bd1c9845e7d15864",

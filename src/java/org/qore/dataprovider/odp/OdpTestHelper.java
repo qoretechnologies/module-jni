@@ -153,6 +153,28 @@ public class OdpTestHelper {
     }
 
     /**
+     * Creates an ODP presentation with a slide with a table of one row, which is repeated.
+     *
+     * @param path The path to create the file at
+     * @param rows The number of times the row is given to be repeated
+     */
+    public static void createRepeatedRowOdp(String path, int rows) throws Exception {
+        try (OdfPresentationDocument doc = OdfPresentationDocument.newPresentationDocument()) {
+            OdfContentDom contentDom = doc.getContentDom();
+            removeDefaultSlides(doc);
+            DrawPageElement slide = createSlide(doc, contentDom, "TableSlide");
+            OdfTable table = OdfTable.newTable(doc, 1, 2);
+            table.getCellByPosition(0, 0).setStringValue("a");
+            table.getCellByPosition(1, 0).setStringValue("b");
+            table.getRowByIndex(0).getOdfElement().setTableNumberRowsRepeatedAttribute(rows);
+            DrawFrameElement frame = contentDom.newOdfElement(DrawFrameElement.class);
+            slide.appendChild(frame);
+            frame.appendChild(table.getOdfElement());
+            doc.save(path);
+        }
+    }
+
+    /**
      * Creates an empty ODP presentation (no slides).
      *
      * @param path The path to create the file at

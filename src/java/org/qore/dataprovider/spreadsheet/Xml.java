@@ -32,11 +32,16 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import javax.xml.stream.XMLStreamWriter;
 
+import org.xml.sax.SAXException;
+import org.xml.sax.XMLReader;
+
+import org.qore.dataprovider.format.XmlDocuments;
+
 /**
  * The XML readers and writers of the workbook parts
  *
- * The readers are the JDK's own StAX implementation, which reads a part as a stream, and they read no DTD and resolve
- * no external entity, so a part can make the parser open no file or URL.
+ * The readers are the JDK's own StAX implementation, which reads a part as a stream, and they refuse a document
+ * type declaration and resolve no external entity, so a part can make the parser open no file or URL.
  */
 final class Xml {
     private static final XMLInputFactory IN;
@@ -48,6 +53,7 @@ final class Xml {
         IN.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.FALSE);
         IN.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, Boolean.TRUE);
         IN.setProperty(XMLInputFactory.IS_COALESCING, Boolean.TRUE);
+        XmlDocuments.allowCharacterEntities(IN);
         IN.setXMLResolver((publicID, systemID, baseURI, namespace) -> {
             throw new XMLStreamException("external entities are not resolved");
         });
@@ -60,7 +66,18 @@ final class Xml {
     /** Returns a reader of the given stream */
     static XMLStreamReader reader(InputStream in) throws XMLStreamException {
         synchronized (IN) {
-            return IN.createXMLStreamReader(in);
+            return XmlDocuments.reader(IN, in);
+        }
+    }
+
+    /** Sets the limits of a parser for the characters of character entities; see {@link XmlDocuments} */
+    static void allowCharacterEntities(XMLReader parser) {
+        for (String limit : new String[] {"jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit"}) {
+            try {
+                parser.setProperty(limit, XmlDocuments.MAX_ENTITY_SIZE);
+            } catch (SAXException e) {
+                // a parser of another library, which does not have the limit
+            }
         }
     }
 

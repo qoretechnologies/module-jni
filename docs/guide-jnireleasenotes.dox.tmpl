@@ -12,7 +12,6 @@
       driver and URL, and with a user name, a password and a client certificate that the datasource or the URL gives
       (see @ref jdbc_own_values), also with the \c JdbcDataProvider and \c FlywayDataProvider modules; the new
       @ref jdbc_option_no_process_defaults "no-process-defaults" option makes any connection in this way
-
     - \c OpcUaDataProvider 1.11: the certificate of an OPC UA server is verified by default, a connection without
       protection is made only if \c security_policy is set to \c None, and a server that does not offer the security
       asked for is refused; set \c ssl.keystore.location and \c ssl.truststore.location, or \c security_policy \c None
@@ -34,6 +33,16 @@
       released without a record does not write its file or stream any more, so a provider that is made only to get
       information about it does not replace a file; \c commit() and \c finishCreate() still write a file without records
       (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+    - The @ref avrodataproviderintro "AvroDataProvider", @ref odpdataproviderintro "OdpDataProvider" and
+      @ref odtdataproviderintro "OdtDataProvider" modules have limits for the size of the documents that they read: a
+      document of more than 256 MiB, or that expands to more than 1 GiB or has more than 20,000,000 elements, is now
+      refused; the limits, which are lower for code in a sandbox, are set with options and with the new
+      @ref documentinputlimitsintro "DocumentInputLimits" module; AvroDataProvider uses Avro 1.12.2
+    - The @ref odpdataproviderintro "OdpDataProvider" and @ref odtdataproviderintro "OdtDataProvider" modules read the
+      cells of a table after a merged cell, which were missing before; see the release notes of the modules
+    - Fixed: documents with more than 100,000 characters that XML has as entities, such as "&amp;", are read with Java 24
+      and later as well, by the data providers for spreadsheets, Word templates, OPC UA NodeSet2 files and reports
+      (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
     - Fixed: if the system cannot start the native cleanup thread, the jni module reports a load error instead of
       terminating the process (<a href="https://github.com/qoretechnologies/qore/issues/9069">issue 9069</a>)
     - fixed JdbcDataProvider to roll back an open transaction before it closes its connection, if the caller turned

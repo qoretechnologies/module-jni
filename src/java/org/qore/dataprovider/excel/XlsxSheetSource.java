@@ -49,6 +49,7 @@ import org.apache.poi.xssf.usermodel.XSSFRelation;
 import org.apache.poi.xssf.usermodel.XSSFRichTextString;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
+import org.qore.dataprovider.format.XmlDocuments;
 import org.qore.jni.Hash;
 
 import javax.xml.stream.XMLInputFactory;
@@ -114,7 +115,7 @@ final class XlsxSheetSource implements SheetSource {
     private boolean date1904;
     // whether each cell style has a date format, by style index
     private final HashMap<Integer, Boolean> date_styles = new HashMap<Integer, Boolean>();
-    private final XMLInputFactory xml_factory = XMLHelper.newXMLInputFactory();
+    private final XMLInputFactory xml_factory = newXMLInputFactory();
     // true if the formula text of the cells is read
     private boolean read_formulas = false;
     // the names of the sheets of the workbook in order and the 0-based position of the selected sheet among them
@@ -249,7 +250,7 @@ final class XlsxSheetSource implements SheetSource {
     static ArrayList<String> getSheetNames(File file) throws IOException, InvalidFormatException {
         OPCPackage pkg = openPackage(file);
         try {
-            WorkbookInfo info = readWorkbook(pkg, XMLHelper.newXMLInputFactory());
+            WorkbookInfo info = readWorkbook(pkg, newXMLInputFactory());
             ArrayList<String> rv = new ArrayList<String>();
             for (SheetInfo sheet : info.sheets) {
                 rv.add(sheet.name);
@@ -268,7 +269,7 @@ final class XlsxSheetSource implements SheetSource {
     static ArrayList<Hash> getWorksheetInfo(File file) throws IOException, InvalidFormatException {
         OPCPackage pkg = openPackage(file);
         try {
-            WorkbookInfo info = readWorkbook(pkg, XMLHelper.newXMLInputFactory());
+            WorkbookInfo info = readWorkbook(pkg, newXMLInputFactory());
             ArrayList<Hash> rv = new ArrayList<Hash>();
             for (SheetInfo sheet : info.sheets) {
                 Hash h = new Hash();
@@ -290,7 +291,7 @@ final class XlsxSheetSource implements SheetSource {
     static ArrayList<String[]> getDefinedNames(File file) throws IOException, InvalidFormatException {
         OPCPackage pkg = openPackage(file);
         try {
-            return readWorkbook(pkg, XMLHelper.newXMLInputFactory()).names;
+            return readWorkbook(pkg, newXMLInputFactory()).names;
         } finally {
             pkg.revert();
         }
@@ -461,7 +462,7 @@ final class XlsxSheetSource implements SheetSource {
 
         ArrayList<String[]> sheets = new ArrayList<String[]>();
         try (InputStream in = info.part.getInputStream()) {
-            XMLStreamReader xr = factory.createXMLStreamReader(in);
+            XMLStreamReader xr = XmlDocuments.reader(factory, in);
             try {
                 int depth = 0;
                 boolean in_sheets = false;
@@ -540,12 +541,19 @@ final class XlsxSheetSource implements SheetSource {
         return info;
     }
 
+    // the factory of POI, which reads no DTD
+    private static XMLInputFactory newXMLInputFactory() {
+        XMLInputFactory factory = XMLHelper.newXMLInputFactory();
+        XmlDocuments.allowCharacterEntities(factory);
+        return factory;
+    }
+
     /**
      * Reads the shared strings table; each string has the value that XSSFRichTextString.getString() gives for it
      */
     private void readSharedStrings(PackagePart part) throws IOException {
         try (InputStream in = part.getInputStream()) {
-            XMLStreamReader xr = xml_factory.createXMLStreamReader(in);
+            XMLStreamReader xr = XmlDocuments.reader(xml_factory, in);
             try {
                 while (xr.hasNext()) {
                     if (xr.next() == XMLStreamConstants.START_ELEMENT && NS_MAIN.equals(xr.getNamespaceURI())
@@ -943,7 +951,7 @@ final class XlsxSheetSource implements SheetSource {
         XlsxRowReader() throws IOException {
             in = sheet_part.getInputStream();
             try {
-                xr = xml_factory.createXMLStreamReader(in);
+                xr = XmlDocuments.reader(xml_factory, in);
             } catch (XMLStreamException e) {
                 closeInput(e);
                 throw new IOException("invalid worksheet XML: " + e.getMessage(), e);

@@ -72,6 +72,7 @@ class WordTemplateTest inherits QUnit::Test {
         FileLocationHandler::registerHandler("docxtestdest", dest);
         addTestCase("discover required mappings", \discover());
         addTestCase("render and reopen approved letter", \render());
+        addTestCase("text with character entities", \entityText());
         addTestCase("validate mappings before opening output", \mappingErrors());
         addTestCase("reject unsupported document features", \documentErrors());
         addTestCase("apply the Word sandbox policy to template requests", \sandboxPolicy());
@@ -112,6 +113,17 @@ class WordTemplateTest inherits QUnit::Test {
         FileLocationHandler::writeFileToLocation(dir.path + "/zero.docx", empty.data);
         packageCheck("verify");
         assertEq(original, ReadOnlyFile::readBinaryFile(fixture));
+    }
+
+    #! A document with more character entities than Java 24 and later allow is read (qore#9932)
+    entityText() {
+        auto filled = runAction("fill-template", {
+            "template_data": original,
+            "mappings": Mappings + {"customer": strmul("&", 110000)},
+        });
+        # the text of the filled document is not a template any more, but the whole document is parsed
+        assertThrows("WORD-TEMPLATE-ERROR", "no .*(field|control|mapping)", \runAction(),
+            ("inspect-template", {"template_data": filled.data}));
     }
 
     mappingErrors() {

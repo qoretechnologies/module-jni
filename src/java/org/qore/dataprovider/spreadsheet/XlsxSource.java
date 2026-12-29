@@ -23,6 +23,7 @@ package org.qore.dataprovider.spreadsheet;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PushbackInputStream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
@@ -31,6 +32,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
@@ -39,8 +41,15 @@ import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.BuiltinFormats;
 import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.util.XMLHelper;
 import org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable;
 import org.apache.poi.xssf.eventusermodel.XSSFReader;
+
+import org.qore.dataprovider.format.XmlDocuments;
+
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.XMLReader;
 
 /**
  * The worksheets of an Excel 2007+ (.xlsx) workbook, read from memory as a stream
@@ -169,13 +178,40 @@ final class XlsxSource extends SheetSource {
         return sheets;
     }
 
+    /** The shared strings, read with POI's parser without its limit for text with character entities */
+    private static final class SharedStringTable extends ReadOnlySharedStringsTable {
+        SharedStringTable(OPCPackage pkg) throws IOException, SAXException {
+            super(pkg, false);
+        }
+
+        // called by the constructor of the base class
+        @Override
+        public void readFrom(InputStream in) throws IOException, SAXException {
+            PushbackInputStream data = new PushbackInputStream(in, 1);
+            int first = data.read();
+            if (first < 0) {
+                return;
+            }
+            data.unread(first);
+            XMLReader parser;
+            try {
+                parser = XMLHelper.newXMLReader();
+            } catch (ParserConfigurationException e) {
+                throw new IOException("no parser for the shared strings: " + e.getMessage(), e);
+            }
+            Xml.allowCharacterEntities(parser);
+            parser.setContentHandler(this);
+            parser.parse(new InputSource(data));
+        }
+    }
+
     @Override
     void openSheet(int index) throws IOException {
         closeSheet();
         if (sst == null) {
             try {
-                sst = new ReadOnlySharedStringsTable(pkg, false);
-            } catch (org.xml.sax.SAXException e) {
+                sst = new SharedStringTable(pkg);
+            } catch (SAXException e) {
                 throw new IOException("the shared strings of the workbook cannot be read: " + e.getMessage(), e);
             }
         }
@@ -372,11 +408,14 @@ final class XlsxSource extends SheetSource {
                 } catch (NumberFormatException e) {
                     throw new IOException("cell " + where + " has an invalid shared string index \"" + v + "\"");
                 }
-                if (idx < 0 || idx >= sst.getCount()) {
+                // the attributes of the table with the number of its strings are optional and can be wrong
+                try {
+                    return sst.getItemAt(idx).getString();
+                } catch (IllegalStateException | IndexOutOfBoundsException e) {
+                    // the message of POI has all strings of the table
                     throw new IOException("cell " + where + " refers to shared string " + idx + ", which the "
                         + "workbook does not have");
                 }
-                return sst.getItemAt(idx).getString();
             }
             case "str":
                 return v;
@@ -467,8 +506,9 @@ final class XlsxSource extends SheetSource {
         return sb.toString();
     }
 
-    // returns true if the given style is a date format
-    private boolean isDateStyle(String s) {
+    // returns true if the given style is a date format; throws an exception if the styles have a document type
+    // declaration
+    private boolean isDateStyle(String s) throws IOException {
         int idx;
         try {
             idx = Integer.parseInt(s.trim());
@@ -480,14 +520,16 @@ final class XlsxSource extends SheetSource {
             return rv;
         }
         if (!styles_read) {
-            styles_read = true;
             try {
                 readStyles();
+            } catch (XmlDocuments.DocumentTypeException e) {
+                throw new IOException("the styles of the workbook cannot be read: " + e.getMessage(), e);
             } catch (Exception e) {
                 // a workbook whose styles cannot be read has no date formats
                 xf_formats.clear();
                 num_formats.clear();
             }
+            styles_read = true;
         }
         boolean date = false;
         if (idx >= 0 && idx < xf_formats.size()) {

@@ -1,0 +1,568 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+
+/*  OdfReader.qtest Copyright 2026 Qore Technologies, s.r.o.
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+*/
+
+%modern
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires QUnit
+%requires FsUtil
+%requires Util
+%requires DataProvider
+%requires jni
+%requires DocumentInputLimits
+%requires OdtDataProvider
+%requires OdpDataProvider
+
+# Add classpaths for the test helper - uses OdsDataProvider jars for shared ODF dependencies
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-odt.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-odp.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/odfdom-java-0.13.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/xercesImpl-2.12.2.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/serializer-2.7.3.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-lang3-3.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-compress-1.28.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-codec-1.19.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-io-2.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-logging-1.3.5.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-collections-3.2.2.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-collections4-4.4.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-csv-1.10.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-validator-1.10.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-beanutils-1.11.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-digester-2.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/commons-cli-1.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/slf4j-api-1.7.30.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/slf4j-nop-1.7.30.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/json-20261213.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/bcprov-jdk18on-1.87.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/caffeine-3.1.8.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/checker-qual-3.37.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/error_prone_annotations-2.21.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/collection-0.7.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/java-rdfa-1.0.0-BETA1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/jena-core-4.10.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/jena-base-4.10.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/jena-iri-4.10.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/OdsDataProvider/jar/RoaringBitmap-1.0.0.jar
+%module-cmd(jni) import org.qore.dataprovider.odt.OdtTestHelper
+%module-cmd(jni) import org.qore.dataprovider.odt.OdtIterator
+%module-cmd(jni) import org.qore.dataprovider.odp.OdpIterator
+%module-cmd(jni) import org.qore.dataprovider.odp.OdpTestHelper
+
+%exec-class OdfReaderTest
+
+public class OdfReaderTest inherits QUnit::Test {
+    private {
+        const Namespaces = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
+            "xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" "
+            "xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" "
+            "xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" "
+            "xmlns:presentation=\"urn:oasis:names:tc:opendocument:xmlns:presentation:1.0\" "
+            "xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" "
+            "xmlns:meta=\"urn:oasis:names:tc:opendocument:xmlns:meta:1.0\" "
+            "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"";
+        const Spaces = "<text:s text:c=\"2000000000\"/>";
+        const Deflated = 8;
+        #! the levels of elements above the content of a text
+        const Above = 3;
+    }
+
+    constructor() : Test("OdfReaderTest", "1.0", \ARGV) {
+        addTestCase("paragraphs", \paragraphTest());
+        addTestCase("merged cells", \mergedTest());
+        addTestCase("forms of tables", \tableTest());
+        addTestCase("tables in tables", \nestedTableTest());
+        addTestCase("full text", \fullTextTest());
+        addTestCase("slides", \slideTest());
+        addTestCase("levels", \depthTest());
+        addTestCase("namespaces", \namespaceTest());
+        addTestCase("repetitions", \repeatTest());
+        addTestCase("characters of all parts", \characterTest());
+        addTestCase("embedded documents", \embeddedTest());
+        addTestCase("errors", \errorTest());
+        addTestCase("archives", \archiveTest());
+        addTestCase("an iterator that is closed", \closeTest());
+        set_return_value(main());
+    }
+
+    private string content(string body, string type = "text") {
+        return sprintf("<office:document-content %s><office:body><office:%s>%s</office:%s></office:body>"
+            "</office:document-content>", Namespaces, type, body, type);
+    }
+
+    private binary odt(string body, *hash<string, string> parts) {
+        list<string> l = ("content.xml", content(body));
+        map l += ($1.key, $1.value), parts.pairIterator();
+        return OdtTestHelper::createPackage(l, Deflated);
+    }
+
+    private binary odp(string body, *hash<string, string> parts) {
+        list<string> l = ("content.xml", content(body, "presentation"));
+        map l += ($1.key, $1.value), parts.pairIterator();
+        return OdtTestHelper::createPackage(l, Deflated);
+    }
+
+    private list<auto> all(object it) {
+        on_exit it.close();
+        list<auto> rv = ();
+        while (it.next()) {
+            assertTrue(it.valid());
+            rv += it.getValue();
+        }
+        assertFalse(it.valid());
+        assertEq(rv.size(), it.getCount());
+        assertThrows("INVALID-ITERATOR", \it.getValue());
+        return rv;
+    }
+
+    private OdtIterator iterator(binary data, string mode, int index, int max_items = 20000000,
+        int max_bytes = 33554432) {
+        return new OdtIterator(new BinaryInputStream(data), mode, index, 268435456, max_bytes, max_items);
+    }
+
+    private list<auto> table(string body, int index = 0) {
+        return all(iterator(odt(body), "table", index));
+    }
+
+    # the text is limited so that a test does not need a large Java heap
+    private string text(binary data) {
+        return OdtIterator::getFullText(new BinaryInputStream(data), 268435456, 32 * 1024 * 1024, 20000000);
+    }
+
+    private string cells(string row) {
+        return "<table:table-row>" + row + "</table:table-row>";
+    }
+
+    private string cell(string text, string attributes = "") {
+        return sprintf("<table:table-cell %s><text:p>%s</text:p></table:table-cell>", attributes, text);
+    }
+
+    private string columns(int n) {
+        return sprintf("<table:table-column table:number-columns-repeated=\"%d\"/>", n);
+    }
+
+    paragraphTest() {
+        string body = "<text:p>a<text:span>b<text:span>c</text:span></text:span> "
+            "<text:a xlink:href=\"http://h\">d</text:a>"
+            "<text:s/>e<text:s text:c=\"3\"/>f<text:tab/>g<text:line-break/>"
+            "h&amp;<![CDATA[<i>]]><!-- no -->j</text:p>\n"
+            "<text:p>  </text:p><text:p/><text:h>k</text:h><text:h text:outline-level=\"3\">l</text:h>"
+            "<text:p>m<office:annotation><text:p>no</text:p></office:annotation>n<draw:frame><draw:text-box><text:p>no"
+            "</text:p></draw:text-box></draw:frame></text:p>"
+            "<text:list><text:list-item><text:p>no</text:p></text:list-item>"
+            "</text:list>";
+        assertEq((
+            {"text": "abc d e   f\tg\nh&<i>j", "style": "Normal"},
+            {"text": "k", "style": "Heading1"},
+            {"text": "l", "style": "Heading3"},
+            {"text": "mn", "style": "Normal"},
+        ), all(iterator(odt(body), "paragraphs", 0)));
+        assertEq((), all(iterator(odt(""), "paragraphs", 0)));
+    }
+
+    mergedTest() {
+        # the cells after a merged one are read, and the cells under it are empty
+        string merged = "table:number-columns-spanned=\"2\"";
+        list<hash<auto>> expected = (
+            {"Column1": "a", "Column2": "", "Column3": "b", "Column4": "c"},
+            {"Column1": "1", "Column2": "2", "Column3": "3", "Column4": "4"},
+        );
+        string plain = cells(cell("1") + cell("2") + cell("3") + cell("4"));
+        assertEq(expected, table("<table:table>" + columns(4) + cells(cell("a", merged) + "<table:covered-table-cell/>"
+            + cell("b") + cell("c")) + plain + "</table:table>"));
+        assertEq(({"Column1": "a", "Column2": "", "Column3": "", "Column4": "c"},), table("<table:table>" + columns(4)
+            + cells(cell("a", merged) + "<table:covered-table-cell table:number-columns-repeated=\"2\"/>" + cell("c"))
+            + "</table:table>"));
+        # over two rows
+        assertEq(({"Column1": "a", "Column2": "b"}, {"Column1": "", "Column2": "c"}), table("<table:table>" + columns(2)
+            + cells(cell("a", "table:number-rows-spanned=\"2\"") + cell("b"))
+            + cells("<table:covered-table-cell/>" + cell("c")) + "</table:table>"));
+        # as headers
+        OdtIterator it = iterator(odt("<table:table>" + columns(3) + cells(cell(" x ", merged)
+            + "<table:covered-table-cell/>" + cell("y")) + cells(cell("1") + cell("2") + cell("3")) + "</table:table>"),
+            "table", 0);
+        it.setHeaderRow(True);
+        assertEq(({"x": "1", "": "2", "y": "3"},), all(it));
+        # the whole text has them as well, and what follows the table
+        assertEq("a\t\t\rb\t\t\r\rx", text(odt("<table:table>" + columns(2)
+            + cells(cell("a", merged) + "<table:covered-table-cell/>") + cells(cell("b") + cell("")) + "</table:table>"
+            "<text:p>x</text:p>")));
+    }
+
+    tableTest() {
+        hash<auto> ab = {"Column1": "a", "Column2": "b"};
+        string row = cells(cell("a") + cell("b"));
+        foreach hash<auto> i in ({
+            "columns in groups": "<table:table-header-columns><table:table-column/></table:table-header-columns>"
+                "<table:table-column-group><table:table-columns><table:table-column/></table:table-columns>"
+                "</table:table-column-group>" + row,
+            "header rows": columns(2) + "<table:table-header-rows>" + row + "</table:table-header-rows>",
+            "rows in groups": columns(2) + "<table:table-row-group><table:table-rows>" + row + "</table:table-rows>"
+                "</table:table-row-group>",
+            "no columns": row,
+            "more cells than columns": columns(2) + cells(cell("a") + cell("b") + cell("c")),
+            "more repetitions than columns": columns(2) + cells(cell("a") + cell("b",
+                "table:number-columns-repeated=\"9\"")),
+            "other elements": "<office:forms><x/></office:forms>" + columns(2) + "<text:soft-page-break/>" + row,
+            "paragraphs in a cell": columns(2)
+                + cells("<table:table-cell><text:p/><text:p>a</text:p></table:table-cell>"
+                + cell("b")),
+            "invalid repetitions": columns(2) + "<table:table-row table:number-rows-repeated=\"x\">"
+                + cell("a", "table:number-columns-repeated=\"-1\"") + cell("b", "table:number-columns-repeated=\"0\"")
+                + "</table:table-row>",
+        }.pairIterator()) {
+            assertEq((ab,), table("<table:table>" + i.value + "</table:table>"), i.key);
+            assertEq("a\tb\t\r", text(odt("<table:table>" + i.value + "</table:table>")), i.key);
+        }
+        # a row with too few cells has all columns
+        assertEq(({"Column1": "a", "Column2": "", "Column3": ""},), table("<table:table>" + columns(3)
+            + cells(cell("a")) + "</table:table>"));
+        # which table; one in a section is not counted
+        string two = "<text:section><table:table>" + cells(cell("no")) + "</table:table></text:section><table:table>"
+            + cells(cell("1")) + "</table:table><text:p>x</text:p><table:table>" + cells(cell("2")) + "</table:table>";
+        assertEq(({"Column1": "1"},), table(two, 0));
+        assertEq(({"Column1": "2"},), table(two, 1));
+        assertEq((), table(two, 2));
+        assertEq((), table(two, -1));
+        assertEq(2, OdtIterator::getTableCount(new BinaryInputStream(odt(two))));
+    }
+
+    nestedTableTest() {
+        # the columns of a table in the first row are not columns of the table
+        string inner = "<table:table>" + columns(5) + cells(cell("i") + cell("j")) + "</table:table>";
+        string body = "<table:table>" + columns(2) + cells("<table:table-cell>" + inner + "</table:table-cell>"
+            + cell("b"))
+            + cells(cell("c") + cell("d")) + "</table:table><text:p>end</text:p>";
+        assertEq(({"Column1": "ij", "Column2": "b"}, {"Column1": "c", "Column2": "d"}), table(body));
+        assertEq("ij\tb\t\rc\td\t\r\rend", text(odt(body)));
+    }
+
+    fullTextTest() {
+        string page = "<style:master-page style:name=\"%s\"><style:header><text:p>%s</text:p></style:header>"
+            "</style:master-page>";
+        string styles = sprintf("<office:document-styles %s><office:master-styles>" + page + page
+            + "</office:master-styles></office:document-styles>", Namespaces, "A", "head", "B", "no");
+        string meta = sprintf("<office:document-meta %s><office:meta><dc:title>title</dc:title><meta:keyword>key"
+            "</meta:keyword></office:meta></office:document-meta>", Namespaces);
+        string body = "<text:tracked-changes><text:p>no</text:p></text:tracked-changes><text:p>a<text:s text:c=\"2\"/>b"
+            "<text:tab/><text:line-break/><text:a xlink:href=\"http://h/\">link</text:a></text:p>"
+            "<text:list><text:list-item>"
+            "<text:p>item</text:p></text:list-item></text:list><office:annotation><dc:creator>me</dc:creator>"
+            "</office:annotation>";
+        string expected = "\ra  b\t\rhttp://h/link\ritem\rme";
+        assertEq(expected, text(odt(body)));
+        assertEq(expected + "\rhead", text(odt(body, {"styles.xml": styles})));
+        assertEq(expected + "\rhead\rtitle\rkey", text(odt(body, {"styles.xml": styles, "meta.xml": meta})));
+        assertEq("\rhead", OdpIterator::getFullText(new BinaryInputStream(odp("", {"styles.xml": styles}))));
+    }
+
+    slideTest() {
+        string box = "<draw:text-box><text:p>%s</text:p><text:p>%s</text:p></draw:text-box>";
+        string title = " presentation:class=\"title\"";
+        string body = "<draw:page draw:name=\"n\">"
+            "<draw:frame" + title + ">" + sprintf(box, "t1", "t2") + "</draw:frame>"
+            "<draw:frame" + title + ">" + sprintf(box, "no", "no") + "</draw:frame>"
+            "<draw:frame presentation:class=\"footer\">" + sprintf(box, "no", "no") + "</draw:frame>"
+            "<draw:frame>" + sprintf(box, "a<text:s text:c=\"4\"/>b", "c<text:tab/>d<text:line-break/>e")
+                + "</draw:frame>"
+            "<draw:frame>" + sprintf(box, " ", " ") + "</draw:frame>"
+            "<draw:frame><draw:text-box/>" + sprintf(box, "f", "g")
+                + "<draw:text-box><text:p>h<draw:frame><draw:text-box/>"
+                "</draw:frame></text:p></draw:text-box></draw:frame>"
+            "<presentation:notes><draw:frame><draw:text-box><text:p> note </text:p></draw:text-box></draw:frame>"
+            "</presentation:notes></draw:page><draw:page/>";
+        binary data = odp(body);
+        assertEq((
+            {
+                "slide_number": 1, "title": "t1\nt2", "body": "a b\nc\td\ne\nf\ng\nh", "notes": "note", "layout": "n",
+            },
+            {"slide_number": 2, "title": "", "body": "", "notes": "", "layout": ""},
+        ), all(new OdpIterator(new BinaryInputStream(data), "slides", 0, 0)));
+        assertEq(2, OdpIterator::getSlideCount(new BinaryInputStream(data)));
+
+        # the tables of all frames of a slide are counted
+        string t = "<draw:frame><table:table>" + cells(cell("%s")) + "</table:table></draw:frame>";
+        data = odp("<draw:page/><draw:page>" + sprintf(t, "1") + "<draw:frame/>" + sprintf(t, "2") + "</draw:page>");
+        assertEq(0, OdpIterator::getTableCount(new BinaryInputStream(data), 0));
+        assertEq(2, OdpIterator::getTableCount(new BinaryInputStream(data), 1));
+        assertEq(0, OdpIterator::getTableCount(new BinaryInputStream(data), 2));
+        assertEq(0, OdpIterator::getTableCount(new BinaryInputStream(data), -1));
+        foreach list<auto> l in ((1, 0, "1"), (1, 1, "2"), (1, 2, NOTHING), (0, 0, NOTHING), (2, 0, NOTHING), (-1, 0,
+            NOTHING),
+                (1, -1, NOTHING)) {
+            assertEq(l[2] ? ({"Column1": l[2]},) : (), all(new OdpIterator(new BinaryInputStream(data), "table", l[0],
+                l[1])),
+                sprintf("%y", l));
+        }
+    }
+
+    depthTest() {
+        code nested = string sub (string tag, int n, string inner = "x") {
+            return strmul("<" + tag + ">", n) + inner + strmul("</" + tag + ">", n);
+        };
+        int max = 512 - Above;
+        string row = "<table:table><table:table-row><table:table-cell>%s</table:table-cell>"
+            "</table:table-row></table:table>";
+        string slide = "<draw:page><draw:frame><draw:text-box>%s</draw:text-box></draw:frame></draw:page>";
+        foreach hash<auto> i in ({
+            "paragraph": sub (int n) {
+                assertEq("x", all(iterator(odt("<text:p>" + nested("text:span", n - 1) + "</text:p>"), "paragraphs",
+                    0))[0].text);
+            },
+            "skipped": sub (int n) {
+                assertEq((), all(iterator(odt(nested("text:list", n)), "paragraphs", 0)));
+            },
+            "cell": sub (int n) { assertEq("x", table(sprintf(row, nested("text:span", n - 3)))[0].Column1); },
+            "full text": sub (int n) { assertEq("x", text(odt(nested("text:section", n)))); },
+            "slide": sub (int n) {
+                assertEq("x", all(new OdpIterator(new BinaryInputStream(odp(sprintf(slide, nested("text:span",
+                    n - 3)))),
+                    "slides", 0, 0))[0].body);
+            },
+            "number of tables": sub (int n) {
+                assertEq(0, OdtIterator::getTableCount(new BinaryInputStream(odt(nested("text:section", n)))));
+            },
+        }.pairIterator()) {
+            i.value(max);
+            assertThrows("INPUT-LIMIT-ERROR", "512 levels", i.value, max + 1, i.key);
+            assertThrows("INPUT-LIMIT-ERROR", "512 levels", i.value, 200000, i.key);
+        }
+        # the levels go on in embedded documents
+        string object = "<draw:object xlink:href=\"Object 1\"/>";
+        code embedded = string sub (int outer, int n) {
+            return text(odt(nested("text:section", outer, object),
+                {"Object 1/content.xml": content(nested("text:section", n))}));
+        };
+        assertEq("x", embedded(200, 512 - Above * 2 - 201));
+        assertThrows("INPUT-LIMIT-ERROR", "512 levels", embedded, (200, 512 - Above * 2 - 200));
+        # and end with it, also where a part is not read to its end
+        assertEq(strmul("\rh", 300), text(odt(strmul(object, 300), {
+            "Object 1/content.xml": content(""),
+            "Object 1/styles.xml": "<a><style:master-page " + Namespaces
+                + "><text:p>h</text:p></style:master-page><b/></a>",
+        })));
+        assertEq("xx", text(odt(nested("text:section", 400, object) + nested("text:section", 400, object),
+            {"Object 1/content.xml": content(nested("text:section", 50))})));
+    }
+
+    namespaceTest() {
+        # a namespace declaration is an item as an attribute is
+        string tag = "<text:p";
+        for (int i = 0; i < 100; ++i) {
+            tag += sprintf(" xmlns:n%d=\"u%d\"", i, i);
+        }
+        binary data = odt(strmul(tag + ">x</text:p>", 100));
+        assertEq(100, all(iterator(data, "paragraphs", 0, 10200)).size());
+        assertThrows("INPUT-LIMIT-ERROR", "max_items", sub () { all(iterator(data, "paragraphs", 0, 10050)); });
+        # the parser has the same limits with every release of Java
+        tag = "<text:p";
+        for (int i = 0; i < 5000; ++i) {
+            tag += sprintf(" a%d=\"\"", i);
+        }
+        assertEq("x", all(iterator(odt(tag + ">x</text:p>"), "paragraphs", 0))[0].text);
+        string many = strmul("&amp;&lt;", 3000000);
+        assertEq(6000000, all(iterator(odt("<text:p>" + many + "</text:p>"), "paragraphs", 0))[0].text.size());
+    }
+
+    repeatTest() {
+        code t = binary sub (string row, string attributes) {
+            return odt(sprintf("<table:table>%s<table:table-row %s>%s</table:table-row></table:table>", columns(10),
+                attributes,
+                row));
+        };
+        # 100 rows of 10 cells, and the rows themselves
+        binary data = t(cell("x", "table:number-columns-repeated=\"10\""), "table:number-rows-repeated=\"100\"");
+        assertEq(100, all(iterator(data, "table", 0, 1130)).size());
+        assertThrows("INPUT-LIMIT-ERROR", "max_items", sub () { all(iterator(data, "table", 0, 1090)); });
+        # rows without cells
+        data = t("", "table:number-rows-repeated=\"2000000000\"");
+        assertThrows("INPUT-LIMIT-ERROR", "max_items", sub () { iterator(data, "table", 0).next(); });
+        assertThrows("INPUT-LIMIT-ERROR", "max_items", \text(), data);
+        # the columns of a row without cells
+        data = odt("<table:table>" + columns(2000000000) + columns(2000000000) + cells("") + "</table:table>");
+        assertThrows("INPUT-LIMIT-ERROR", "max_items", sub () { iterator(data, "table", 0).next(); });
+        # numbers whose product is 0 in 64 bits
+        data = odt("<table:table>" + strmul(columns(1073741824), 1024) + "<table:table-row "
+            "table:number-rows-repeated=\"16777216\"/></table:table>");
+        assertThrows("INPUT-LIMIT-ERROR", "max_items", sub () { iterator(data, "table", 0).next(); });
+        # the characters of repeated cells
+        data = t(cell(strmul("x", 1000), "table:number-columns-repeated=\"10\""), "table:number-rows-repeated=\"100\"");
+        assertEq(100, all(iterator(data, "table", 0, 20000, 1010000)).size());
+        assertThrows("INPUT-LIMIT-ERROR", "max_uncompressed_size", sub () { all(iterator(data, "table", 0, 20000,
+            990000)); });
+    }
+
+    characterTest() {
+        string page = sprintf("<office:document-styles %s><office:master-styles><style:master-page><text:p>%s</text:p>"
+            "</style:master-page></office:master-styles></office:document-styles>", Namespaces, Spaces);
+        string meta = sprintf("<office:document-meta %s><office:meta><dc:title>%s</dc:title></office:meta>"
+            "</office:document-meta>", Namespaces, Spaces);
+        string p = "<text:p>" + Spaces + "</text:p>";
+        foreach hash<auto> i in ({
+            "content": odt(p),
+            "styles": odt("", {"styles.xml": page}),
+            "properties": odt("", {"meta.xml": meta}),
+            "cell": odt("<table:table><table:table-row><table:table-cell>" + p + "</table:table-cell></table:table-row>"
+                "</table:table>"),
+            "embedded": odt("<draw:object xlink:href=\"o\"/>", {"o/content.xml": content(p)}),
+            "embedded styles": odt("<draw:object xlink:href=\"o\"/>", {"o/content.xml": content(""),
+                "o/styles.xml": page}),
+            "embedded properties": odt("<draw:object xlink:href=\"o\"/>", {
+                "o/content.xml": content(""), "o/meta.xml": meta,
+            }),
+        }.pairIterator()) {
+            assertGt(i.value.size(), 3000, i.key);
+            assertThrows("INPUT-LIMIT-ERROR", "max_uncompressed_size", \text(), i.value, i.key);
+        }
+        # link targets count as text
+        binary data = odt("<text:p><text:a xlink:href=\"" + strmul("h", 5000) + "\"/>" + strmul("t", 5000)
+            + "</text:p>");
+        code limited = int sub (int max) {
+            return OdtIterator::getFullText(new BinaryInputStream(data), 100000, max, 1000).size();
+        };
+        assertEq(10001, limited(12000));
+        assertThrows("INPUT-LIMIT-ERROR", "bytes", limited, 10500);
+        data = odt("<table:table>" + columns(10) + "<table:table-row>" + cell(strmul("x", 5000),
+            "table:number-columns-repeated=\"10\"") + "</table:table-row></table:table>");
+        # read once, the repetitions, and the whole text
+        assertEq(50011, limited(105011));
+        assertThrows("INPUT-LIMIT-ERROR", "characters", limited, 105010);
+        # what the parts expand to counts for all parts together, also if a part is read again
+        data = odt("<text:p/>" + strmul("<draw:object xlink:href=\"o\"/>", 10), {"o/content.xml": content(
+            "<!--" + strmul("x", 5000) + "-->")});
+        assertEq(1, limited(100000));
+        assertThrows("INPUT-LIMIT-ERROR", "bytes", limited, 50000);
+        # other modes
+        assertThrows("INPUT-LIMIT-ERROR", "max_uncompressed_size", sub () { all(iterator(odt(p), "paragraphs", 0)); });
+        assertThrows("INPUT-LIMIT-ERROR", "max_uncompressed_size", sub () {
+            all(iterator(odt("<table:table><table:table-row><table:table-cell>" + p
+                + "</table:table-cell></table:table-row>"
+                "</table:table>"), "table", 0));
+        });
+    }
+
+    embeddedTest() {
+        string object = "<text:p>a<draw:object xlink:href=\"%s\"/>b</text:p>";
+        foreach hash<auto> i in ({
+            "Object 1": "\ra\rinb", "./Object 1": "\ra\rinb", "./Object 1/": "\ra\rinb", "x/../Object 1": "\ra\rinb",
+            "Object 2": "\rab", "../Object 1": "\rab", "http://h/Object 1": "\rab", "": NOTHING,
+        }.pairIterator()) {
+            binary data = odt(sprintf(object, i.key), {"Object 1/content.xml": content("<text:p>in</text:p>")});
+            if (i.value) {
+                assertEq(i.value, text(data), i.key);
+            } else {
+                # the document itself
+                assertThrows("INPUT-LIMIT-ERROR", "10 levels", \text(), data, i.key);
+            }
+        }
+        # each document has its own styles
+        string page = "<a><style:master-page " + Namespaces + "><text:p>%s</text:p></style:master-page></a>";
+        assertEq("\ra\rin\rtwob\rone", text(odt(sprintf(object, "x"), {
+            "styles.xml": sprintf(page, "one"), "x/content.xml": content("<text:p>in</text:p>"),
+            "x/styles.xml": sprintf(page, "two"),
+        })));
+        # a link in an embedded document is relative to it
+        assertEq("\ra\ra\rinbb", text(odt(sprintf(object, "x"), {
+            "x/content.xml": content(sprintf(object, "y")), "x/y/content.xml": content("<text:p>in</text:p>"),
+        })));
+        # an object that cannot be read, and a formula, have no text
+        foreach string s in ("<x", "", "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math>",
+                "<!DOCTYPE x SYSTEM \"x\"><x/>") {
+            assertEq("\rab\rc", text(odt(sprintf(object, "x") + "<text:p>c</text:p>", {"x/content.xml": s})), s);
+        }
+    }
+
+    errorTest() {
+        foreach hash<auto> i in ({
+            "no part": (("mimetype", "x"), "content\\.xml"),
+            "empty": (("content.xml", ""), "XML"),
+            "not closed": (("content.xml", "<office:document-content " + Namespaces + "><office:body><office:text>"),
+                "XML"),
+            "no body": (("content.xml", "<office:document-content " + Namespaces + "/>"), "office:text"),
+            "another kind": (("content.xml", content("", "spreadsheet")), "another kind"),
+            "a document type": (("content.xml", "<!DOCTYPE office:document-content [<!ENTITY e \"x\">]>"
+                + content("&e;")),
+                "document type|XML"),
+            "only a document type": (("content.xml", "<!DOCTYPE x>" + content("")), "document type"),
+            "an external entity": (("content.xml", "<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/hostname\">]>"
+                + content("<text:p>&e;</text:p>")), "document type|XML"),
+            "an unknown entity": (("content.xml", content("<text:p>&e;</text:p>")), "XML|entity"),
+        }.pairIterator()) {
+            binary data = OdtTestHelper::createPackage(i.value[0], Deflated);
+            assertThrows("ODF-FORMAT-ERROR", i.value[1], sub () { all(iterator(data, "paragraphs", 0)); }, NOTHING,
+                i.key);
+            assertThrows("ODF-FORMAT-ERROR", i.value[1], \text(), data, i.key);
+        }
+        assertThrows("ODF-FORMAT-ERROR", "another kind", \OdpIterator::getSlideCount(), new BinaryInputStream(odt("")));
+        assertThrows("ODF-FORMAT-ERROR", "another kind", \OdtIterator::getTableCount(), new BinaryInputStream(odp("")));
+        assertThrows("ODF-FORMAT-ERROR", "package", \text(), binary("x"));
+        # what is before the damage is read
+        string s = content("<text:p>a</text:p><text:p>b</text:p>");
+        OdtIterator it = iterator(OdtTestHelper::createPackage(("content.xml", s.substr(0, s.find("b<"))), Deflated),
+            "paragraphs", 0);
+        on_exit it.close();
+        assertTrue(it.next());
+        assertEq("a", it.getValue().text);
+        assertThrows("ODF-FORMAT-ERROR", \it.next());
+    }
+
+    archiveTest() {
+        # only the two methods of OpenDocument
+        foreach int method in ((9, 12, 14, 93, 95, 98)) {
+            assertThrows("ODF-FORMAT-ERROR", "compression method " + method, \text(),
+                OdtTestHelper::createPackage(("content.xml", content("")), method));
+        }
+        # the number of entries
+        list<string> parts = ("content.xml", content("<text:p>a</text:p>"));
+        for (int i = 1; i < 10000; ++i) {
+            parts += (string(i), "");
+        }
+        assertEq("\ra", text(OdtTestHelper::createPackage(parts, Deflated)));
+        parts += ("last", "");
+        assertThrows("INPUT-LIMIT-ERROR", "10000 archive entries", \text(), OdtTestHelper::createPackage(parts,
+            Deflated));
+        # a part that is not read costs nothing
+        assertEq(1, all(iterator(odt("<text:p>a</text:p>", {"Pictures/1": strmul("x", 100000)}), "paragraphs", 0, 100,
+            5000)).size());
+    }
+
+    closeTest() {
+        foreach string mode in (("paragraphs", "table")) {
+            OdtIterator it = iterator(odt("<text:p>a</text:p><table:table>" + cells(cell("1")) + cells(cell("2"))
+                + "</table:table><text:p>b</text:p>"), mode, 0);
+            assertTrue(it.next(), mode);
+            it.close();
+            assertFalse(it.valid(), mode);
+            assertFalse(it.next(), mode);
+            it.close();
+        }
+        OdpIterator it(new BinaryInputStream(odp("<draw:page/><draw:page/>")), "slides", 0, 0);
+        assertTrue(it.next());
+        it.close();
+        assertFalse(it.next());
+    }
+}

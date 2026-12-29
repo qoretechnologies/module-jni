@@ -21,29 +21,19 @@
 
 package org.qore.dataprovider.odp;
 
-import org.odftoolkit.odfdom.doc.OdfPresentationDocument;
-import org.odftoolkit.odfdom.doc.table.OdfTable;
-import org.odftoolkit.odfdom.doc.table.OdfTableRow;
-import org.odftoolkit.odfdom.doc.table.OdfTableCell;
-import org.odftoolkit.odfdom.dom.element.draw.DrawFrameElement;
-import org.odftoolkit.odfdom.dom.element.draw.DrawPageElement;
-import org.odftoolkit.odfdom.dom.element.draw.DrawTextBoxElement;
-import org.odftoolkit.odfdom.dom.element.presentation.PresentationNotesElement;
-import org.odftoolkit.odfdom.dom.OdfContentDom;
-import org.odftoolkit.odfdom.incubator.doc.text.OdfEditableTextExtractor;
-
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.FileNotFoundException;
 
 import java.util.ArrayList;
-import java.util.List;
+
+import org.qore.dataprovider.format.OdfArchive;
+import org.qore.dataprovider.format.OdfPart;
+import org.qore.dataprovider.format.OdfTable;
+import org.qore.dataprovider.format.OdfText;
 
 import org.qore.jni.Hash;
+import org.qore.jni.InputLimits;
 import org.qore.jni.QoreException;
 
 /**
@@ -52,7 +42,9 @@ import org.qore.jni.QoreException;
  * Implements Closeable to ensure proper resource cleanup.
  */
 public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.Closeable {
-    private OdfPresentationDocument document;
+    // the package, and its content, which is read as the iterator advances
+    private OdfArchive archive;
+    private OdfPart part;
     private String mode;
     private int slideIndex;
     private int tableIndex;
@@ -62,18 +54,23 @@ public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.C
     private long count = 0;
 
     // For slides mode
-    private List<DrawPageElement> slidePages;
-    private int slideIteratorIndex = 0;
     private int currentSlideNumber = 0;
 
-    // For table mode
-    private OdfTable currentTable;
-    private int currentRowIndex;
-    // Cached table dimensions - must be saved before any cell access
-    // because ODFDOM auto-expands tables when accessing non-existent cells
-    private int tableRowCount;
-    private int tableColCount;
+    // For table mode; null if there is no such table
+    private OdfTable table;
     private boolean firstRowSkipped;
+
+    /**
+     * Creates an OdpIterator from a Java InputStream with the largest limits.
+     *
+     * @param stream The input stream containing ODP data
+     * @param mode The read mode: "slides" or "table"
+     * @param slideIndex The index of the slide for table mode (0-based)
+     * @param tableIndex The index of the table to read (0-based, for table mode)
+     */
+    public OdpIterator(java.io.InputStream stream, String mode, int slideIndex, int tableIndex) throws Throwable {
+        this(stream, mode, slideIndex, tableIndex, new InputLimits());
+    }
 
     /**
      * Creates an OdpIterator from a Java InputStream.
@@ -82,21 +79,40 @@ public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.C
      * @param mode The read mode: "slides" or "table"
      * @param slideIndex The index of the slide for table mode (0-based)
      * @param tableIndex The index of the table to read (0-based, for table mode)
+     * @param limits The limits of the document
      */
-    public OdpIterator(java.io.InputStream stream, String mode, int slideIndex,
-            int tableIndex) throws Throwable {
-        try {
-            this.document = OdfPresentationDocument.loadDocument(stream);
-        } catch (Throwable t) {
-            stream.close();
-            throw t;
-        }
+    public OdpIterator(java.io.InputStream stream, String mode, int slideIndex, int tableIndex, InputLimits limits)
+            throws Throwable {
         this.mode = mode != null ? mode : "slides";
         this.slideIndex = slideIndex;
         this.tableIndex = tableIndex;
         this.headerRow = false;
         this.firstRowSkipped = false;
-        initializeIterator();
+        try (stream) {
+            archive = new OdfArchive(stream, limits);
+        }
+        try {
+            part = archive.openContent("presentation");
+            if (this.mode.equals("table") && slideIndex >= 0 && tableIndex >= 0 && findSlide(part, slideIndex)
+                    && findTable(tableIndex)) {
+                table = new OdfTable(part);
+            }
+        } catch (Throwable t) {
+            close();
+            throw t;
+        }
+    }
+
+    /**
+     * Creates an OdpIterator from a Qore InputStream with the largest limits.
+     *
+     * @param stream The Qore input stream containing ODP data
+     * @param mode The read mode: "slides" or "table"
+     * @param slideIndex The index of the slide for table mode (0-based)
+     * @param tableIndex The index of the table to read (0-based, for table mode)
+     */
+    public OdpIterator(qore.Qore.InputStream stream, String mode, int slideIndex, int tableIndex) throws Throwable {
+        this(new org.qore.jni.QoreInputStreamWrapper(stream), mode, slideIndex, tableIndex);
     }
 
     /**
@@ -106,88 +122,52 @@ public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.C
      * @param mode The read mode: "slides" or "table"
      * @param slideIndex The index of the slide for table mode (0-based)
      * @param tableIndex The index of the table to read (0-based, for table mode)
+     * @param maxSize The largest document read, in bytes
+     * @param maxUncompressedSize The most bytes that the parts read may expand to, and the most characters of the text
+     * @param maxItems The most XML tags, attributes and namespaces read, and cells with their repetitions
      */
-    public OdpIterator(qore.Qore.InputStream stream, String mode, int slideIndex,
-            int tableIndex) throws Throwable {
-        this(new org.qore.jni.QoreInputStreamWrapper(stream), mode, slideIndex, tableIndex);
+    public OdpIterator(qore.Qore.InputStream stream, String mode, int slideIndex, int tableIndex, long maxSize,
+            long maxUncompressedSize, long maxItems) throws Throwable {
+        this(new org.qore.jni.QoreInputStreamWrapper(stream), mode, slideIndex, tableIndex,
+            new InputLimits(maxSize, maxUncompressedSize, maxItems));
     }
 
     /**
-     * Creates an OdpIterator from a file path.
+     * Creates an OdpIterator from a file path with the largest limits.
      *
-     * @param path The path to the ODP file
+     * @param path The path to the ODP document
      * @param mode The read mode: "slides" or "table"
      * @param slideIndex The index of the slide for table mode (0-based)
      * @param tableIndex The index of the table to read (0-based, for table mode)
      */
-    public OdpIterator(String path, String mode, int slideIndex,
-            int tableIndex) throws Throwable {
+    public OdpIterator(String path, String mode, int slideIndex, int tableIndex) throws Throwable {
         this(new FileInputStream(new File(path)), mode, slideIndex, tableIndex);
     }
 
-    private void initializeIterator() throws Exception {
-        if (mode.equals("slides")) {
-            slidePages = getSlidePages();
-        } else if (mode.equals("table")) {
-            List<DrawPageElement> pages = getSlidePages();
-            if (slideIndex >= 0 && slideIndex < pages.size()) {
-                DrawPageElement page = pages.get(slideIndex);
-                OdfTable table = findTable(page, tableIndex);
-                if (table != null) {
-                    currentTable = table;
-                    // Cache dimensions immediately - before any cell access which auto-expands tables
-                    tableRowCount = table.getRowCount();
-                    tableColCount = table.getColumnCount();
-                    currentRowIndex = 0;
-                }
+    // moves to a slide; false if there is none with this index
+    private static boolean findSlide(OdfPart part, int index) {
+        for (int i = 0; part.nextChild(OdfPart.DRAW, "page"); ++i) {
+            if (i == index) {
+                return true;
             }
+            part.skip();
         }
+        return false;
     }
 
-    /**
-     * Extracts all DrawPageElement children from the presentation content root.
-     */
-    private List<DrawPageElement> getSlidePages() throws Exception {
-        List<DrawPageElement> pages = new ArrayList<DrawPageElement>();
-        Node contentRoot = document.getContentRoot();
-        NodeList children = contentRoot.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node child = children.item(i);
-            if (child instanceof DrawPageElement) {
-                pages.add((DrawPageElement) child);
-            }
-        }
-        return pages;
-    }
-
-    /**
-     * Finds a table on a slide (DrawPageElement) by index.
-     */
-    private static OdfTable findTable(DrawPageElement page, int index) {
-        int tableCount = 0;
-        NodeList children = page.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node child = children.item(i);
-            if (child instanceof DrawFrameElement) {
-                DrawFrameElement frame = (DrawFrameElement) child;
-                NodeList frameChildren = frame.getChildNodes();
-                for (int j = 0; j < frameChildren.getLength(); j++) {
-                    Node frameChild = frameChildren.item(j);
-                    // Look for table elements inside draw:frame
-                    if (frameChild.getLocalName() != null && frameChild.getLocalName().equals("table")) {
-                        if (tableCount == index) {
-                            // Get the OdfTable wrapper for this element
-                            if (frameChild instanceof org.odftoolkit.odfdom.dom.element.table.TableTableElement) {
-                                return OdfTable.getInstance(
-                                    (org.odftoolkit.odfdom.dom.element.table.TableTableElement) frameChild);
-                            }
-                        }
-                        tableCount++;
-                    }
+    // moves to a table in the frames of the current slide; false if there is none with this index
+    private boolean findTable(int index) {
+        int i = 0;
+        while (part.nextChild(OdfPart.DRAW, "frame")) {
+            while (part.nextChild(OdfPart.TABLE, "table")) {
+                if (i == index) {
+                    return true;
                 }
+                ++i;
+                part.skip();
             }
         }
-        return null;
+        return false;
     }
 
     /**
@@ -251,229 +231,92 @@ public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.C
     }
 
     private boolean nextSlide() {
-        if (slidePages == null) {
+        if (part == null || !part.nextChild(OdfPart.DRAW, "page")) {
+            currentRecord = null;
             return false;
         }
+        ++currentSlideNumber;
 
-        if (slideIteratorIndex < slidePages.size()) {
-            DrawPageElement page = slidePages.get(slideIteratorIndex);
-            ++slideIteratorIndex;
-            ++currentSlideNumber;
-
-            currentRecord = new Hash();
-            currentRecord.put("slide_number", currentSlideNumber);
-            currentRecord.put("title", getSlideTitle(page));
-            currentRecord.put("body", getSlideBody(page));
-            currentRecord.put("notes", getSlideNotes(page));
-            currentRecord.put("layout", getSlideLayout(page));
-            ++count;
-            return true;
-        }
-
-        currentRecord = null;
-        return false;
-    }
-
-    /**
-     * Extracts the title from a slide by looking for frames with presentation:class="title".
-     */
-    private String getSlideTitle(DrawPageElement page) {
-        NodeList children = page.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node child = children.item(i);
-            if (child instanceof DrawFrameElement) {
-                DrawFrameElement frame = (DrawFrameElement) child;
-                String presClass = frame.getPresentationClassAttribute();
-                if ("title".equals(presClass)) {
-                    return extractFrameText(frame);
-                }
-            }
-        }
-        return "";
-    }
-
-    /**
-     * Extracts the body text from a slide (non-title text frames).
-     * Looks for frames with presentation:class="outline", "subtitle", "body",
-     * or other text frames that are not title frames.
-     */
-    private String getSlideBody(DrawPageElement page) {
-        StringBuilder body = new StringBuilder();
-        NodeList children = page.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node child = children.item(i);
-            if (child instanceof DrawFrameElement) {
-                DrawFrameElement frame = (DrawFrameElement) child;
-                String presClass = frame.getPresentationClassAttribute();
-                if (presClass != null && (presClass.equals("outline") || presClass.equals("subtitle")
-                        || presClass.equals("body") || presClass.equals("text"))) {
-                    String text = extractFrameText(frame);
-                    if (text != null && !text.trim().isEmpty()) {
-                        if (body.length() > 0) {
-                            body.append("\n");
-                        }
-                        body.append(text);
+        String layout = part.getAttribute(OdfPart.DRAW, "name");
+        OdfText title = null;
+        OdfText notes = null;
+        OdfText body = new OdfText(archive);
+        while (part.nextChild()) {
+            if (part.is(OdfPart.DRAW, "frame")) {
+                String type = part.getAttribute(OdfPart.PRESENTATION, "class");
+                if ("title".equals(type)) {
+                    // the first one is the title of the slide
+                    if (title == null) {
+                        title = new OdfText(archive);
+                        addFrame(title);
+                        continue;
                     }
-                } else if (presClass == null || presClass.isEmpty()) {
-                    // Non-presentation frame; include text if it has a text box
-                    String text = extractFrameText(frame);
-                    if (text != null && !text.trim().isEmpty()) {
-                        if (body.length() > 0) {
-                            body.append("\n");
-                        }
-                        body.append(text);
-                    }
+                } else if (type == null || type.isEmpty() || type.equals("outline") || type.equals("subtitle")
+                        || type.equals("body") || type.equals("text")) {
+                    addBody(body);
+                    continue;
                 }
+            } else if (notes == null && part.is(OdfPart.PRESENTATION, "notes")) {
+                notes = new OdfText(archive);
+                notes.addShape(part);
+                continue;
             }
+            part.skip();
         }
-        return body.toString();
+
+        currentRecord = new Hash();
+        currentRecord.put("slide_number", currentSlideNumber);
+        currentRecord.put("title", title != null ? title.toString() : "");
+        currentRecord.put("body", body.toString());
+        currentRecord.put("notes", notes != null ? notes.toString().trim() : "");
+        currentRecord.put("layout", layout != null ? layout : "");
+        ++count;
+        return true;
     }
 
-    /**
-     * Extracts speaker notes from a slide by looking for PresentationNotesElement children.
-     */
-    private String getSlideNotes(DrawPageElement page) {
-        NodeList children = page.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node child = children.item(i);
-            if (child instanceof PresentationNotesElement) {
-                return extractNodeText((PresentationNotesElement) child).trim();
-            }
+    // adds the text of the text boxes of the current frame, each on a line of its own
+    private void addFrame(OdfText text) {
+        int start = text.length();
+        while (part.nextChild(OdfPart.DRAW, "text-box")) {
+            text.addLine(part, start);
         }
-        return "";
     }
 
-    /**
-     * Gets the layout/name of a slide via getDrawNameAttribute().
-     */
-    private String getSlideLayout(DrawPageElement page) {
-        String name = page.getDrawNameAttribute();
-        return name != null ? name : "";
-    }
-
-    /**
-     * Extracts text content from a DrawFrameElement by iterating its text boxes.
-     */
-    private String extractFrameText(DrawFrameElement frame) {
-        StringBuilder sb = new StringBuilder();
-        NodeList children = frame.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node child = children.item(i);
-            if (child instanceof DrawTextBoxElement) {
-                String text = extractNodeText(child);
-                if (text != null && !text.isEmpty()) {
-                    if (sb.length() > 0) {
-                        sb.append("\n");
-                    }
-                    sb.append(text);
-                }
-            }
+    // adds the text of the current frame to the body of the slide, on a line of its own; nothing if it is blank
+    private void addBody(OdfText body) {
+        int before = body.length();
+        if (before > 0) {
+            body.append('\n');
         }
-        return sb.toString();
-    }
-
-    /**
-     * Recursively extracts text content from a DOM node.
-     * Concatenates text from all child text:p and text:span elements.
-     */
-    private String extractNodeText(Node node) {
-        StringBuilder sb = new StringBuilder();
-        NodeList children = node.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node child = children.item(i);
-            if (child.getNodeType() == Node.TEXT_NODE) {
-                String text = child.getTextContent();
-                if (text != null) {
-                    sb.append(text);
-                }
-            } else if (child.getNodeType() == Node.ELEMENT_NODE) {
-                String localName = child.getLocalName();
-                if ("p".equals(localName) || "h".equals(localName)) {
-                    // Paragraph or heading element
-                    if (sb.length() > 0) {
-                        sb.append("\n");
-                    }
-                    sb.append(extractNodeText(child));
-                } else if ("span".equals(localName) || "a".equals(localName)) {
-                    sb.append(extractNodeText(child));
-                } else if ("line-break".equals(localName)) {
-                    sb.append("\n");
-                } else if ("tab".equals(localName)) {
-                    sb.append("\t");
-                } else if ("s".equals(localName)) {
-                    sb.append(" ");
-                } else if ("frame".equals(localName) || "text-box".equals(localName)) {
-                    // Nested frame/text-box - extract recursively
-                    String text = extractNodeText(child);
-                    if (text != null && !text.isEmpty()) {
-                        if (sb.length() > 0) {
-                            sb.append("\n");
-                        }
-                        sb.append(text);
-                    }
-                } else {
-                    // For other elements, recurse to pick up any text children
-                    sb.append(extractNodeText(child));
-                }
-            }
+        int start = body.length();
+        addFrame(body);
+        if (body.isBlank(start)) {
+            body.truncate(before);
         }
-        return sb.toString();
     }
 
     private boolean nextTableRow() {
-        if (currentTable == null) {
+        // Handle header row if needed
+        if (table != null && headerRow && !firstRowSkipped) {
+            firstRowSkipped = true;
+            if (table.nextRow() && headers.isEmpty()) {
+                for (int i = 0, e = table.getCellCount(); i < e; ++i) {
+                    headers.add(table.getCell(i).trim());
+                }
+            }
+        }
+
+        if (table == null || !table.nextRow()) {
+            currentRecord = null;
             return false;
         }
 
-        // Handle header row if needed
-        if (headerRow && !firstRowSkipped && currentRowIndex < tableRowCount) {
-            OdfTableRow headerRowData = currentTable.getRowByIndex(currentRowIndex);
-            ++currentRowIndex;
-            if (headers.isEmpty() && headerRowData != null) {
-                // Use cached column count as upper bound; getCellCount() can trigger
-                // auto-expansion in ODFDOM
-                int cellCount = Math.min(headerRowData.getCellCount(), tableColCount);
-                for (int i = 0; i < cellCount; i++) {
-                    OdfTableCell cell = headerRowData.getCellByIndex(i);
-                    String text = cell != null ? cell.getDisplayText() : "";
-                    headers.add(text != null ? text.trim() : "");
-                }
-            }
-            firstRowSkipped = true;
+        currentRecord = new Hash();
+        for (int i = 0, e = table.getCellCount(); i < e; ++i) {
+            currentRecord.put(i < headers.size() ? headers.get(i) : "Column" + (i + 1), table.getCell(i));
         }
-
-        if (currentRowIndex < tableRowCount) {
-            OdfTableRow row = currentTable.getRowByIndex(currentRowIndex);
-            ++currentRowIndex;
-
-            if (row == null) {
-                currentRecord = null;
-                return false;
-            }
-
-            // Use cached column count as upper bound; getCellCount() can trigger
-            // auto-expansion in ODFDOM
-            int cellCount = Math.min(row.getCellCount(), tableColCount);
-            currentRecord = new Hash();
-
-            for (int i = 0; i < cellCount; i++) {
-                String key;
-                if (i < headers.size()) {
-                    key = headers.get(i);
-                } else {
-                    key = "Column" + (i + 1);
-                }
-                OdfTableCell cell = row.getCellByIndex(i);
-                String value = cell != null ? cell.getDisplayText() : "";
-                currentRecord.put(key, value != null ? value : "");
-            }
-
-            ++count;
-            return true;
-        }
-
-        currentRecord = null;
-        return false;
+        ++count;
+        return true;
     }
 
     /**
@@ -500,14 +343,32 @@ public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.C
     }
 
     /**
-     * Returns the number of slides in the presentation.
+     * Returns the number of slides in the presentation; with the largest limits.
      *
      * @param stream The input stream containing ODP data
      * @return The number of slides
      */
     public static int getSlideCount(java.io.InputStream stream) throws Exception {
-        try (OdpDocHolder holder = new OdpDocHolder(stream)) {
-            return holder.getSlidePageCount();
+        return getSlideCount(stream, new InputLimits());
+    }
+
+    /**
+     * Returns the number of slides in the presentation.
+     *
+     * @param stream The input stream containing ODP data
+     * @param limits The limits of the document
+     * @return The number of slides
+     */
+    public static int getSlideCount(java.io.InputStream stream, InputLimits limits)
+            throws Exception {
+        try (OdfArchive archive = new OdfArchive(stream, limits);
+                OdfPart part = archive.openContent("presentation")) {
+            int rv = 0;
+            while (part.nextChild(OdfPart.DRAW, "page")) {
+                ++rv;
+                part.skip();
+            }
+            return rv;
         }
     }
 
@@ -524,6 +385,21 @@ public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.C
     /**
      * Returns the number of slides in the presentation.
      *
+     * @param stream The Qore input stream containing ODP data
+     * @param maxSize The largest document read, in bytes
+     * @param maxUncompressedSize The most bytes that the parts read may expand to, and the most characters of the text
+     * @param maxItems The most XML tags, attributes and namespaces read, and cells with their repetitions
+     * @return The number of slides
+     */
+    public static int getSlideCount(qore.Qore.InputStream stream, long maxSize, long maxUncompressedSize,
+            long maxItems) throws Exception {
+        return getSlideCount(new org.qore.jni.QoreInputStreamWrapper(stream),
+            new InputLimits(maxSize, maxUncompressedSize, maxItems));
+    }
+
+    /**
+     * Returns the number of slides in the presentation.
+     *
      * @param path The path to the ODP file
      * @return The number of slides
      */
@@ -534,34 +410,38 @@ public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.C
     }
 
     /**
-     * Returns the number of tables on a specific slide.
+     * Returns the number of tables on a specific slide; with the largest limits.
      *
      * @param stream The input stream containing ODP data
      * @param slideIndex The 0-based index of the slide
      * @return The number of tables on the slide
      */
     public static int getTableCount(java.io.InputStream stream, int slideIndex) throws Exception {
-        try (OdpDocHolder holder = new OdpDocHolder(stream)) {
-            List<DrawPageElement> pages = holder.getSlidePages();
-            if (slideIndex < 0 || slideIndex >= pages.size()) {
-                return 0;
-            }
-            DrawPageElement page = pages.get(slideIndex);
-            int tableCount = 0;
-            NodeList children = page.getChildNodes();
-            for (int i = 0; i < children.getLength(); i++) {
-                Node child = children.item(i);
-                if (child instanceof DrawFrameElement) {
-                    NodeList frameChildren = child.getChildNodes();
-                    for (int j = 0; j < frameChildren.getLength(); j++) {
-                        Node frameChild = frameChildren.item(j);
-                        if (frameChild.getLocalName() != null && frameChild.getLocalName().equals("table")) {
-                            tableCount++;
-                        }
+        return getTableCount(stream, slideIndex, new InputLimits());
+    }
+
+    /**
+     * Returns the number of tables on a specific slide.
+     *
+     * @param stream The input stream containing ODP data
+     * @param slideIndex The 0-based index of the slide
+     * @param limits The limits of the document
+     * @return The number of tables on the slide
+     */
+    public static int getTableCount(java.io.InputStream stream, int slideIndex, InputLimits limits)
+            throws Exception {
+        try (OdfArchive archive = new OdfArchive(stream, limits);
+                OdfPart part = archive.openContent("presentation")) {
+            int rv = 0;
+            if (slideIndex >= 0 && findSlide(part, slideIndex)) {
+                while (part.nextChild(OdfPart.DRAW, "frame")) {
+                    while (part.nextChild(OdfPart.TABLE, "table")) {
+                        ++rv;
+                        part.skip();
                     }
                 }
             }
-            return tableCount;
+            return rv;
         }
     }
 
@@ -579,6 +459,22 @@ public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.C
     /**
      * Returns the number of tables on a specific slide.
      *
+     * @param stream The Qore input stream containing ODP data
+     * @param slideIndex The 0-based index of the slide
+     * @param maxSize The largest document read, in bytes
+     * @param maxUncompressedSize The most bytes that the parts read may expand to, and the most characters of the text
+     * @param maxItems The most XML tags, attributes and namespaces read, and cells with their repetitions
+     * @return The number of tables on the slide
+     */
+    public static int getTableCount(qore.Qore.InputStream stream, int slideIndex, long maxSize,
+            long maxUncompressedSize, long maxItems) throws Exception {
+        return getTableCount(new org.qore.jni.QoreInputStreamWrapper(stream), slideIndex,
+            new InputLimits(maxSize, maxUncompressedSize, maxItems));
+    }
+
+    /**
+     * Returns the number of tables on a specific slide.
+     *
      * @param path The path to the ODP file
      * @param slideIndex The 0-based index of the slide
      * @return The number of tables on the slide
@@ -590,15 +486,29 @@ public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.C
     }
 
     /**
-     * Extracts all text from an ODP presentation.
+     * Extracts all text from an ODP presentation; with the largest limits.
      *
      * @param stream The input stream containing ODP data
      * @return The full text content
      */
     public static String getFullText(java.io.InputStream stream) throws Exception {
-        try (OdpDocHolder holder = new OdpDocHolder(stream)) {
-            OdfEditableTextExtractor extractor = OdfEditableTextExtractor.newOdfEditableTextExtractor(holder.doc);
-            return extractor.getText();
+        return getFullText(stream, new InputLimits());
+    }
+
+    /**
+     * Extracts all text from an ODP presentation.
+     *
+     * @param stream The input stream containing ODP data
+     * @param limits The limits of the document
+     * @return The full text content
+     */
+    public static String getFullText(java.io.InputStream stream, InputLimits limits)
+            throws Exception {
+        try (OdfArchive archive = new OdfArchive(stream, limits);
+                OdfPart part = archive.openContent("presentation")) {
+            OdfText text = new OdfText(archive);
+            text.addDocument(part);
+            return text.toString();
         }
     }
 
@@ -610,6 +520,21 @@ public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.C
      */
     public static String getFullText(qore.Qore.InputStream stream) throws Exception {
         return getFullText(new org.qore.jni.QoreInputStreamWrapper(stream));
+    }
+
+    /**
+     * Extracts all text from an ODP presentation.
+     *
+     * @param stream The Qore input stream containing ODP data
+     * @param maxSize The largest document read, in bytes
+     * @param maxUncompressedSize The most bytes that the parts read may expand to, and the most characters of the text
+     * @param maxItems The most XML tags, attributes and namespaces read, and cells with their repetitions
+     * @return The full text content
+     */
+    public static String getFullText(qore.Qore.InputStream stream, long maxSize, long maxUncompressedSize,
+            long maxItems) throws Exception {
+        return getFullText(new org.qore.jni.QoreInputStreamWrapper(stream),
+            new InputLimits(maxSize, maxUncompressedSize, maxItems));
     }
 
     /**
@@ -629,45 +554,15 @@ public class OdpIterator extends qore.Qore.AbstractIterator implements java.io.C
      */
     @Override
     public void close() throws IOException {
-        if (document != null) {
-            document.close();
-            document = null;
+        currentRecord = null;
+        table = null;
+        if (part != null) {
+            part.close();
+            part = null;
         }
-    }
-
-    /**
-     * Helper class to hold a document for auto-closing in static methods.
-     */
-    private static class OdpDocHolder implements AutoCloseable {
-        OdfPresentationDocument doc;
-
-        OdpDocHolder(java.io.InputStream stream) throws Exception {
-            doc = OdfPresentationDocument.loadDocument(stream);
-        }
-
-        List<DrawPageElement> getSlidePages() throws Exception {
-            List<DrawPageElement> pages = new ArrayList<DrawPageElement>();
-            Node contentRoot = doc.getContentRoot();
-            NodeList children = contentRoot.getChildNodes();
-            for (int i = 0; i < children.getLength(); i++) {
-                Node child = children.item(i);
-                if (child instanceof DrawPageElement) {
-                    pages.add((DrawPageElement) child);
-                }
-            }
-            return pages;
-        }
-
-        int getSlidePageCount() throws Exception {
-            return getSlidePages().size();
-        }
-
-        @Override
-        public void close() {
-            if (doc != null) {
-                doc.close();
-                doc = null;
-            }
+        if (archive != null) {
+            archive.close();
+            archive = null;
         }
     }
 }

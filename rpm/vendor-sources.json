@@ -4,11 +4,11 @@
     {
       "archive": "qore-jni-vendor-3.0.0.tar.xz",
       "top": "qore-jni-vendor-3.0.0",
-      "sha256": "e13e9020ca11bbe84ad006b4a2c991ee7cbf143c975fbaa5cd5dd05410f4e98a",
+      "sha256": "fa38cd3ca002112992646260bb118cfb9c776f6b1d4cf865c867c8584dedce52",
       "generated_from": {
-        "debian/java-dependencies.json": "308dff230b553071a2bdab64823aaa6865841f5b764e14c6152f49b1735f5df3",
+        "debian/java-dependencies.json": "90e2d4f20a3914f9b542a1164824dc9daf4e35a3a4c23cd8c98bf6907732ab13",
         "debian/prepare-vendor.py": "648994c45007f220f53eb98669dc95161b486785799819774030ea1cc5d1ee13",
-        "debian/copyright": "b370ade7badfead7df9778dde6382bd179ccc74deeada52c96f3430e77f6599a",
+        "debian/copyright": "dceab56843535a60291acf8438241c4af2b99f1e6f8f969471c19ac1940a404a",
         "rpm/prepare-vendor.py": "f3724f6b97387a98449a61a5d7c33f35f63b71a7ad3ca7da29bc2a28b7031806"
       },
       "licenses": [

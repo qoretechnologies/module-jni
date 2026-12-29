@@ -14,6 +14,8 @@ import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.w3c.dom.*;
 
+import org.qore.jni.InputLimits;
+
 /** Keeps original part contents, replacing only the main document when rendering. */
 final class WordTemplatePackage {
     static final String MAIN = "word/document.xml";
@@ -115,6 +117,11 @@ final class WordTemplatePackage {
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        // the JDK (since release 24) allows 100,000 characters from entities in a document, and counts character
+        // entities such as "&amp;" as well; a DTD is refused, so there are no others
+        String max_entity_size = String.valueOf(InputLimits.HARD_MAX_UNCOMPRESSED_SIZE);
+        factory.setAttribute("jdk.xml.maxGeneralEntitySizeLimit", max_entity_size);
+        factory.setAttribute("jdk.xml.totalEntitySizeLimit", max_entity_size);
         DocumentBuilder builder = factory.newDocumentBuilder();
         builder.setErrorHandler(new org.xml.sax.helpers.DefaultHandler() {
             @Override

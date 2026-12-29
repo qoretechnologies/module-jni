@@ -360,12 +360,26 @@ set(SPREADSHEET_FORMAT_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/SpreadsheetFormatCode.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/SpreadsheetColumnType.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/SpreadsheetSheetName.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/XmlDocuments.java
 )
 
 # Shared Qore stream adapter sources (compiled into each data provider jar)
 set(QORE_STREAM_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/jni/QoreInputStreamWrapper.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/jni/QoreOutputStreamWrapper.java
+)
+
+# Shared sources with the limits of documents read in memory (compiled into the jars of the providers that use them)
+set(INPUT_LIMIT_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/jni/InputLimits.java
+)
+
+# Shared sources with the reader of OpenDocument packages (compiled into the ODT and ODP provider jars)
+set(ODF_READER_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/OdfArchive.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/OdfPart.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/OdfTable.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/OdfText.java
 )
 
 # Build-tree home of the AOT-compiled qlib modules; qore_external_user_module() emits each
@@ -422,8 +436,8 @@ add_custom_command(
     OUTPUT ${EXCEL_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${EXCEL_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-excel ${EXCEL_JAR} ${EXCEL_SOURCES_DIR}
-        ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${EXCEL_CLASSPATH}
-    DEPENDS ${module_name} ${EXCEL_SOURCES} ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES}
+        ${SPREADSHEET_FORMAT_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${EXCEL_CLASSPATH}
+    DEPENDS ${module_name} ${EXCEL_SOURCES} ${SPREADSHEET_FORMAT_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -452,8 +466,8 @@ add_custom_command(
     OUTPUT ${WORD_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${WORD_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-word ${WORD_JAR} ${WORD_SOURCES_DIR}
-        ${QORE_STREAM_SOURCES} -cp ${WORD_CLASSPATH}
-    DEPENDS ${module_name} ${WORD_SOURCES} ${QORE_STREAM_SOURCES}
+        ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${WORD_CLASSPATH}
+    DEPENDS ${module_name} ${WORD_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -660,8 +674,8 @@ add_custom_command(
     OUTPUT ${ODS_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODS_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-ods ${ODS_JAR} ${ODS_SOURCES_DIR}
-        ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${ODS_CLASSPATH}
-    DEPENDS ${module_name} ${ODS_SOURCES} ${SPREADSHEET_FORMAT_SOURCES} ${QORE_STREAM_SOURCES}
+        ${SPREADSHEET_FORMAT_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${ODS_CLASSPATH}
+    DEPENDS ${module_name} ${ODS_SOURCES} ${SPREADSHEET_FORMAT_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -703,8 +717,8 @@ add_custom_command(
     OUTPUT ${SPREADSHEET_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${SPREADSHEET_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-spreadsheet ${SPREADSHEET_JAR}
-        ${SPREADSHEET_SOURCES_DIR} ${SPREADSHEET_FORMAT_SOURCES} -cp ${SPREADSHEET_CLASSPATH}
-    DEPENDS ${module_name} ${SPREADSHEET_SOURCES} ${SPREADSHEET_FORMAT_SOURCES}
+        ${SPREADSHEET_SOURCES_DIR} ${SPREADSHEET_FORMAT_SOURCES} ${INPUT_LIMIT_SOURCES} -cp ${SPREADSHEET_CLASSPATH}
+    DEPENDS ${module_name} ${SPREADSHEET_SOURCES} ${SPREADSHEET_FORMAT_SOURCES} ${INPUT_LIMIT_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -718,7 +732,7 @@ install(FILES ${SPREADSHEET_JAR} DESTINATION ${QORE_USER_MODULES_DIR}/Spreadshee
 
 # ODT data provider jar
 set(ODT_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-odt.jar)
-set(ODT_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/odfdom-java-0.13.0.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/xercesImpl-2.12.2.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/serializer-2.7.3.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/commons-lang3-3.20.0.jar)
+set(ODT_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/odfdom-java-0.13.0.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/xercesImpl-2.12.2.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/serializer-2.7.3.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/commons-lang3-3.20.0.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/commons-compress-1.28.0.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/commons-io-2.20.0.jar)
 set(ODT_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(ODT_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/odt/)
 set(ODT_SOURCES
@@ -731,8 +745,9 @@ add_custom_command(
     OUTPUT ${ODT_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODT_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-odt ${ODT_JAR} ${ODT_SOURCES_DIR}
-        ${QORE_STREAM_SOURCES} -cp ${ODT_CLASSPATH}
-    DEPENDS ${module_name} ${ODT_SOURCES} ${QORE_STREAM_SOURCES}
+        ${ODF_READER_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${ODT_CLASSPATH}
+    DEPENDS ${module_name} ${ODT_SOURCES} ${ODF_READER_SOURCES} ${INPUT_LIMIT_SOURCES}
+        ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -746,7 +761,7 @@ qore_jni_install_provider_jar(${ODT_JAR} OdtDataProvider)
 
 # ODP data provider jar
 set(ODP_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-odp.jar)
-set(ODP_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/odfdom-java-0.13.0.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/xercesImpl-2.12.2.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/serializer-2.7.3.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/commons-lang3-3.20.0.jar)
+set(ODP_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/odfdom-java-0.13.0.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/xercesImpl-2.12.2.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/serializer-2.7.3.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/commons-lang3-3.20.0.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/commons-compress-1.28.0.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/commons-io-2.20.0.jar)
 set(ODP_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(ODP_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/odp/)
 set(ODP_SOURCES
@@ -759,8 +774,9 @@ add_custom_command(
     OUTPUT ${ODP_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODP_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-odp ${ODP_JAR} ${ODP_SOURCES_DIR}
-        ${QORE_STREAM_SOURCES} -cp ${ODP_CLASSPATH}
-    DEPENDS ${module_name} ${ODP_SOURCES} ${QORE_STREAM_SOURCES}
+        ${ODF_READER_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${ODP_CLASSPATH}
+    DEPENDS ${module_name} ${ODP_SOURCES} ${ODF_READER_SOURCES} ${INPUT_LIMIT_SOURCES}
+        ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -832,11 +848,13 @@ qore_jni_install_provider_jar(${VCF_JAR} VcfDataProvider)
 
 # Apache Avro data provider jar
 set(AVRO_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-avro.jar)
-set(AVRO_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/avro-1.12.0.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/jackson-core-2.23.1.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/jackson-databind-2.23.1.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/jackson-annotations-2.23.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/commons-compress-1.26.2.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/commons-codec-1.17.0.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/commons-io-2.16.1.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/commons-lang3-3.20.0.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/slf4j-api-2.0.13.jar)
+set(AVRO_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/avro-1.12.2.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/jackson-core-2.23.1.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/jackson-databind-2.23.1.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/jackson-annotations-2.23.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/commons-compress-1.26.2.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/commons-codec-1.17.0.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/commons-io-2.16.1.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/commons-lang3-3.20.0.jar:${CMAKE_SOURCE_DIR}/qlib/AvroDataProvider/jar/slf4j-api-2.0.13.jar)
 set(AVRO_ROOT ${CMAKE_SOURCE_DIR}/src/java)
 set(AVRO_SOURCES_DIR ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/avro/)
 set(AVRO_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/avro/AvroContainerReader.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/avro/AvroIterator.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/avro/AvroValueReader.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/avro/AvroWriter.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/avro/AvroTestHelper.java
 )
@@ -845,8 +863,8 @@ add_custom_command(
     OUTPUT ${AVRO_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${AVRO_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-avro ${AVRO_JAR} ${AVRO_SOURCES_DIR}
-        ${QORE_STREAM_SOURCES} -cp ${AVRO_CLASSPATH}
-    DEPENDS ${module_name} ${AVRO_SOURCES} ${QORE_STREAM_SOURCES}
+        ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${AVRO_CLASSPATH}
+    DEPENDS ${module_name} ${AVRO_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -879,8 +897,8 @@ add_custom_command(
     OUTPUT ${JASPER_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${JASPER_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-jasper ${JASPER_JAR} ${JASPER_SOURCES_DIR}
-        ${QORE_STREAM_SOURCES} -cp ${JASPER_CLASSPATH}
-    DEPENDS ${module_name} ${JASPER_SOURCES} ${QORE_STREAM_SOURCES}
+        ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${JASPER_CLASSPATH}
+    DEPENDS ${module_name} ${JASPER_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -1709,6 +1727,7 @@ set(QMOD
     qlib/EmailDataProvider
     qlib/PowerPointDataProvider
     qlib/OdsDataProvider
+    qlib/DocumentInputLimits
     qlib/SpreadsheetJavaBridge
     qlib/SpreadsheetDataProvider
     qlib/OdtDataProvider
@@ -1905,11 +1924,12 @@ qore_external_user_module("qlib/PowerPointDataProvider" "ExcelDataProvider")
 qore_external_user_module("qlib/OdsDataProvider" "")
 qore_external_user_module("qlib/SpreadsheetJavaBridge" "ExcelDataProvider")
 qore_external_user_module("qlib/SpreadsheetDataProvider" "ExcelDataProvider;SpreadsheetJavaBridge")
-qore_external_user_module("qlib/OdtDataProvider" "OdsDataProvider")
-qore_external_user_module("qlib/OdpDataProvider" "OdsDataProvider")
+qore_external_user_module("qlib/DocumentInputLimits" "")
+qore_external_user_module("qlib/OdtDataProvider" "DocumentInputLimits;OdsDataProvider")
+qore_external_user_module("qlib/OdpDataProvider" "DocumentInputLimits;OdsDataProvider")
 qore_external_user_module("qlib/VcfDataProvider" "")
 qore_external_user_module("qlib/IcsDataProvider" "")
-qore_external_user_module("qlib/AvroDataProvider" "")
+qore_external_user_module("qlib/AvroDataProvider" "DocumentInputLimits")
 qore_external_user_module("qlib/JasperReportsDataProvider" "")
 qore_external_user_module("qlib/FlywayDataProvider" "")
 qore_external_user_module("qlib/TikaDataProvider" "")
@@ -1996,7 +2016,7 @@ foreach(_jni_qlib_mod IN ITEMS
     KafkaDataProvider JakartaJmsDataProvider WordDataProvider VisioDataProvider
     AccessDataProvider EmailDataProvider PowerPointDataProvider OdsDataProvider
     OdtDataProvider OdpDataProvider SpreadsheetJavaBridge SpreadsheetDataProvider VcfDataProvider IcsDataProvider
-    AvroDataProvider
+    AvroDataProvider DocumentInputLimits
     JasperReportsDataProvider FlywayDataProvider TikaDataProvider JdbcDataProvider
     CamelDataProvider
 )

@@ -21,62 +21,54 @@
 
 package org.qore.dataprovider.avro;
 
-import org.apache.avro.Schema;
-import org.apache.avro.file.DataFileReader;
-import org.apache.avro.file.SeekableByteArrayInput;
-import org.apache.avro.generic.GenericData;
-import org.apache.avro.generic.GenericDatumReader;
-import org.apache.avro.generic.GenericRecord;
-import org.apache.avro.io.DatumReader;
-import org.apache.avro.util.Utf8;
-
-import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
-import java.nio.ByteBuffer;
-
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Map;
-
 import org.qore.jni.Hash;
+import org.qore.jni.InputLimits;
 import org.qore.jni.QoreException;
 
 /**
  * Iterator for reading Apache Avro data container files.
- * Uses DataFileReader with GenericDatumReader to read Avro container files.
- * The schema is read from the Avro container file header.
+ * The schema is read from the Avro container file header, and the records are read one at a time within the limits.
  * Implements Closeable to ensure proper resource cleanup.
  */
 public class AvroIterator extends qore.Qore.AbstractIterator implements Closeable {
-    private DataFileReader<GenericRecord> reader;
-    private GenericRecord currentRecord = null;
+    private AvroContainerReader reader;
     private Hash currentValue = null;
     private long count = 0;
 
     /**
-     * Creates an AvroIterator from a Java InputStream.
-     * Reads all bytes from the stream first since DataFileReader needs SeekableInput.
+     * Creates an AvroIterator from a Java InputStream with the largest limits.
      *
-     * @param stream The input stream containing Avro data
+     * @param stream The input stream containing Avro data, which is closed
      * @throws Throwable if an error occurs reading or parsing Avro data
      */
     public AvroIterator(InputStream stream) throws Throwable {
+        this(stream, new InputLimits());
+    }
+
+    /**
+     * Creates an AvroIterator from a Java InputStream.
+     * Reads all bytes from the stream first.
+     *
+     * @param stream The input stream containing Avro data, which is closed
+     * @param limits The limits of the data
+     * @throws Throwable if an error occurs reading or parsing Avro data
+     */
+    public AvroIterator(InputStream stream, InputLimits limits) throws Throwable {
         try {
-            byte[] data = readAllBytes(stream);
-            initReader(data);
+            reader = new AvroContainerReader(limits.read(stream), limits);
         } finally {
             stream.close();
         }
     }
 
     /**
-     * Creates an AvroIterator from a Qore InputStream.
+     * Creates an AvroIterator from a Qore InputStream with the largest limits.
      *
      * @param stream The Qore input stream containing Avro data
      * @throws Throwable if an error occurs reading or parsing Avro data
@@ -86,7 +78,22 @@ public class AvroIterator extends qore.Qore.AbstractIterator implements Closeabl
     }
 
     /**
-     * Creates an AvroIterator from a file path.
+     * Creates an AvroIterator from a Qore InputStream.
+     *
+     * @param stream The Qore input stream containing Avro data
+     * @param maxSize The most bytes read
+     * @param maxUncompressedSize The most bytes that the blocks of the data may expand to
+     * @param maxItems The most values of a record: its fields and the items of its arrays and maps, at each level
+     * @throws Throwable if an error occurs reading or parsing Avro data
+     */
+    public AvroIterator(qore.Qore.InputStream stream, long maxSize, long maxUncompressedSize, long maxItems)
+            throws Throwable {
+        this(new org.qore.jni.QoreInputStreamWrapper(stream),
+            new InputLimits(maxSize, maxUncompressedSize, maxItems));
+    }
+
+    /**
+     * Creates an AvroIterator from a file path with the largest limits.
      *
      * @param path The path to the Avro container file
      * @throws Throwable if an error occurs reading or parsing Avro data
@@ -96,42 +103,13 @@ public class AvroIterator extends qore.Qore.AbstractIterator implements Closeabl
     }
 
     /**
-     * Creates an AvroIterator from raw byte data.
+     * Creates an AvroIterator from raw byte data with the largest limits.
      *
      * @param data The Avro container file data as bytes
      * @throws Throwable if an error occurs reading or parsing Avro data
      */
     public AvroIterator(byte[] data) throws Throwable {
-        initReader(data);
-    }
-
-    /**
-     * Initializes the DataFileReader from a byte array.
-     *
-     * @param data The Avro container file data as bytes
-     * @throws IOException if an error occurs reading Avro data
-     */
-    private void initReader(byte[] data) throws IOException {
-        SeekableByteArrayInput input = new SeekableByteArrayInput(data);
-        DatumReader<GenericRecord> datumReader = new GenericDatumReader<>();
-        reader = new DataFileReader<>(input, datumReader);
-    }
-
-    /**
-     * Reads all bytes from an InputStream into a byte array.
-     *
-     * @param stream The input stream to read
-     * @return All bytes from the stream
-     * @throws IOException if an I/O error occurs
-     */
-    private static byte[] readAllBytes(InputStream stream) throws IOException {
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        byte[] chunk = new byte[8192];
-        int bytesRead;
-        while ((bytesRead = stream.read(chunk)) != -1) {
-            buffer.write(chunk, 0, bytesRead);
-        }
-        return buffer.toByteArray();
+        reader = new AvroContainerReader(data, new InputLimits());
     }
 
     /**
@@ -157,23 +135,19 @@ public class AvroIterator extends qore.Qore.AbstractIterator implements Closeabl
 
     @Override
     public boolean next() {
+        currentValue = null;
         if (reader == null) {
-            currentValue = null;
-            return false;
-        }
-
-        if (!reader.hasNext()) {
-            currentRecord = null;
-            currentValue = null;
             return false;
         }
 
         try {
-            currentRecord = reader.next(currentRecord);
+            currentValue = reader.next();
         } catch (IOException e) {
             throw new RuntimeException("Error reading Avro record: " + e.getMessage(), e);
         }
-        currentValue = genericRecordToHash(currentRecord);
+        if (currentValue == null) {
+            return false;
+        }
         ++count;
         return true;
     }
@@ -193,188 +167,11 @@ public class AvroIterator extends qore.Qore.AbstractIterator implements Closeabl
     }
 
     /**
-     * Recursively converts a GenericRecord to a Hash.
-     *
-     * @param record The GenericRecord to convert
-     * @return A Hash containing the record fields
-     */
-    public static Hash genericRecordToHash(GenericRecord record) {
-        Hash h = new Hash();
-        Schema schema = record.getSchema();
-        for (Schema.Field field : schema.getFields()) {
-            Object value = record.get(field.name());
-            h.put(field.name(), convertAvroValue(value, field.schema()));
-        }
-        return h;
-    }
-
-    /**
-     * Recursively converts an Avro value to its Java equivalent.
-     *
-     * @param value The Avro value to convert
-     * @param schema The Avro schema for the value
-     * @return The converted Java value
-     */
-    @SuppressWarnings("unchecked")
-    private static Object convertAvroValue(Object value, Schema schema) {
-        if (value == null) {
-            return null;
-        }
-
-        switch (schema.getType()) {
-            case STRING:
-            case ENUM:
-                return value.toString();
-
-            case INT:
-                if (value instanceof Integer) {
-                    return (Integer) value;
-                }
-                return ((Number) value).intValue();
-
-            case LONG:
-                if (value instanceof Long) {
-                    return (Long) value;
-                }
-                return ((Number) value).longValue();
-
-            case FLOAT:
-                if (value instanceof Float) {
-                    return (Float) value;
-                }
-                return ((Number) value).floatValue();
-
-            case DOUBLE:
-                if (value instanceof Double) {
-                    return (Double) value;
-                }
-                return ((Number) value).doubleValue();
-
-            case BOOLEAN:
-                return (Boolean) value;
-
-            case BYTES:
-                if (value instanceof ByteBuffer) {
-                    ByteBuffer bb = (ByteBuffer) value;
-                    byte[] bytes = new byte[bb.remaining()];
-                    bb.get(bytes);
-                    return bytes;
-                }
-                return value;
-
-            case FIXED:
-                if (value instanceof GenericData.Fixed) {
-                    return ((GenericData.Fixed) value).bytes().clone();
-                }
-                return value;
-
-            case NULL:
-                return null;
-
-            case RECORD:
-                if (value instanceof GenericRecord) {
-                    return genericRecordToHash((GenericRecord) value);
-                }
-                return value;
-
-            case ARRAY:
-                Schema elementSchema = schema.getElementType();
-                Collection<?> collection;
-                if (value instanceof Collection) {
-                    collection = (Collection<?>) value;
-                } else {
-                    return value;
-                }
-                ArrayList<Object> list = new ArrayList<>(collection.size());
-                for (Object item : collection) {
-                    list.add(convertAvroValue(item, elementSchema));
-                }
-                return list;
-
-            case MAP:
-                Schema valueSchema = schema.getValueType();
-                Map<?, ?> map = (Map<?, ?>) value;
-                Hash mapHash = new Hash();
-                for (Map.Entry<?, ?> entry : map.entrySet()) {
-                    mapHash.put(entry.getKey().toString(), convertAvroValue(entry.getValue(), valueSchema));
-                }
-                return mapHash;
-
-            case UNION:
-                List<Schema> types = schema.getTypes();
-                // Find the non-null branch and convert
-                for (Schema unionType : types) {
-                    if (unionType.getType() == Schema.Type.NULL) {
-                        continue;
-                    }
-                    // Try to match the value to this branch
-                    if (isMatchingType(value, unionType)) {
-                        return convertAvroValue(value, unionType);
-                    }
-                }
-                // Fallback: try the first non-null type
-                for (Schema unionType : types) {
-                    if (unionType.getType() != Schema.Type.NULL) {
-                        return convertAvroValue(value, unionType);
-                    }
-                }
-                return value;
-
-            default:
-                return value;
-        }
-    }
-
-    /**
-     * Checks if a value matches a given Avro schema type.
-     *
-     * @param value The value to check
-     * @param schema The schema to match against
-     * @return true if the value matches the schema type
-     */
-    private static boolean isMatchingType(Object value, Schema schema) {
-        switch (schema.getType()) {
-            case STRING:
-                return value instanceof CharSequence || value instanceof Utf8;
-            case INT:
-                return value instanceof Integer;
-            case LONG:
-                return value instanceof Long;
-            case FLOAT:
-                return value instanceof Float;
-            case DOUBLE:
-                return value instanceof Double;
-            case BOOLEAN:
-                return value instanceof Boolean;
-            case BYTES:
-                return value instanceof ByteBuffer;
-            case FIXED:
-                return value instanceof GenericData.Fixed;
-            case RECORD:
-                return value instanceof GenericRecord;
-            case ARRAY:
-                return value instanceof Collection;
-            case MAP:
-                return value instanceof Map;
-            case ENUM:
-                return value instanceof GenericData.EnumSymbol;
-            case NULL:
-                return value == null;
-            default:
-                return false;
-        }
-    }
-
-    /**
      * Closes the iterator and releases resources.
      */
     @Override
     public void close() throws IOException {
-        if (reader != null) {
-            reader.close();
-            reader = null;
-        }
-        currentRecord = null;
+        reader = null;
         currentValue = null;
     }
 }

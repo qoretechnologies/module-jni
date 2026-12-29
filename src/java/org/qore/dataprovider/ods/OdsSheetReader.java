@@ -41,6 +41,7 @@ import java.util.HashSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import org.qore.dataprovider.format.XmlDocuments;
 import org.qore.jni.Hash;
 
 /**
@@ -177,6 +178,7 @@ final class OdsSheetReader implements Closeable {
         factory.setProperty(XMLInputFactory.IS_VALIDATING, false);
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+        XmlDocuments.allowCharacterEntities(factory);
         return factory;
     }
 
@@ -222,7 +224,7 @@ final class OdsSheetReader implements Closeable {
             return null;
         }
         try (InputStream in = zip.getInputStream(entry)) {
-            XMLStreamReader xr = factory.createXMLStreamReader(in);
+            XMLStreamReader xr = XmlDocuments.reader(factory, in);
             try {
                 while (xr.hasNext()) {
                     if (xr.next() == XMLStreamConstants.START_ELEMENT && NS_MANIFEST.equals(xr.getNamespaceURI())
@@ -445,7 +447,7 @@ final class OdsSheetReader implements Closeable {
             this.in = in;
             hidden_table_styles = table_styles ? new HashSet<String>() : null;
             try {
-                xr = factory.createXMLStreamReader(in);
+                xr = XmlDocuments.reader(factory, in);
                 if (!toSpreadsheet()) {
                     xr.close();
                     xr = null;

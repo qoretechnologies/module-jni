@@ -700,18 +700,18 @@ Comment: org.eclipse.angus:angus-mail:2.0.5
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/angus-mail-2.0.5.jar.txt.
 
-Files: qlib/AvroDataProvider/jar/avro-1.12.0.jar
-       vendor/poms/avro-1.12.0.pom
-       vendor/sources/avro-1.12.0-sources.jar
+Files: qlib/AvroDataProvider/jar/avro-1.12.2.jar
+       vendor/poms/avro-1.12.2.pom
+       vendor/sources/avro-1.12.2-sources.jar
 Copyright: Copyright 2002-2020 the original author or authors.
            Copyright 2002-2021 the original author or authors.
-           Copyright 2009-2024 The Apache Software Foundation
+           Copyright 2009-2026 The Apache Software Foundation
            Copyright: 2006-2015 The Guava Authors
 License: Apache-2.0
-Comment: org.apache.avro:avro:1.12.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/avro/avro/1.12.0/avro-1.12.0.jar
+Comment: org.apache.avro:avro:1.12.2
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/avro/avro/1.12.2/avro-1.12.2.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/avro-1.12.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/avro-1.12.2.jar.txt.
 
 Files: qlib/TikaDataProvider/jar/bcjmail-jdk18on-1.87.jar
        vendor/poms/bcjmail-jdk18on-1.87.pom

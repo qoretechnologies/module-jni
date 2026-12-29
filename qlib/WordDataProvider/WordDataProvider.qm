@@ -54,7 +54,7 @@
 %module-cmd(jni) import org.qore.dataprovider.word.WordWriter
 
 module WordDataProvider {
-    version = "1.2";
+    version = "1.3";
     desc = "user module providing a data provider API for reading and writing Word documents";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -409,6 +409,10 @@ module WordDataProvider {
 */
 
 /** @page worddataproviderreleasenotes WordDataProvider Release Notes
+
+    @section WordDataProvider_v1_3 WordDataProvider Module Version 1.3
+    - templates with more than 100,000 characters that XML has as entities, such as "&amp;", are read with
+      Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
 
     @section WordDataProvider_v1_2 WordDataProvider Module Version 1.2
     - a @ref WordDataProvider::WordWriteDataProvider "WordWriteDataProvider" that is released without a record does not

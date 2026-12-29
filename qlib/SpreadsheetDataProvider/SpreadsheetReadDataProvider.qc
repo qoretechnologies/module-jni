@@ -533,7 +533,7 @@ public class SpreadsheetReadDataProvider inherits DataProvider::AbstractDataProv
     */
     private AbstractDataProviderRecordIterator searchRecordsImpl(*hash<auto> where_cond, *hash<auto> search_options) {
         AbstractIterator i = data
-            ? new SpreadsheetRecordIterator(openWorksheet().reader, \logCaughtError(), self.className())
+            ? new SpreadsheetRecordIterator(openWorksheet().reader, self, \logCaughtError())
             : new ListIterator();
         return new DefaultRecordIterator(i, where_cond, search_options, getRecordType());
     }
@@ -601,15 +601,16 @@ class SpreadsheetRecordIterator inherits AbstractIterator {
         # the current batch and the position in it
         list<hash<auto>> batch = ();
         int pos = -1;
-        # the provider's logCaughtError() method and class name
+        # the provider, which is kept as its logCaughtError() method is called for an error, and that method: a method
+        # reference does not keep its object
+        SpreadsheetReadDataProvider provider;
         code log;
-        string cls;
     }
 
-    constructor(string reader, code log, string cls) {
+    constructor(string reader, SpreadsheetReadDataProvider provider, code log) {
         self.reader = reader;
+        self.provider = provider;
         self.log = log;
-        self.cls = cls;
     }
 
     destructor() {
@@ -630,7 +631,7 @@ class SpreadsheetRecordIterator inherits AbstractIterator {
         on_exit if (!ok) {
             close();
         }
-        batch = SpreadsheetBridge::callLogged(log, cls, "next", reader,
+        batch = SpreadsheetBridge::callLogged(log, provider.className(), "next", reader,
             {"count": SpreadsheetReadDataProvider::BatchSize});
         ok = True;
         if (!batch) {
@@ -658,7 +659,7 @@ class SpreadsheetRecordIterator inherits AbstractIterator {
     private close() {
         if (reader) {
             string r = remove reader;
-            SpreadsheetBridge::callLogged(log, cls, "close-reader", r);
+            SpreadsheetBridge::callLogged(log, provider.className(), "close-reader", r);
         }
     }
 }

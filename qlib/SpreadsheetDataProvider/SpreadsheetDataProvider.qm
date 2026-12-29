@@ -35,7 +35,7 @@
 %requires SpreadsheetJavaBridge
 
 module SpreadsheetDataProvider {
-    version = "1.4";
+    version = "1.5";
     desc = "user module providing a sandbox-safe data provider API for reading and writing Excel and OpenDocument "
         "spreadsheets in memory";
     author = "David Nichols <david@qore.org>";
@@ -514,17 +514,16 @@ workbook may expand to when it is read; all parts read together may expand to fo
 
     A row may have at most 16384 columns.  The formats limit worksheets as well: an \c .xlsx or \c .ods worksheet
     written holds at most 1048576 rows and 16384 columns, and an \c .xls worksheet 65536 rows and 256 columns, the
-    header row included.  An \c .xlsx or \c .ods archive may have at most 10000 entries, and a part that has
-    expanded to more than 100 KiB may not expand more than 100 times (the default of Apache POI, with which the Excel
-    module opens workbooks); a workbook that does is refused with \c SPREADSHEET-LIMIT-ERROR, for both formats alike
+    header row included.  An \c .xlsx or \c .ods archive may have at most 10000 entries; a workbook with more
+    is refused with \c SPREADSHEET-LIMIT-ERROR, for both formats alike
     (Apache POI's own limit of 1000 entries does not apply: the module lets the Apache POI classes that it loads read
     as many entries as its own limit, and its other zip limits, which apply to the zip readers of Apache POI, are not
     used, as the module reads the archive itself).  An \c .xls workbook is not an archive; its size is bounded by
     \c max_size.
 
-    The parsers of the workbook parts load no DTD and resolve no external entity, and a document type declaration is
-    refused or ignored; external workbook links, linked or embedded OLE objects and other relationships to external
-    targets are never followed, so a workbook cannot make the provider open a file or a connection.
+    The parsers of the workbook parts load no DTD and resolve no external entity, and a document type declaration in a
+    part that is read is refused; external workbook links, linked or embedded OLE objects and other relationships to
+    external targets are never followed, so a workbook cannot make the provider open a file or a connection.
 
     An \c .xlsx worksheet and an \c .ods worksheet are read as a stream, one row at a time, so only the current rows,
     the workbook's shared strings and its cell styles are held in memory.  An \c .xls workbook is held in memory as a
@@ -592,6 +591,17 @@ workbook may expand to when it is read; all parts read together may expand to fo
 */
 
 /** @page spreadsheetdataproviderreleasenotes SpreadsheetDataProvider Release Notes
+
+    @section spreadsheetdataprovider_v1_5 SpreadsheetDataProvider v1.5
+    - workbooks with uniform data, whose parts expand more than 100 times, are no longer refused; the sizes are limited
+      as before (see @ref spreadsheetdataprovider_limits)
+    - workbooks with more than 100,000 characters that XML has as entities, such as "&amp;", are read with
+      Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
+    - a workbook with a document type declaration in a part that is read is always refused
+    - \c .xlsx workbooks whose table of shared strings does not have the optional number of its strings, or a wrong one,
+      are read
+    - an error while records are read is raised as itself also if nothing but the iterator of the records is left of the
+      data provider; \c OBJECT-ALREADY-DELETED was raised before for a workbook that exceeds a limit
 
     @section spreadsheetdataprovider_v1_4 SpreadsheetDataProvider v1.4
     - preserved trailing empty rows when reading \c .ods worksheets with \c preserve_empty_rows while skipping

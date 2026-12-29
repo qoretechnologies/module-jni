@@ -21,26 +21,19 @@
 
 package org.qore.dataprovider.odt;
 
-import org.odftoolkit.odfdom.doc.OdfTextDocument;
-import org.odftoolkit.odfdom.doc.table.OdfTable;
-import org.odftoolkit.odfdom.doc.table.OdfTableRow;
-import org.odftoolkit.odfdom.doc.table.OdfTableCell;
-import org.odftoolkit.odfdom.incubator.doc.text.OdfEditableTextExtractor;
-import org.odftoolkit.odfdom.dom.element.text.TextPElement;
-import org.odftoolkit.odfdom.dom.element.text.TextHElement;
-
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.FileNotFoundException;
 
 import java.util.ArrayList;
-import java.util.List;
+
+import org.qore.dataprovider.format.OdfArchive;
+import org.qore.dataprovider.format.OdfPart;
+import org.qore.dataprovider.format.OdfTable;
+import org.qore.dataprovider.format.OdfText;
 
 import org.qore.jni.Hash;
+import org.qore.jni.InputLimits;
 import org.qore.jni.QoreException;
 
 /**
@@ -49,7 +42,9 @@ import org.qore.jni.QoreException;
  * Implements Closeable to ensure proper resource cleanup.
  */
 public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.Closeable {
-    private OdfTextDocument document;
+    // the package, and its content, which is read as the iterator advances
+    private OdfArchive archive;
+    private OdfPart part;
     private String mode;
     private int tableIndex;
     private ArrayList<String> headers = new ArrayList<String>();
@@ -57,18 +52,20 @@ public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.C
     private Hash currentRecord = null;
     private long count = 0;
 
-    // For paragraphs mode
-    private NodeList contentNodes;
-    private int nodeIndex;
-
-    // For table mode
-    private OdfTable currentTable;
-    private int currentRowIndex;
-    private int tableRowCount;
-    // Cached column count - must be saved before any cell access
-    // because ODFDOM auto-expands tables when accessing non-existent cells
-    private int tableColCount;
+    // For table mode; null if there is no such table
+    private OdfTable table;
     private boolean firstRowSkipped;
+
+    /**
+     * Creates an OdtIterator from a Java InputStream with the largest limits.
+     *
+     * @param stream The input stream containing ODT document data
+     * @param mode The read mode: "paragraphs" or "table"
+     * @param tableIndex The index of the table to read (0-based, for table mode)
+     */
+    public OdtIterator(java.io.InputStream stream, String mode, int tableIndex) throws Throwable {
+        this(stream, mode, tableIndex, new InputLimits());
+    }
 
     /**
      * Creates an OdtIterator from a Java InputStream.
@@ -76,23 +73,30 @@ public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.C
      * @param stream The input stream containing ODT document data
      * @param mode The read mode: "paragraphs" or "table"
      * @param tableIndex The index of the table to read (0-based, for table mode)
+     * @param limits The limits of the document
      */
-    public OdtIterator(java.io.InputStream stream, String mode, int tableIndex) throws Throwable {
-        try {
-            this.document = OdfTextDocument.loadDocument(stream);
-        } catch (Throwable t) {
-            stream.close();
-            throw t;
-        }
+    public OdtIterator(java.io.InputStream stream, String mode, int tableIndex, InputLimits limits)
+            throws Throwable {
         this.mode = mode != null ? mode : "paragraphs";
         this.tableIndex = tableIndex;
         this.headerRow = false;
         this.firstRowSkipped = false;
-        initializeIterator();
+        try (stream) {
+            archive = new OdfArchive(stream, limits);
+        }
+        try {
+            part = archive.openContent("text");
+            if (this.mode.equals("table") && tableIndex >= 0 && findTable(tableIndex)) {
+                table = new OdfTable(part);
+            }
+        } catch (Throwable t) {
+            close();
+            throw t;
+        }
     }
 
     /**
-     * Creates an OdtIterator from a Qore InputStream.
+     * Creates an OdtIterator from a Qore InputStream with the largest limits.
      *
      * @param stream The Qore input stream containing ODT document data
      * @param mode The read mode: "paragraphs" or "table"
@@ -103,7 +107,23 @@ public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.C
     }
 
     /**
-     * Creates an OdtIterator from a file path.
+     * Creates an OdtIterator from a Qore InputStream.
+     *
+     * @param stream The Qore input stream containing ODT document data
+     * @param mode The read mode: "paragraphs" or "table"
+     * @param tableIndex The index of the table to read (0-based, for table mode)
+     * @param maxSize The largest document read, in bytes
+     * @param maxUncompressedSize The most bytes that the parts read may expand to, and the most characters of the text
+     * @param maxItems The most XML tags, attributes and namespaces read, and cells with their repetitions
+     */
+    public OdtIterator(qore.Qore.InputStream stream, String mode, int tableIndex, long maxSize,
+            long maxUncompressedSize, long maxItems) throws Throwable {
+        this(new org.qore.jni.QoreInputStreamWrapper(stream), mode, tableIndex,
+            new InputLimits(maxSize, maxUncompressedSize, maxItems));
+    }
+
+    /**
+     * Creates an OdtIterator from a file path with the largest limits.
      *
      * @param path The path to the ODT document
      * @param mode The read mode: "paragraphs" or "table"
@@ -113,20 +133,15 @@ public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.C
         this(new FileInputStream(new File(path)), mode, tableIndex);
     }
 
-    private void initializeIterator() throws Exception {
-        if (mode.equals("paragraphs")) {
-            contentNodes = document.getContentRoot().getChildNodes();
-            nodeIndex = 0;
-        } else if (mode.equals("table")) {
-            List<OdfTable> tables = document.getTableList();
-            if (tableIndex >= 0 && tableIndex < tables.size()) {
-                currentTable = tables.get(tableIndex);
-                // Cache dimensions immediately - before any cell access which auto-expands tables
-                tableRowCount = currentTable.getRowCount();
-                tableColCount = currentTable.getColumnCount();
-                currentRowIndex = 0;
+    // moves to a table of the text; false if there is none with this index
+    private boolean findTable(int index) {
+        for (int i = 0; part.nextChild(OdfPart.TABLE, "table"); ++i) {
+            if (i == index) {
+                return true;
             }
+            part.skip();
         }
+        return false;
     }
 
     /**
@@ -190,40 +205,27 @@ public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.C
     }
 
     private boolean nextParagraph() {
-        if (contentNodes == null) {
-            return false;
-        }
-
-        while (nodeIndex < contentNodes.getLength()) {
-            Node node = contentNodes.item(nodeIndex);
-            ++nodeIndex;
-
-            String text = null;
-            String style = null;
-
-            if (node instanceof TextHElement) {
-                TextHElement heading = (TextHElement) node;
-                text = heading.getTextContent();
-                Integer level = heading.getTextOutlineLevelAttribute();
-                if (level != null) {
-                    style = "Heading" + level;
-                } else {
-                    style = "Heading1";
-                }
-            } else if (node instanceof TextPElement) {
-                text = node.getTextContent();
+        while (part != null && part.nextChild()) {
+            String style;
+            if (part.is(OdfPart.TEXT, "h")) {
+                String level = part.getAttribute(OdfPart.TEXT, "outline-level");
+                style = "Heading" + (level != null && !level.isEmpty() ? level : "1");
+            } else if (part.is(OdfPart.TEXT, "p")) {
                 style = "Normal";
             } else {
+                part.skip();
                 continue;
             }
 
+            OdfText text = new OdfText(archive);
+            text.addParagraph(part);
             // Skip empty paragraphs
-            if (text == null || text.trim().isEmpty()) {
+            if (text.isBlank(0)) {
                 continue;
             }
 
             currentRecord = new Hash();
-            currentRecord.put("text", text);
+            currentRecord.put("text", text.toString());
             currentRecord.put("style", style);
             ++count;
             return true;
@@ -234,59 +236,27 @@ public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.C
     }
 
     private boolean nextTableRow() {
-        if (currentTable == null) {
+        // Handle header row if needed
+        if (table != null && headerRow && !firstRowSkipped) {
+            firstRowSkipped = true;
+            if (table.nextRow() && headers.isEmpty()) {
+                for (int i = 0, e = table.getCellCount(); i < e; ++i) {
+                    headers.add(table.getCell(i).trim());
+                }
+            }
+        }
+
+        if (table == null || !table.nextRow()) {
+            currentRecord = null;
             return false;
         }
 
-        // Handle header row if needed
-        if (headerRow && !firstRowSkipped && currentRowIndex < tableRowCount) {
-            OdfTableRow headerRowData = currentTable.getRowByIndex(currentRowIndex);
-            ++currentRowIndex;
-            if (headers.isEmpty() && headerRowData != null) {
-                // Use cached column count as upper bound; getCellCount() can trigger
-                // auto-expansion in ODFDOM
-                int cellCount = Math.min(headerRowData.getCellCount(), tableColCount);
-                for (int i = 0; i < cellCount; i++) {
-                    OdfTableCell cell = headerRowData.getCellByIndex(i);
-                    String text = cell != null ? cell.getDisplayText() : "";
-                    headers.add(text != null ? text.trim() : "");
-                }
-            }
-            firstRowSkipped = true;
+        currentRecord = new Hash();
+        for (int i = 0, e = table.getCellCount(); i < e; ++i) {
+            currentRecord.put(i < headers.size() ? headers.get(i) : "Column" + (i + 1), table.getCell(i));
         }
-
-        if (currentRowIndex < tableRowCount) {
-            OdfTableRow row = currentTable.getRowByIndex(currentRowIndex);
-            ++currentRowIndex;
-
-            if (row == null) {
-                currentRecord = null;
-                return false;
-            }
-
-            // Use cached column count as upper bound; getCellCount() can trigger
-            // auto-expansion in ODFDOM
-            int cellCount = Math.min(row.getCellCount(), tableColCount);
-            currentRecord = new Hash();
-
-            for (int i = 0; i < cellCount; i++) {
-                String key;
-                if (i < headers.size()) {
-                    key = headers.get(i);
-                } else {
-                    key = "Column" + (i + 1);
-                }
-                OdfTableCell cell = row.getCellByIndex(i);
-                String value = cell != null ? cell.getDisplayText() : "";
-                currentRecord.put(key, value != null ? value : "");
-            }
-
-            ++count;
-            return true;
-        }
-
-        currentRecord = null;
-        return false;
+        ++count;
+        return true;
     }
 
     /**
@@ -313,14 +283,32 @@ public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.C
     }
 
     /**
-     * Returns the number of tables in the document.
+     * Returns the number of tables in the document; with the largest limits.
      *
      * @param stream The input stream containing ODT document data
      * @return The number of tables
      */
     public static int getTableCount(java.io.InputStream stream) throws Exception {
-        try (OdtDocHolder holder = new OdtDocHolder(stream)) {
-            return holder.doc.getTableList().size();
+        return getTableCount(stream, new InputLimits());
+    }
+
+    /**
+     * Returns the number of tables in the document.
+     *
+     * @param stream The input stream containing ODT document data
+     * @param limits The limits of the document
+     * @return The number of tables
+     */
+    public static int getTableCount(java.io.InputStream stream, InputLimits limits)
+            throws Exception {
+        try (OdfArchive archive = new OdfArchive(stream, limits);
+                OdfPart part = archive.openContent("text")) {
+            int rv = 0;
+            while (part.nextChild(OdfPart.TABLE, "table")) {
+                ++rv;
+                part.skip();
+            }
+            return rv;
         }
     }
 
@@ -337,6 +325,21 @@ public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.C
     /**
      * Returns the number of tables in the document.
      *
+     * @param stream The Qore input stream containing ODT document data
+     * @param maxSize The largest document read, in bytes
+     * @param maxUncompressedSize The most bytes that the parts read may expand to, and the most characters of the text
+     * @param maxItems The most XML tags, attributes and namespaces read, and cells with their repetitions
+     * @return The number of tables
+     */
+    public static int getTableCount(qore.Qore.InputStream stream, long maxSize, long maxUncompressedSize,
+            long maxItems) throws Exception {
+        return getTableCount(new org.qore.jni.QoreInputStreamWrapper(stream),
+            new InputLimits(maxSize, maxUncompressedSize, maxItems));
+    }
+
+    /**
+     * Returns the number of tables in the document.
+     *
      * @param path The path to the ODT document
      * @return The number of tables
      */
@@ -347,15 +350,29 @@ public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.C
     }
 
     /**
-     * Extracts all text from an ODT document.
+     * Extracts all text from an ODT document; with the largest limits.
      *
      * @param stream The input stream containing ODT document data
      * @return The full text content
      */
     public static String getFullText(java.io.InputStream stream) throws Exception {
-        try (OdtDocHolder holder = new OdtDocHolder(stream)) {
-            OdfEditableTextExtractor extractor = OdfEditableTextExtractor.newOdfEditableTextExtractor(holder.doc);
-            return extractor.getText();
+        return getFullText(stream, new InputLimits());
+    }
+
+    /**
+     * Extracts all text from an ODT document.
+     *
+     * @param stream The input stream containing ODT document data
+     * @param limits The limits of the document
+     * @return The full text content
+     */
+    public static String getFullText(java.io.InputStream stream, InputLimits limits)
+            throws Exception {
+        try (OdfArchive archive = new OdfArchive(stream, limits);
+                OdfPart part = archive.openContent("text")) {
+            OdfText text = new OdfText(archive);
+            text.addDocument(part);
+            return text.toString();
         }
     }
 
@@ -367,6 +384,21 @@ public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.C
      */
     public static String getFullText(qore.Qore.InputStream stream) throws Exception {
         return getFullText(new org.qore.jni.QoreInputStreamWrapper(stream));
+    }
+
+    /**
+     * Extracts all text from an ODT document.
+     *
+     * @param stream The Qore input stream containing ODT document data
+     * @param maxSize The largest document read, in bytes
+     * @param maxUncompressedSize The most bytes that the parts read may expand to, and the most characters of the text
+     * @param maxItems The most XML tags, attributes and namespaces read, and cells with their repetitions
+     * @return The full text content
+     */
+    public static String getFullText(qore.Qore.InputStream stream, long maxSize, long maxUncompressedSize,
+            long maxItems) throws Exception {
+        return getFullText(new org.qore.jni.QoreInputStreamWrapper(stream),
+            new InputLimits(maxSize, maxUncompressedSize, maxItems));
     }
 
     /**
@@ -386,28 +418,15 @@ public class OdtIterator extends qore.Qore.AbstractIterator implements java.io.C
      */
     @Override
     public void close() throws IOException {
-        if (document != null) {
-            document.close();
-            document = null;
+        currentRecord = null;
+        table = null;
+        if (part != null) {
+            part.close();
+            part = null;
         }
-    }
-
-    /**
-     * Helper class to hold a document for auto-closing in static methods.
-     */
-    private static class OdtDocHolder implements AutoCloseable {
-        OdfTextDocument doc;
-
-        OdtDocHolder(java.io.InputStream stream) throws Exception {
-            doc = OdfTextDocument.loadDocument(stream);
-        }
-
-        @Override
-        public void close() {
-            if (doc != null) {
-                doc.close();
-                doc = null;
-            }
+        if (archive != null) {
+            archive.close();
+            archive = null;
         }
     }
 }

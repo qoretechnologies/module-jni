@@ -292,6 +292,9 @@ map printf(\"%s|%s|%s\\n\", $1, call($1, False), call($1, True)), ARGV;
 
     xmlTest() {
         assertEq(1, OpcUaAddressSpace::importNodeSet2(getXml(getVariable())).endpoints.size());
+        # text with more character entities than Java 24 and later allow in a document (qore#9932)
+        assertEq(1, OpcUaAddressSpace::importNodeSet2(getXml(getVariable(1, strmul("&amp;", 110000)))).endpoints
+            .size());
         foreach hash<auto> i in ({
             "empty text": "",
             "no XML": "address space",

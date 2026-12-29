@@ -48,6 +48,11 @@ final class NodeSet2Importer {
     /** The parser feature that refuses a document type declaration, and with it every entity of a document. */
     private static final String DISALLOW_DOCTYPE = "http://apache.org/xml/features/disallow-doctype-decl";
 
+    /** The limits of the JDK for the characters that the entities of a document stand for. */
+    private static final String[] ENTITY_SIZE_LIMITS = {
+        "jdk.xml.maxGeneralEntitySizeLimit", "jdk.xml.totalEntitySizeLimit",
+    };
+
     /** Maximum browse path depth when walking a node's parent chain (cycle/runaway guard). */
     private static final int MAX_PATH_DEPTH = 24;
 
@@ -156,6 +161,9 @@ final class NodeSet2Importer {
         factory.setExpandEntityReferences(false);
         factory.setXIncludeAware(false);
         factory.setValidating(false);
+        for (String limit : ENTITY_SIZE_LIMITS) {
+            factory.setAttribute(limit, getEntitySizeLimit(text));
+        }
         DocumentBuilder builder = factory.newDocumentBuilder();
         builder.setErrorHandler(new DocumentCheck(limits));
         Document doc = builder.parse(new InputSource(new StringReader(text)));
@@ -270,6 +278,17 @@ final class NodeSet2Importer {
         }
     }
 
+    /**
+     * Returns the limit of the characters that the entities of the document stand for.
+     *
+     * <p>The JDK (since release 24) allows 100,000 of them, and counts character entities such as {@code &amp;} as
+     * well.  A document type is refused, so there are no others, and each of them stands for less than its own text.
+     */
+    private static String getEntitySizeLimit(String xml) {
+        // 0 is no limit
+        return String.valueOf(Math.max(xml.length(), 1));
+    }
+
     /** Reads the document once without keeping it, so that its limits are checked before a tree is built from it. */
     private static void checkDocument(String xml, AddressSpaceLimits limits) throws Exception {
         SAXParserFactory factory = SAXParserFactory.newDefaultInstance();
@@ -281,6 +300,9 @@ final class NodeSet2Importer {
         SAXParser parser = factory.newSAXParser();
         parser.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         parser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        for (String limit : ENTITY_SIZE_LIMITS) {
+            parser.setProperty(limit, getEntitySizeLimit(xml));
+        }
         parser.parse(new InputSource(new StringReader(xml)), new DocumentCheck(limits));
     }
 

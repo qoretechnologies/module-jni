@@ -125,7 +125,7 @@ public class OdpReadDataProvider inherits DataProvider::AbstractDataProvider {
                 "desc": "Explicit list of column headers for table mode; only applies when "
                     "`content_type` is `table`; mutually exclusive with `header_row`",
             },
-        };
+        } + DocumentLimitOptions;
     }
 
     private {
@@ -147,6 +147,9 @@ public class OdpReadDataProvider inherits DataProvider::AbstractDataProvider {
         #! Table index for table mode
         int table_index;
 
+        #! The limits of the document
+        hash<DocumentLimitInfo> limits;
+
         #! dummy iterator
         bool dummy;
 
@@ -159,6 +162,7 @@ public class OdpReadDataProvider inherits DataProvider::AbstractDataProvider {
         @ref FileLocationHandler::FileLocationHandler::getBinaryStreamFromLocation()
         @param opts a hash of optional options
 
+        @throw INPUT-LIMIT-OPTION-ERROR a limit is less than 1 or more than the calling code can use
         @throw ODP-READ-OPTION-ERROR invalid or unknown option; invalid data type for option; \c "header_row"
         is @ref True "True" and \c "headers" is also present
     */
@@ -168,6 +172,7 @@ public class OdpReadDataProvider inherits DataProvider::AbstractDataProvider {
         i = FileLocationHandler::getBinaryStreamFromLocation(path);
         name = path;
         self.opts = checkOptions("ODP-READ-OPTION-ERROR", ConstructorOptions, opts);
+        limits = DocumentLimits::getLimits(self.opts);
         content_type = self.opts.content_type ?? "slides";
         slide_index = self.opts.slide_index ?? 0;
         table_index = self.opts.table_index ?? 0;
@@ -178,6 +183,7 @@ public class OdpReadDataProvider inherits DataProvider::AbstractDataProvider {
     /** @param stream the input stream to iterate
         @param opts a hash of optional options
 
+        @throw INPUT-LIMIT-OPTION-ERROR a limit is less than 1 or more than the calling code can use
         @throw ODP-READ-OPTION-ERROR invalid or unknown option; invalid data type for option; \c "header_row"
         is @ref True "True" and \c "headers" is also present
     */
@@ -186,6 +192,7 @@ public class OdpReadDataProvider inherits DataProvider::AbstractDataProvider {
         DataProviderActionCatalog::checkSandboxAccess(OdpDataProvider::AppName);
         i = stream;
         self.opts = checkOptions("ODP-READ-OPTION-ERROR", ConstructorOptions, opts);
+        limits = DocumentLimits::getLimits(self.opts);
         name = sprintf("stream=%s", stream.uniqueHash());
         content_type = self.opts.content_type ?? "slides";
         slide_index = self.opts.slide_index ?? 0;
@@ -195,6 +202,7 @@ public class OdpReadDataProvider inherits DataProvider::AbstractDataProvider {
 
     #! Creates the object from constructor options
     /**
+        @throw INPUT-LIMIT-OPTION-ERROR a limit is less than 1 or more than the calling code can use
         @throw ODP-READ-OPTION-ERROR invalid or unknown option; invalid data type for option; \c "header_row"
         is @ref True "True" and \c "headers" is also present
     */
@@ -202,6 +210,7 @@ public class OdpReadDataProvider inherits DataProvider::AbstractDataProvider {
         # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
         DataProviderActionCatalog::checkSandboxAccess(OdpDataProvider::AppName);
         *hash<auto> copts = checkOptions("ODP-READ-OPTION-ERROR", ConstructorOptions, options);
+        limits = DocumentLimits::getLimits(copts);
         # Validate mutual exclusion of headers and header_row
         if (copts.headers && copts.header_row) {
             error("ODP-READ-OPTION-ERROR", "cannot provide both \"headers\" and \"header_row\" options; use "
@@ -260,7 +269,8 @@ public class OdpReadDataProvider inherits DataProvider::AbstractDataProvider {
         if (it) {
             return;
         }
-        it = new OdpIterator(i, content_type, slide_index, table_index);
+        it = new OdpIterator(i, content_type, slide_index, table_index, limits.max_size,
+            limits.max_uncompressed_size, limits.max_items);
         if (opts.header_row) {
             it.setHeaderRow(True);
         }

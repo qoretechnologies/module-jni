@@ -33,7 +33,6 @@ import java.util.Map;
 
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
-import org.apache.commons.compress.utils.InputStreamStatistics;
 import org.apache.commons.compress.utils.SeekableInMemoryByteChannel;
 import org.apache.poi.openxml4j.util.ZipEntrySource;
 
@@ -44,9 +43,8 @@ import org.apache.poi.openxml4j.util.ZipEntrySource;
  * read, so no entry is held in memory unless its reader keeps it; nothing is written to a file.  Each entry read is
  * checked against the limit of the bytes one part may expand to, and all entries read together against four times
  * that limit, so that a compressed archive that expands to more ("zip bomb") is refused with
- * {@code SPREADSHEET-LIMIT-ERROR} while it is read.  An entry that has expanded to more than
- * {@link SpreadsheetLimits#INFLATE_RATIO_GRACE} bytes is also refused when it has expanded more than
- * 1 / {@link SpreadsheetLimits#MIN_INFLATE_RATIO} times, and an archive with more than
+ * {@code SPREADSHEET-LIMIT-ERROR} while it is read.  How many times an entry expands is not limited, as the parts of
+ * ordinary workbooks with uniform data expand more than 100 times.  An archive with more than
  * {@link SpreadsheetLimits#MAX_ARCHIVE_ENTRIES} entries is refused when it is opened.
  */
 final class InMemoryZip implements ZipEntrySource {
@@ -117,13 +115,7 @@ final class InMemoryZip implements ZipEntrySource {
             throw new IOException("the archive is closed");
         }
         InputStream in = zip.getInputStream(entry);
-        if (!(in instanceof InputStreamStatistics)) {
-            // every compression method that the archive library reads counts its bytes; a stream that does not
-            // cannot be checked for its compression ratio, so it is not read
-            in.close();
-            throw new IOException("workbook part \"" + entry.getName() + "\" uses an unsupported compression method");
-        }
-        return new LimitedInputStream(in, (InputStreamStatistics)in, entry.getName());
+        return new LimitedInputStream(in, entry.getName());
     }
 
     /** Returns a stream that inflates the named entry, or null if there is no such entry */
@@ -179,13 +171,11 @@ final class InMemoryZip implements ZipEntrySource {
 
     // a stream of an entry that refuses to expand beyond the limits
     private final class LimitedInputStream extends FilterInputStream {
-        private final InputStreamStatistics stats;
         private final String name;
         private long read;
 
-        LimitedInputStream(InputStream in, InputStreamStatistics stats, String name) {
+        LimitedInputStream(InputStream in, String name) {
             super(in);
-            this.stats = stats;
             this.name = name;
         }
 
@@ -200,15 +190,6 @@ final class InMemoryZip implements ZipEntrySource {
                     max_entry));
             }
             count(name, n);
-            if (read > SpreadsheetLimits.INFLATE_RATIO_GRACE) {
-                long compressed = stats.getCompressedCount();
-                long uncompressed = stats.getUncompressedCount();
-                if (uncompressed > 0 && (double)compressed / uncompressed < SpreadsheetLimits.MIN_INFLATE_RATIO) {
-                    throw SpreadsheetLimits.limitError(String.format("workbook part \"%s\" expands more than %d "
-                        + "times (%d compressed bytes to %d); the workbook is not a valid workbook", name,
-                        Math.round(1 / SpreadsheetLimits.MIN_INFLATE_RATIO), compressed, uncompressed));
-                }
-            }
         }
 
         @Override
