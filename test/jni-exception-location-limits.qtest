@@ -89,8 +89,12 @@ class JniExceptionLocationLimitsTest inherits QUnit::Test {
                 assertEq(("", After, After), l[1..], way + ": Java calls afterwards");
                 continue;
             }
+            # an interrupt is for all threads in the Program: the thread that waits for the Java thread can raise it
+            # before the Java thread does
+            if (way == "thread" && limit == "interrupt") {
+                assertRegex("^(JNI-ERROR,cause [^:]+: " + err + ": |" + err + "$)", l[0], way);
             # a cancellation is delivered to the thread that waits for the Java thread
-            if ((way == "thread" && limit != "cancel") || (way == "catch-again" && limit == "memory")) {
+            } else if ((way == "thread" && limit != "cancel") || (way == "catch-again" && limit == "memory")) {
                 # Java raises the exception of the Qore code as the cause of another one
                 assertRegex("^JNI-ERROR,cause [^:]+: " + err + ": ", l[0], way);
             } else if (way == "destructor") {

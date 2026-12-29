@@ -97,7 +97,20 @@ public:
 
     static jobject makeBigDecimal(Env& env, const QoreNumberNode& n);
 
+    //! Raises the Qore exception in \a src as a Java exception
+    /** \a src is empty when the Java exception is raised, see takeThrowable(); the caller must not run any Qore code
+        afterwards (ex: a destructor), as code that calls Java needs a thread with no Java exception pending
+    */
     static void wrapException(Env& env, ExceptionSink& src) {
+        LocalReference<jthrowable> throwable = takeThrowable(env, src);
+        env.throwException(throwable);
+    }
+
+    //! Returns the Java exception for the Qore exception in \a src, without throwing it
+    /** \a src is released before this function returns, while no Java exception is pending: a destructor that the
+        release runs can call Java
+    */
+    static LocalReference<jthrowable> takeThrowable(Env& env, ExceptionSink& src) {
         QoreValue n = src.getExceptionArg();
 
         if (n.getType() == NT_OBJECT) {
@@ -108,15 +121,14 @@ public:
                     static_cast<QoreJniPrivateData*>(o->getReferencedPrivateData(CID_THROWABLE, &tempSink))
                 );
                 if (!tempSink) {
-                    env.throwException(static_cast<jthrowable>(obj->getObject()));
+                    LocalReference<jthrowable> throwable = static_cast<jthrowable>(env.newLocalRef(obj->getObject()));
                     src.clear();
-                    return;
+                    return throwable;
                 }
             }
         }
 
-        LocalReference<jobject> obj = newExceptionWrapper(env, src);
-        env.throwException(obj.as<jthrowable>());
+        return newExceptionWrapper(env, src).as<jthrowable>();
     }
 
     //! Returns a new org.qore.jni.QoreExceptionWrapper that takes the Qore exception in \a src, without throwing it

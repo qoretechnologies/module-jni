@@ -1,0 +1,270 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# An exception that Qore code raises in a call from Java reaches Java also if the release of what the call holds runs a
+# destructor that calls Java.
+
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+
+%requires jni
+%requires QUnit
+
+%module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
+%module-cmd(jni) import java.lang.IllegalStateException
+%module-cmd(jni) import java.lang.Integer
+%module-cmd(jni) import java.util.Optional
+%module-cmd(jni) import org.qore.jni.QoreJavaApi
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+
+%exec-class JniExceptionReleaseTest
+
+#! what the destructor of the argument does
+enum DestructorMode {
+    Nothing = 0,
+    CallJava = 1,
+}
+
+#! the state of a case, used by the code that Java calls
+class CaseState {
+    public {
+        static DestructorMode mode = DestructorMode::Nothing;
+        #! the exception of the called code has a Java exception as its argument
+        static bool throwable = False;
+        static list<string> events = ();
+        #! the only strong reference to the argument, as Java holds a Qore object weakly
+        static *ReleasedArgument arg;
+    }
+
+    static reset(DestructorMode n_mode, bool n_throwable) {
+        # an object that a failed case left is released before the events are cleared
+        remove arg;
+        mode = n_mode;
+        throwable = n_throwable;
+        events = ();
+        arg = new ReleasedArgument();
+    }
+
+    #! releases the last reference but that of the call's argument list, and raises the exception
+    static fail() {
+        remove arg;
+        events += "raised";
+        if (throwable) {
+            throw "CALLED-ERROR", "raised by the called code", new IllegalStateException("java argument");
+        }
+        throw "CALLED-ERROR", "raised by the called code";
+    }
+
+    #! raises an exception with a Java exception as its argument, and a second one, whose argument holds the last
+    #! reference to the object, when the method is left
+    static failTwice() {
+        on_exit {
+            *ReleasedArgument last = remove arg;
+            throw "SECOND-ERROR", "raised when the method is left", last;
+        }
+        throw "CALLED-ERROR", "raised by the called code", new IllegalStateException("java argument");
+    }
+}
+
+class ReleasedArgument {
+    destructor() {
+        CaseState::events += "destructor";
+        if (CaseState::mode == DestructorMode::CallJava) {
+            CaseState::events += sprintf("java %d", Integer::parseInt("7"));
+        }
+    }
+}
+
+public auto sub release_test_function(auto arg) {
+    CaseState::fail();
+}
+
+public class ReleaseTestObject {
+    constructor(auto arg) {
+        if (arg) {
+            CaseState::fail();
+        }
+    }
+
+    auto method(auto arg) {
+        CaseState::fail();
+    }
+
+    static auto staticMethod(auto arg) {
+        CaseState::fail();
+    }
+}
+
+class JniExceptionReleaseTest inherits QUnit::Test {
+    private:internal {
+        #! Java code that calls a Qore object and a closure
+        const Source = "import org.qore.jni.*;
+public class ReleaseTestCaller {
+    public Object method(QoreObject obj, Object[] args) throws Throwable {
+        return obj.callMethodArgs(\"method\", args);
+    }
+    public Object methodSave(QoreObject obj, Object[] args) throws Throwable {
+        return obj.callMethodArgsSave(\"method\", args);
+    }
+    public Object closure(QoreClosure code, Object[] args) throws Throwable {
+        return code.callArgs(args);
+    }
+    public String message(java.util.function.Function<Object, Object> f, Object[] args) {
+        try {
+            return \"result: \" + f.apply(args[0]);
+        } catch (Throwable e) {
+            return e.getClass().getName() + \": \" + e.getMessage();
+        }
+    }
+}";
+
+        object caller;
+        object target;
+    }
+
+    constructor() : Test("jni exception release test", "1.0", \ARGV) {
+        addTestCase("a function called by name", \functionTest());
+        addTestCase("a static method called by name", \staticMethodTest());
+        addTestCase("a constructor called by name", \constructorTest());
+        addTestCase("a method of a Qore object", \methodTest());
+        addTestCase("a closure", \closureTest());
+        addTestCase("an invocation handler", \invocationHandlerTest());
+        addTestCase("an exception in the chain of a Java exception", \chainTest());
+        addTestCase("a call without an error", \successTest());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        # no thread-local reference is kept for the objects given to Java
+        set_save_object_callback(sub (auto ignored) {});
+        QoreJavaCompiler compiler(get_class_loader(), NOTHING);
+        on_exit compiler.close();
+        caller = compiler.compile("ReleaseTestCaller", Source).cls.getDeclaredConstructor().newInstance();
+        target = new ReleaseTestObject();
+    }
+
+    #! the argument array for Java, with the case's argument
+    private object args() {
+        object rv = Jni::org::qore::jni::new_array(Jni::org::qore::jni::load_class("java/lang/Object"), 1);
+        rv.set(0, CaseState::arg);
+        return rv;
+    }
+
+    #! makes the call for each kind of destructor and of exception
+    private check(string what, code call) {
+        foreach bool throwable in (False, True) {
+            foreach DestructorMode mode in (DestructorMode::Nothing, DestructorMode::CallJava) {
+                CaseState::reset(mode, throwable);
+                string label = sprintf("%s, throwable: %y, destructor: %y", what, throwable, mode);
+                *hash<ExceptionInfo> info;
+                auto rv;
+                try {
+                    rv = call(args());
+                } catch (hash<ExceptionInfo> ex) {
+                    info = ex;
+                }
+                if (throwable) {
+                    assertEq("JNI-ERROR", info.err, label);
+                    assertEq("java.lang.IllegalStateException: java argument", info.desc, label);
+                } else {
+                    assertEq("CALLED-ERROR", info.err, label);
+                    assertEq("raised by the called code", info.desc, label);
+                }
+                assertEq(NOTHING, rv, label);
+                # the argument was released by the call, and the destructor's Java call had its own result
+                assertEq(mode == DestructorMode::CallJava
+                    ? ("raised", "destructor", "java 7")
+                    : ("raised", "destructor"), CaseState::events, label);
+                # the thread has no Java exception pending
+                assertEq(42, Integer::parseInt("42"), label);
+            }
+        }
+    }
+
+    functionTest() {
+        check("function", auto sub (object a) {
+            return QoreJavaApi::callFunctionArgs("release_test_function", a);
+        });
+        check("function, saved", auto sub (object a) {
+            return QoreJavaApi::callFunctionSaveArgs("release_test_function", a);
+        });
+    }
+
+    staticMethodTest() {
+        check("static method", auto sub (object a) {
+            return QoreJavaApi::callStaticMethodArgs("ReleaseTestObject", "staticMethod", a);
+        });
+    }
+
+    constructorTest() {
+        check("constructor", auto sub (object a) {
+            return QoreJavaApi::newObjectSaveArgs("ReleaseTestObject", a);
+        });
+    }
+
+    methodTest() {
+        check("method", auto sub (object a) {
+            return caller.method(target, a);
+        });
+        check("method, saved", auto sub (object a) {
+            return caller.methodSave(target, a);
+        });
+    }
+
+    closureTest() {
+        check("closure", auto sub (object a) {
+            return caller.closure(auto sub (auto arg) { CaseState::fail(); }, a);
+        });
+    }
+
+    #! returns a java.util.function.Function that calls the closure
+    private static object getFunction(code c) {
+        return implement_interface(new QoreInvocationHandler(auto sub (auto method, *softlist<auto> args) {
+            return c(args);
+        }), java::lang::Class::forName("java.util.function.Function"));
+    }
+
+    invocationHandlerTest() {
+        object func = getFunction(auto sub (*softlist<auto> args) { CaseState::fail(); });
+        check("invocation handler", auto sub (object a) {
+            return Optional::of(a.get(0)).map(func).isPresent();
+        });
+
+        # Java code catches the exception
+        CaseState::reset(DestructorMode::CallJava, True);
+        assertEq("java.lang.IllegalStateException: java argument", caller.message(func, args()));
+        assertEq(("raised", "destructor", "java 7"), CaseState::events);
+    }
+
+    #! a Java exception that has another exception in its chain is given to Java, and the chain is released
+    chainTest() {
+        foreach DestructorMode mode in (DestructorMode::Nothing, DestructorMode::CallJava) {
+            CaseState::reset(mode, True);
+            object func = getFunction(auto sub (*softlist<auto> args) { CaseState::failTwice(); });
+            *hash<ExceptionInfo> info;
+            try {
+                Optional::of("x").map(func).isPresent();
+            } catch (hash<ExceptionInfo> ex) {
+                info = ex;
+            }
+            assertEq("JNI-ERROR", info.err);
+            assertEq("java.lang.IllegalStateException: java argument", info.desc);
+            assertEq(mode == DestructorMode::CallJava ? ("destructor", "java 7") : ("destructor",), CaseState::events);
+        }
+    }
+
+    #! a call that succeeds returns its result, also if a destructor calls Java during the release
+    successTest() {
+        object func = getFunction(auto sub (*softlist<auto> args) {
+            remove CaseState::arg;
+            return "result";
+        });
+        CaseState::reset(DestructorMode::CallJava, False);
+        assertEq("result: result", caller.message(func, args()));
+        assertEq(("destructor", "java 7"), CaseState::events);
+    }
+}

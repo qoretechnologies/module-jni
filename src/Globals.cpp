@@ -846,6 +846,8 @@ static void JNICALL invocation_handler_finalize(JNIEnv* jenv, jclass, jlong ptr)
     }
     // the thread is attached before the exception sink is created, so that an error of the release is handled while
     // the thread has a Qore thread state
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -854,6 +856,7 @@ static void JNICALL invocation_handler_finalize(JNIEnv* jenv, jclass, jlong ptr)
         return;
     }
     ExceptionSink xsink;
+    JniJavaExceptionTaker java_ex_attach(java_ex);
     try {
         // a call in progress holds the dispatcher, and the last reference destroys it: its errors are reported here
         // if that is this one
@@ -1063,6 +1066,8 @@ static jobject java_api_call_function_internal(JNIEnv* jenv, jobject obj, jlong 
     dbg_jni_native_throw_point();
 #endif
     Env env(jenv);
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -1082,6 +1087,7 @@ static jobject java_api_call_function_internal(JNIEnv* jenv, jobject obj, jlong 
 
     ExceptionSink xsink;
     JniProgramEntryHelper pch(&xsink, pgm);
+    JniJavaExceptionTaker java_ex_entry(java_ex);
     if (xsink) {
         QoreToJava::wrapException(env, xsink);
         return nullptr;
@@ -1089,6 +1095,7 @@ static jobject java_api_call_function_internal(JNIEnv* jenv, jobject obj, jlong 
 
     jsize len = args ? env.getArrayLength(args) : 0;
     ReferenceHolder<QoreListNode> qore_args(&xsink);
+    JniJavaExceptionTaker java_ex_args(java_ex);
 
     if (len && jni_get_java_args(env, qore_args, args, pgm)) {
         return nullptr;
@@ -1107,6 +1114,7 @@ static jobject java_api_call_function_internal(JNIEnv* jenv, jobject obj, jlong 
     QoreJniStackLocationHelper slh;
 
     ValueHolder rv(pgm->callFunction(fname.c_str(), *qore_args, &xsink), &xsink);
+    JniJavaExceptionTaker java_ex_rv(java_ex);
 
     // Fall back to the caller's program context if the function isn't in pgm — for
     // Qorus Java workflow steps, the loader's pgm is the step's parsing-time program
@@ -1167,6 +1175,8 @@ static jobject java_api_call_static_method_internal(JNIEnv* jenv, jobject obj, j
         jboolean save, jstring class_name, jstring method_name, jobjectArray args, const QoreClass* cls = nullptr,
         const QoreMethod* m = nullptr, const QoreExternalMethodVariant* v = nullptr) {
     Env env(jenv);
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -1199,6 +1209,7 @@ static jobject java_api_call_static_method_internal(JNIEnv* jenv, jobject obj, j
 
     ExceptionSink xsink;
     JniProgramEntryHelper epch(&xsink, pgm);
+    JniJavaExceptionTaker java_ex_entry(java_ex);
     if (xsink) {
         QoreToJava::wrapException(env, xsink);
         return nullptr;
@@ -1206,6 +1217,7 @@ static jobject java_api_call_static_method_internal(JNIEnv* jenv, jobject obj, j
 
     jsize len = args ? env.getArrayLength(args) : 0;
     ReferenceHolder<QoreListNode> qore_args(&xsink);
+    JniJavaExceptionTaker java_ex_args(java_ex);
 
     if (len && jni_get_java_args(env, qore_args, args, pgm,
             (v && v->getCodeFlags() & QCF_USES_EXTRA_ARGS) ? true : false)) {
@@ -1273,6 +1285,7 @@ static jobject java_api_call_static_method_internal(JNIEnv* jenv, jobject obj, j
     }
 
     ValueHolder rv(QoreObject::evalStaticMethodVariant(*m, m->getClass(), v, *qore_args, &xsink), &xsink);
+    JniJavaExceptionTaker java_ex_rv(java_ex);
     if (xsink) {
         QoreToJava::wrapException(env, xsink);
         return nullptr;
@@ -1311,6 +1324,8 @@ static jobject JNICALL java_api_new_object_save(JNIEnv* jenv, jobject obj, jlong
     // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
     JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -1348,6 +1363,7 @@ static jobject JNICALL java_api_new_object_save(JNIEnv* jenv, jobject obj, jlong
 
     ExceptionSink xsink;
     JniProgramEntryHelper pch(&xsink, pgm);
+    JniJavaExceptionTaker java_ex_entry(java_ex);
     if (xsink) {
         QoreToJava::wrapException(env, xsink);
         return nullptr;
@@ -1363,6 +1379,7 @@ static jobject JNICALL java_api_new_object_save(JNIEnv* jenv, jobject obj, jlong
 
     jsize len = args ? env.getArrayLength(args) : 0;
     ReferenceHolder<QoreListNode> qore_args(&xsink);
+    JniJavaExceptionTaker java_ex_args(java_ex);
 
     if (len && jni_get_java_args(env, qore_args, args, pgm)) {
         return nullptr;
@@ -1398,6 +1415,7 @@ static jobject JNICALL java_api_new_object_save(JNIEnv* jenv, jobject obj, jlong
 
     printd(5, "instantiating Qore class '%s' with args: %p (%d)\n", cls->getName(), *qore_args, *qore_args ? (int)qore_args->size() : 0);
     ValueHolder rv(cls->execConstructor(*qore_args, &xsink), &xsink);
+    JniJavaExceptionTaker java_ex_rv(java_ex);
     printd(5, "got rv: %s\n", rv->getFullTypeName());
     if (xsink) {
         QoreToJava::wrapException(env, xsink);
@@ -1475,6 +1493,8 @@ static void JNICALL java_api_await_connection_waiter(JNIEnv* jenv, jclass, jlong
     // attached to Qore: the cancellable wait registers the thread's wait under its Qore thread ID, which is 0 on such
     // a thread, and a cancellation raises a Qore exception, so the thread is attached first; the exception sink is
     // destroyed while the thread is attached (qore#6828)
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -1483,6 +1503,7 @@ static void JNICALL java_api_await_connection_waiter(JNIEnv* jenv, jclass, jlong
         return;
     }
     ExceptionSink xsink;
+    JniJavaExceptionTaker java_ex_attach(java_ex);
     {
         AutoLocker lock(waiter->lock);
         while (!waiter->complete) {
@@ -1666,6 +1687,8 @@ static jobject qore_object_closure_call_internal(JNIEnv* jenv, jclass, QoreProgr
     // thread is looked up: with no Program, or a Program with no jni data, the lookup uses the Qore thread state of
     // the thread, which a Java thread that Java started does not have until it is attached (qore#6828)
     Env env(jenv);
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -1690,9 +1713,13 @@ static jobject qore_object_closure_call_internal(JNIEnv* jenv, jclass, QoreProgr
     }
 
     ExceptionSink xsink;
+    JniJavaExceptionTaker java_ex_context(java_ex);
     try {
+        // raised before the handlers below run
+        JniJavaExceptionHolder call_ex(jenv);
         // set program context before converting arguments
         std::optional<JniProgramEntryHelper> pch;
+        JniJavaExceptionTaker java_ex_entry(call_ex);
         pch.emplace(&xsink, pgm);
         if (xsink) {
             throw XsinkException(xsink);
@@ -1723,6 +1750,7 @@ static jobject qore_object_closure_call_internal(JNIEnv* jenv, jclass, QoreProgr
 
         jsize len = args ? env.getArrayLength(args) : 0;
         ReferenceHolder<QoreListNode> qore_args(&xsink);
+        JniJavaExceptionTaker java_ex_args(call_ex);
 
         if (len) {
             Array::getArgList(qore_args, env, args, pgm,
@@ -1732,6 +1760,7 @@ static jobject qore_object_closure_call_internal(JNIEnv* jenv, jclass, QoreProgr
         QoreObject* obj;
 
         ValueHolder val(&xsink);
+        JniJavaExceptionTaker java_ex_rv(call_ex);
         if (object_handle) {
             // this is a method call
             obj = object_handle->getObject();
@@ -1794,6 +1823,8 @@ static jobject qore_object_closure_call_java_ptr(JNIEnv* jenv, jclass jcls, jlon
         jboolean save, jstring mname, jobjectArray args) {
     Env env(jenv);
     // the thread is attached before the Program is entered
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -1823,6 +1854,7 @@ static jobject qore_object_closure_call_java_ptr(JNIEnv* jenv, jclass jcls, jlon
     // jni data, or one that has been deleted, leaves the context of the calling code
     ExceptionSink entry_xsink;
     std::optional<JniProgramEntryHelper> epch;
+    JniJavaExceptionTaker java_ex_entry(java_ex);
     if (!pgm && ptr) {
         pgm = object_handle ? object_handle->getObject()->getProgram() : closure_handle->getCall()->getProgram();
         if (pgm && pgm != ::getProgram() && jni_enter_call_program(epch, pgm, &entry_xsink)) {
@@ -1868,6 +1900,8 @@ static jobject JNICALL qore_object_get_member_value(JNIEnv* jenv, jobject jobj, 
     JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
 
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -1887,8 +1921,10 @@ static jobject JNICALL qore_object_get_member_value(JNIEnv* jenv, jobject jobj, 
 
     ExceptionSink xsink;
     ValueHolder rv(&xsink);
+    JniJavaExceptionTaker java_ex_rv(java_ex);
     {
         JniProgramEntryHelper epch(&xsink, pgm);
+        JniJavaExceptionTaker java_ex_entry(java_ex);
         if (xsink) {
             QoreToJava::wrapException(env, xsink);
             return nullptr;
@@ -1907,6 +1943,7 @@ static jobject JNICALL qore_object_get_member_value(JNIEnv* jenv, jobject jobj, 
 
     // holds the global context Program, if the value is converted in it (qore#6829)
     JniContextProgramHolder ctx_holder;
+    JniJavaExceptionTaker java_ex_context(java_ex);
     JniExternalProgramData* jpc = jni_get_context_unconditional(pgm, ctx_holder);
 
     if (save_object(env, *rv, pgm, xsink)) {
@@ -1975,6 +2012,8 @@ static Result generated_native_call(JNIEnv* jenv, Callback&& callback) {
     // the thread is attached before the exception sink is created, so that the sink is destroyed while the thread is
     // attached, and a failure to attach it is raised without a Qore exception, which needs the Qore thread state of
     // the thread (qore#6828)
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -1983,6 +2022,7 @@ static Result generated_native_call(JNIEnv* jenv, Callback&& callback) {
         return Result{};
     }
     ExceptionSink xsink;
+    JniJavaExceptionTaker java_ex_attach(java_ex);
     try {
         return callback(env, xsink);
     } catch (jni::Exception& e) {
@@ -2184,6 +2224,8 @@ static jobject JNICALL java_class_builder_do_function_call(JNIEnv* jenv, jclass 
     // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
     JniConstantScopeSuspend constant_scope_suspend;
     return generated_native_call<jobject>(jenv, [&](Env& env, ExceptionSink& xsink) -> jobject {
+        // raised before generated_native_call() handles the errors
+        JniJavaExceptionHolder call_ex(*env);
         // a function is called in the Program of the function (qore#7023)
         GeneratedBindingContext binding(function_handle, GeneratedBindingKind::Function, &xsink, jni_check_governed_caller_reaches);
         QoreProgram* pgm = binding->pgm;
@@ -2193,10 +2235,12 @@ static jobject JNICALL java_class_builder_do_function_call(JNIEnv* jenv, jclass 
         }
         QoreJniStackLocationHelper slh;
         ReferenceHolder<QoreListNode> qore_args(&xsink);
+        JniJavaExceptionTaker java_ex_args(call_ex);
         if (args && env.getArrayLength(args)) {
             Array::getArgList(qore_args, env, args, pgm, true);
         }
         ValueHolder rv(binding->function->evalFunction(binding->variant, *qore_args, pgm, &xsink), &xsink);
+        JniJavaExceptionTaker java_ex_rv(call_ex);
         if (xsink) {
             throw XsinkException(xsink);
         }
@@ -2212,6 +2256,8 @@ static jobject JNICALL java_class_builder_get_constant_value(JNIEnv* jenv, jclas
     // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
     JniConstantScopeSuspend constant_scope_suspend;
     return generated_native_call<jobject>(jenv, [&](Env& env, ExceptionSink& xsink) -> jobject {
+        // raised before generated_native_call() handles the errors
+        JniJavaExceptionHolder call_ex(*env);
         JniExternalProgramData* caller_context = jni_get_context();
         // the value of a constant of the Program of the class or namespace (qore#7023); read by the static initializer
         // of the generated class, which the JDK's code runs for the code that first uses the class: the rule of class
@@ -2220,6 +2266,7 @@ static jobject JNICALL java_class_builder_get_constant_value(JNIEnv* jenv, jclas
             jni_check_governed_caller_reaches_for_class_loading);
         JniExternalProgramData* jpc = generated_program_context(binding->pgm, program_id, caller_context);
         ValueHolder val(binding->constant->getReferencedValue(), &xsink);
+        JniJavaExceptionTaker java_ex_rv(call_ex);
         return QoreToJava::toAnyObject(env, *val, jpc);
     });
 } JNI_NATIVE_CATCH(jenv, nullptr)
@@ -2349,6 +2396,8 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
         qpath.concat(jqpath.c_str(), jqpath.size());
     }
 
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     // must ensure that the thread is attached before calling Qore APIs
     QoreThreadAttachHelper attach_helper;
     try {
@@ -2359,7 +2408,10 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
     }
 
     ExceptionSink xsink;
+    JniJavaExceptionTaker java_ex_attach(java_ex);
     try {
+        // raised before the handlers below run
+        JniJavaExceptionHolder call_ex(jenv);
 #ifdef DEBUG
         // a test runs code here while the class pointer is issued on this thread (qore#6854)
         if (class_ptr && dbg_jni_context_gate_set.load(std::memory_order_acquire)) {
@@ -2382,6 +2434,7 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
         // The Program pointer is the class loader's, which Java passed: the Program can have been deleted, and is
         // validated and held, and entered as above (see JniJavaProgramRef)
         JniJavaProgramRef java_pgm(env, xsink, ptr, class_loader, JniOriginRule::ClassLoading);
+        JniJavaExceptionTaker java_ex_entry(call_ex);
         QoreProgram* pgm = java_pgm.get();
         // the class pointer was given for this Program: one given for another Program is refused (qore#6854)
         if (class_ptr && !JniIssuedClassHelper::isIssued(reinterpret_cast<const void*>(class_ptr), pgm)) {
@@ -2829,6 +2882,8 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
     // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
     JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -2836,6 +2891,7 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
         jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
         return nullptr;
     }
+    JniJavaExceptionTaker java_ex_attach(java_ex);
 
     if (!ptr) {
         jni_throw_runtime_exception(*env, "the class loader has no Qore Program");
@@ -2845,6 +2901,7 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
     // validated, held and entered (see JniJavaProgramRef); declared before the other entries, so that it is left last
     ExceptionSink java_pgm_xsink;
     JniJavaProgramRef java_pgm(env, java_pgm_xsink, ptr, class_loader, JniOriginRule::ClassLoading);
+    JniJavaExceptionTaker java_ex_entry(java_ex);
     QoreProgram* pgm = java_pgm.get();
 
     JniExternalProgramData* jpc = static_cast<JniExternalProgramData*>(pgm->getExternalData("jni"));
@@ -3258,6 +3315,8 @@ static jlong JNICALL qore_url_classloader_get_context_program(JNIEnv* jenv, jcla
 static jlong qore_url_classloader_get_context_program_intern(JNIEnv* jenv, jobject new_syscl, jobject created,
         jboolean finalize_init) {
     Env env(jenv);
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -3265,6 +3324,7 @@ static jlong qore_url_classloader_get_context_program_intern(JNIEnv* jenv, jobje
         jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
         return 0;
     }
+    JniJavaExceptionTaker java_ex_attach(java_ex);
 
     printd(5, "qore_url_classloader_get_context_program() new_syscl: %p finalize_init: %d\n", new_syscl, finalize_init);
     // the Java flag stays set for the life of a JVM that uses this class as its system class loader: only the first
@@ -3480,6 +3540,8 @@ static jobject JNICALL qore_url_classloader_get_module_loader(JNIEnv* jenv, jcla
     if (!jname) {
         return nullptr;
     }
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     // a class is loaded on any thread, also one that Java started, which is not attached to Qore: the thread is
     // attached before the module manager is used, and is attached while an error is raised (qore#6828)
     QoreThreadAttachHelper attach_helper;
@@ -3489,6 +3551,7 @@ static jobject JNICALL qore_url_classloader_get_module_loader(JNIEnv* jenv, jcla
         jni_throw_runtime_exception(jenv, "Unable to attach thread to Qore");
         return nullptr;
     }
+    JniJavaExceptionTaker java_ex_attach(java_ex);
     // no C++ exception may leave a JNI native method: a failure is raised as a Java exception
     try {
         Env::JniUtfChars utf(jenv, jname);
@@ -3593,6 +3656,8 @@ static jlong JNICALL qore_object_create(JNIEnv* jenv, jclass ignore, jlong class
     // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
     JniConstantScopeSuspend constant_scope_suspend;
     return generated_native_call<jlong>(jenv, [&](Env& env, ExceptionSink& xsink) -> jlong {
+        // raised before generated_native_call() handles the errors
+        JniJavaExceptionHolder call_ex(*env);
         // Capture the caller before entering the generating Program's context: the
         // caller's loader is needed when constructing Java subclasses of Qore classes.
         QoreProgram* pgm = jni_get_program_context();
@@ -3671,17 +3736,20 @@ static jlong JNICALL qore_object_create(JNIEnv* jenv, jclass ignore, jlong class
 
         // set program context before converting arguments
         JniProgramEntryHelper pch(&xsink, pgm);
+        JniJavaExceptionTaker java_ex_entry(call_ex);
         if (xsink) {
             throw XsinkException(xsink);
         }
 
         jsize len = args ? env.getArrayLength(args) : 0;
         ReferenceHolder<QoreListNode> qore_args(&xsink);
+        JniJavaExceptionTaker java_ex_args(call_ex);
         if (len) {
             Array::getArgList(qore_args, env, args, pgm, true);
         }
 
         ValueHolder obj(qc->execConstructor(*jqc, *qore_args, true, &xsink), &xsink);
+        JniJavaExceptionTaker java_ex_rv(call_ex);
         if (xsink) {
             QoreToJava::wrapException(env, xsink);
             return 0;
@@ -3737,6 +3805,8 @@ static void JNICALL qore_object_destroy(JNIEnv* jenv, jclass, jlong ptr) try {
     JniConstantScopeSuspend constant_scope_suspend;
     // must ensure that the thread is attached before executing Qore code
     Env env(jenv);
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -3754,6 +3824,7 @@ static void JNICALL qore_object_destroy(JNIEnv* jenv, jclass, jlong ptr) try {
         throw JniInvalidHandle();
     }
     ExceptionSink xsink;
+    JniJavaExceptionTaker java_ex_handle(java_ex);
     try {
         {
             // the destructor runs under the sandbox of the code that handed the object to Java
@@ -3978,6 +4049,8 @@ static jobject JNICALL qore_url_classloader_get_internal_classes_for_package(JNI
     // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
     JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(jenv);
     QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
@@ -3985,6 +4058,7 @@ static jobject JNICALL qore_url_classloader_get_internal_classes_for_package(JNI
         jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
         return nullptr;
     }
+    JniJavaExceptionTaker java_ex_attach(java_ex);
 
     if (!ptr) {
         jni_throw_runtime_exception(*env, "the class loader has no Qore Program");
@@ -3995,6 +4069,7 @@ static jobject JNICALL qore_url_classloader_get_internal_classes_for_package(JNI
     // module's own, and a Java compiler can list them on its own threads while the Program is parsed (see
     // JniJavaProgramRef)
     JniJavaProgramRef java_pgm(env, ptr, class_loader, JniOriginRule::ClassLoading);
+    JniJavaExceptionTaker java_ex_ref(java_ex);
 
     try {
         Env::GetStringUtfChars pname(env, pkg);
@@ -6044,6 +6119,8 @@ void Globals::stopNativeCleanupThread() {
         return;
     }
     assert(native_cleanup_thread);
+    // the teardown is completed also if a cancellation of the thread is pending
+    QoreCancelDeferralHelper cancel_deferral;
     try {
         stopNativeCleanupThreadIntern();
     } catch (...) {
