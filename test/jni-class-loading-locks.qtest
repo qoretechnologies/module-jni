@@ -1,0 +1,134 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires jni
+%requires QUnit
+
+%exec-class JniClassLoadingLocksTest
+
+#! A thread that defines a class holds no lock that another thread needs to load the same class (qore#10387)
+/** To define a class, the JVM loads its superclass in the same thread; for a class in the \c qore package this generates
+    the byte code of a Qore class, which takes the Program's parse lock.  A thread that has the parse lock can need the
+    class that is being defined, so no lock may be held in the meantime.
+*/
+class JniClassLoadingLocksTest inherits QUnit::Test {
+    private {
+        #! how long the thread that defines the class waits for the other thread to load it
+        const WaitTimeout = 20s;
+
+        const GateFunction = "Jni::org::qore::jni::dbg_jni_set_context_gate";
+
+        const JavaName = "org.qore.test.LoadingLockProbe";
+
+        const JavaSource = "package org.qore.test;
+public class LoadingLockProbe extends qore.LoadingLockBase {
+    public LoadingLockProbe() throws Throwable {
+    }
+    public String javaWho() throws Throwable {
+        return \"java \" + who();
+    }
+}
+";
+
+        const Source = "%modern
+%requires jni
+class LoadingLockBase {
+    string who() {
+        return 'base';
+    }
+}
+object sub load(string name) {
+    return get_class_loader().loadClass(name);
+}
+string sub use_class(string name) {
+    object cls = load(name);
+    return cls.getMethod('javaWho').invoke(cls.getDeclaredConstructor().newInstance());
+}
+";
+
+        const CompilerSource = "%module-cmd(jni) add-classpath " + get_script_dir() + "/../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+binary sub compile(string name, string src) {
+    QoreJavaCompiler compiler(get_class_loader(), NOTHING);
+    on_exit compiler.close();
+    return compiler.compile(name, src).file.openInputStream().readAllBytes();
+}
+";
+    }
+
+    constructor() : Test("jni-class-loading-locks", "1.0") {
+        addTestCase("a class whose superclass is being generated", \superclassTest());
+        addTestCase("two explicit definitions of a class", \explicitTest());
+        set_return_value(main());
+    }
+
+    #! The byte code of the Java class, made in a Program of its own, so that its superclass is not known elsewhere
+    private binary getByteCode() {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.parse(Source + CompilerSource, "compiler");
+        return p.callFunction("compile", JavaName, JavaSource);
+    }
+
+    private Program getProgram(string cmd, binary byte_code) {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.parse(Source + sprintf("%%module-cmd(jni) %s %s %s\n", cmd, JavaName, make_base64_string(byte_code, 0)),
+            "probe");
+        return p;
+    }
+
+    superclassTest() {
+        Program p = getProgram("define-pending-class", getByteCode());
+        *object other;
+        *string other_ex;
+        *bool in_time;
+        int gate_calls = 0;
+        Counter done(1);
+        # runs in this thread while it defines the class, before the byte code of its superclass is generated
+        code gate = sub () {
+            ++gate_calls;
+            background sub () {
+                on_exit done.dec();
+                try {
+                    other = p.callFunction("load", JavaName);
+                } catch (hash<ExceptionInfo> ex) {
+                    other_ex = sprintf("%s: %s", ex.err, ex.desc);
+                }
+            }();
+            in_time = done.waitForZero(WaitTimeout) == 0;
+        };
+        try {
+            call_function(GateFunction, gate, "generate");
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err == "NO-FUNCTION") {
+                testSkip("the jni module is no debug build");
+            }
+            rethrow;
+        }
+        on_exit call_function(GateFunction, NOTHING, "generate");
+        object cls = p.callFunction("load", JavaName);
+        assertEq(1, gate_calls, "the superclass was generated while the class was being defined");
+        # the other thread ends before the case does
+        done.waitForZero();
+        assertTrue(in_time, "the other thread loaded the class in the meantime");
+        assertNothing(other_ex);
+        assertTrue(cls.equals(other), "both threads have the same class");
+        assertEq("java base", p.callFunction("use_class", JavaName));
+    }
+
+    #! Code that defines a class twice on purpose still gets an error
+    explicitTest() {
+        binary byte_code = getByteCode();
+        assertEq("java base", getProgram("define-class", byte_code).callFunction("use_class", JavaName));
+        string cmd = sprintf("%%module-cmd(jni) define-class %s %s\n", JavaName, make_base64_string(byte_code, 0));
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        assertThrows("JNI-ERROR", "LinkageError.*duplicate class definition", \p.parse(),
+            (Source + cmd + cmd, "twice"));
+    }
+}

@@ -2441,6 +2441,10 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
         if (class_ptr && dbg_jni_context_gate_set.load(std::memory_order_acquire)) {
             dbg_jni_run_context_gate(DbgJniGatePoint::IssuedClass);
         }
+        // a test loads the class that is being defined in another thread (qore#10387)
+        if (!class_ptr && dbg_jni_context_gate_set.load(std::memory_order_acquire)) {
+            dbg_jni_run_context_gate(DbgJniGatePoint::Generate);
+        }
 #endif
         // the namespace path, the Java name and the module name are NUL-terminated strings in Qore, at whose first NUL
         // character they would be cut: a name with one is refused (qore#6738)

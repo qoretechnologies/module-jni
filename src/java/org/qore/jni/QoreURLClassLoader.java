@@ -173,6 +173,9 @@ public class QoreURLClassLoader extends URLClassLoader {
     /** Using ConcurrentHashMap for thread-safe access */
     private final ConcurrentHashMap<String, Class<?>> classCache = new ConcurrentHashMap<String, Class<?>>();
 
+    //! the names of the classes that the current thread is defining from pending byte code; see definePendingClass()
+    private final ThreadLocal<HashSet<String>> definingPending = ThreadLocal.withInitial(HashSet::new);
+
     //! Explicit process-wide owners for dynamically projected Qore classes
     /** Applications can declare that a particular Qore class has one Java identity across
         Program classloaders with {@link #registerSharedDynamicClass(String)}.  The first
@@ -1205,7 +1208,7 @@ public class QoreURLClassLoader extends URLClassLoader {
         }
         Class<?> rv = tryGetPendingClass(name);
         if (rv == null) {
-            rv = findClasspathClass(name);
+            rv = loadClasspathClass(name);
         }
         resolveClass(rv);
         //System.out.printf("returning resolved %s\n", name);
@@ -1387,41 +1390,142 @@ public class QoreURLClassLoader extends URLClassLoader {
 
     //! for resolving circular dependencies when defining inner classes
     private Class<?> tryGetPendingClass(String name) {
-        byte[] byte_code = pendingClasses.remove(name);
-
-        if (byte_code == null) {
-            if (enable_cache) {
-                Class<?> rv = classCache.remove(name);
-                if (rv == null) {
-                    ClassLoader parent = getParent();
-                    // a dynamic class of a Program that the calling code cannot reach is not used, as in
-                    // checkLoadedClass()
-                    if (parent instanceof QoreURLClassLoader && (!isDynamic(name) || parentProgramReachable())) {
-                        rv = ((QoreURLClassLoader)parent).getLoadedOrPendingClass(name);
-                    }
+        Class<?> rv = definePendingClass(name);
+        if (rv == null && enable_cache) {
+            rv = classCache.remove(name);
+            if (rv == null) {
+                ClassLoader parent = getParent();
+                // a dynamic class of a Program that the calling code cannot reach is not used, as in
+                // checkLoadedClass()
+                if (parent instanceof QoreURLClassLoader && (!isDynamic(name) || parentProgramReachable())) {
+                    rv = ((QoreURLClassLoader)parent).getLoadedOrPendingClass(name);
                 }
-                return rv;
             }
+        }
+        return rv;
+    }
 
+    //! Defines a class that the compiler made for this class loader; returns null if there is none
+    private Class<?> tryGetCompiledClass(String name) {
+        QoreJavaFileObject file = classes.get(name);
+        if (file == null) {
             return null;
         }
-        // create the class and return it
-        return defineClassIntern(name, byte_code, 0, byte_code.length);
+        byte[] byte_code = file.getByteCode();
+        try {
+            return defineClass(name, byte_code, 0, byte_code.length);
+        } catch (LinkageError e) {
+            return getDefinedClass(name, e);
+        }
+    }
+
+    //! Defines a class from its pending byte code, or returns it if it is defined; returns null if there is neither
+    /** The byte code stays pending until the class is defined, so that another thread that needs the class in the
+        meantime finds one of the two.  Code that this thread runs for the definition, ex: the generation of the
+        superclass, does not find the byte code.
+    */
+    private Class<?> definePendingClass(String name) {
+        byte[] byte_code = pendingClasses.get(name);
+        if (byte_code == null) {
+            // another thread can have defined the class after the caller looked for it
+            return findLoadedClass(name);
+        }
+        HashSet<String> names = definingPending.get();
+        if (!names.add(name)) {
+            return null;
+        }
+        try {
+            Class<?> rv = defineClassOnce(name, byte_code);
+            // byte code that was added for the name in the meantime stays
+            pendingClasses.remove(name, byte_code);
+            return rv;
+        } finally {
+            names.remove(name);
+            if (names.isEmpty()) {
+                definingPending.remove();
+            }
+        }
+    }
+
+    //! Defines a class in this class loader, or returns it if another thread has defined it first
+    /** Class loading locks are not used: to define a class, the JVM loads its superclass and interfaces in the same
+        thread, which can generate the byte code of a Qore class and wait for a Program's parse lock, load a module or
+        run other Qore code.  A thread that has the parse lock can need the class that is being defined, so a lock held
+        here could be the other half of a deadlock (qore#10387).
+
+        The JVM accepts one definition for each name in a class loader, and the other threads get a LinkageError.
+    */
+    private Class<?> defineClassOnce(String name, byte[] byte_code) throws ClassFormatError {
+        try {
+            return defineClassIntern(name, byte_code, 0, byte_code.length);
+        } catch (LinkageError e) {
+            return getDefinedClass(name, e);
+        }
+    }
+
+    //! Returns the class that another thread has defined, or raises the error of this thread's definition
+    private Class<?> getDefinedClass(String name, LinkageError e) {
+        Class<?> rv = findLoadedClass(name);
+        if (rv == null) {
+            throw e;
+        }
+        return rv;
+    }
+
+    //! Returns a class from this class loader's own classpath, or the class if another thread has defined it first
+    /** See defineClassOnce()
+    */
+    private Class<?> loadClasspathClass(String name) throws ClassNotFoundException {
+        try {
+            return findClasspathClass(name);
+        } catch (LinkageError e) {
+            return getDefinedClass(name, e);
+        }
+    }
+
+    //! Loads a class in the standard order: classes that are loaded, the parent, and then this class loader
+    /** As java.lang.ClassLoader does, but without a class loading lock; see defineClassOnce()
+    */
+    @Override
+    protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+        Class<?> rv = findLoadedClass(name);
+        if (rv == null) {
+            ClassLoader parent = getParent();
+            try {
+                if (parent == null) {
+                    rv = Class.forName(name, false, null);
+                } else if (parent instanceof QoreURLClassLoader) {
+                    rv = ((QoreURLClassLoader)parent).loadClass(name, false);
+                } else {
+                    rv = parent.loadClass(name);
+                }
+            } catch (ClassNotFoundException e) {
+                // looked up below
+            }
+            if (rv == null) {
+                try {
+                    rv = findClass(name);
+                } catch (LinkageError e) {
+                    rv = getDefinedClass(name, e);
+                }
+            }
+        }
+        if (resolve) {
+            resolveClass(rv);
+        }
+        return rv;
     }
 
     //! Returns a class that this class loader has defined, or that it or its parents can define from pending byte code
-    /** For a child class loader, which holds only its own class loading lock: the byte code of a class can still be
-        pending after the class was defined, and another thread can define it now; defining it again would be a
-        LinkageError ("attempted duplicate class definition"; qore#10383).  The locks are taken from the child to the
-        parent, as in the delegation of java.lang.ClassLoader.
+    /** For a child class loader: the byte code of a class can still be pending after the class was defined, and another
+        thread can define it now; defining it again would be a LinkageError ("attempted duplicate class definition";
+        qore#10383), for which the class is returned (see defineClassOnce()).
 
         @return the class, or null if there is none
     */
     private Class<?> getLoadedOrPendingClass(String name) {
-        synchronized (getClassLoadingLock(name)) {
-            Class<?> rv = findLoadedClass(name);
-            return rv != null ? rv : tryGetPendingClass(name);
-        }
+        Class<?> rv = findLoadedClass(name);
+        return rv != null ? rv : tryGetPendingClass(name);
     }
 
     //! Supports generating classes from byte code as well as returning classes built in to the jni module
@@ -1431,9 +1535,9 @@ public class QoreURLClassLoader extends URLClassLoader {
         Class<?> rv;
 
         if (find_pending) {
-            byte[] pending = pendingClasses.remove(bin_name);
-            if (pending != null) {
-                return defineClassIntern(bin_name, pending, 0, pending.length);
+            rv = definePendingClass(bin_name);
+            if (rv != null) {
+                return rv;
             }
         }
 
@@ -1700,7 +1804,6 @@ public class QoreURLClassLoader extends URLClassLoader {
         return rv;
     }
 
-    // NOTE: loadClass(String, boolean) performs synchronization
     /**
      * Loads classes; returns pending classes injected by the jni module or the compiler
      */
@@ -1764,13 +1867,11 @@ public class QoreURLClassLoader extends URLClassLoader {
                     // QoreKotlinCompiler.generateDynamicStubs() that call
                     // getAllPendingClasses() on this loader can retrieve the bytecode
                     pendingClasses.put(bin_name, bytes);
-                    synchronized (target.getClassLoadingLock(bin_name)) {
-                        shared = target.checkLoadedClass(bin_name);
-                        if (shared != null) {
-                            return shared;
-                        }
-                        return target.defineClassUnconditionalIntern(bin_name, bytes);
+                    shared = target.checkLoadedClass(bin_name);
+                    if (shared != null) {
+                        return shared;
                     }
+                    return target.defineClassOnce(bin_name, bytes);
                 } catch (ClassNotFoundException e) {
                     // canonical loader can't make this class; fall through
                 } catch (LinkageError le) {
@@ -1783,17 +1884,13 @@ public class QoreURLClassLoader extends URLClassLoader {
             }
         }
 
-        synchronized (getClassLoadingLock(bin_name)) {
-            rv = tryGetPendingClass(bin_name);
-            if (rv != null) {
-                //System.out.printf("loadClass() %s returning pending\n", bin_name);
-                return rv;
-            }
-            QoreJavaFileObject file = classes.get(bin_name);
-            if (file != null) {
-                byte[] bytes = file.getByteCode();
-                return defineClass(bin_name, bytes, 0, bytes.length);
-            }
+        rv = tryGetPendingClass(bin_name);
+        if (rv == null) {
+            rv = tryGetCompiledClass(bin_name);
+        }
+        if (rv != null) {
+            //System.out.printf("loadClass() %s returning pending or compiled\n", bin_name);
+            return rv;
         }
 
         // Only now consider a class already loaded by a parent QoreURLClassLoader.
@@ -1843,17 +1940,10 @@ public class QoreURLClassLoader extends URLClassLoader {
                     //System.out.printf("loadClass() %s returning loaded after bytecode generation\n", bin_name);
                     return rv;
                 }
-                synchronized (getClassLoadingLock(bin_name)) {
-                    rv = findLoadedClass(bin_name);
-                    if (rv != null) {
-                        return rv;
-                    }
-
-                    rv = defineClassIntern(bin_name, bytes, 0, bytes.length);
-                    //System.out.printf("loadClass() this: %x pgm: %x dyn %s returning generated %s\n", hashCode(),
-                    //    pgm_ptr, bin_name, rv);
-                    return rv;
-                }
+                rv = defineClassOnce(bin_name, bytes);
+                //System.out.printf("loadClass() this: %x pgm: %x dyn %s returning generated %s\n", hashCode(),
+                //    pgm_ptr, bin_name, rv);
+                return rv;
             } catch (ClassNotFoundException e1) {
                 //e1.printStackTrace();
                 // block left empty on purpose
@@ -1875,11 +1965,8 @@ public class QoreURLClassLoader extends URLClassLoader {
         if (isDynamic(bin_name) && !isKotlinName(bin_name)
             && (!parentProgramReachable() || parentImportsPythonModule(bin_name))) {
             try {
-                // under the class loading lock, as super.loadClass() searches it
-                synchronized (getClassLoadingLock(bin_name)) {
-                    rv = findLoadedClass(bin_name);
-                    return rv != null ? rv : findClasspathClass(bin_name);
-                }
+                rv = findLoadedClass(bin_name);
+                return rv != null ? rv : loadClasspathClass(bin_name);
             } catch (ClassNotFoundException e) {
                 throw new ClassNotFoundException(String.format("could not find a Qore source class to create Java "
                     + "class '%s'", bin_name), e);
@@ -1905,7 +1992,7 @@ public class QoreURLClassLoader extends URLClassLoader {
             try {
                 // we must load classes first when we are a "startup" class loader, so that referenced dynamic
                 // classes will be loadable
-                rv = findClasspathClass(bin_name);
+                rv = loadClasspathClass(bin_name);
 
                 if (rv != null) {
                     //System.out.printf("loadClass() %s returning super.findClass()\n", bin_name);
@@ -1955,13 +2042,11 @@ public class QoreURLClassLoader extends URLClassLoader {
                     byte[] bytes = target.generateByteCode(bin_name, 0);
                     // Also store in our own pendingClasses for Kotlin stub generation
                     pendingClasses.put(bin_name, bytes);
-                    synchronized (target.getClassLoadingLock(bin_name)) {
-                        shared = target.checkLoadedClass(bin_name);
-                        if (shared != null) {
-                            return shared;
-                        }
-                        return target.defineClassUnconditionalIntern(bin_name, bytes);
+                    shared = target.checkLoadedClass(bin_name);
+                    if (shared != null) {
+                        return shared;
                     }
+                    return target.defineClassOnce(bin_name, bytes);
                 } catch (ClassNotFoundException e) {
                     // canonical loader can't make this class; fall through
                 } catch (LinkageError le) {
@@ -1974,21 +2059,13 @@ public class QoreURLClassLoader extends URLClassLoader {
             }
         }
 
-        synchronized (getClassLoadingLock(bin_name)) {
-            rv = tryGetPendingClass(bin_name);
-            if (rv != null) {
-                //System.out.printf("loadClassWithPtr() %s returning pending\n", bin_name);
-                return rv;
-            }
-            QoreJavaFileObject file = classes.get(bin_name);
-            if (file != null) {
-                byte[] bytes = file.getByteCode();
-
-                //System.out.printf("QoreURLClassLoader.loadClassWithPtr() %x: %s returning defineClass()\n",
-                //    hashCode(), bin_name);
-
-                return defineClass(bin_name, bytes, 0, bytes.length);
-            }
+        rv = tryGetPendingClass(bin_name);
+        if (rv == null) {
+            rv = tryGetCompiledClass(bin_name);
+        }
+        if (rv != null) {
+            //System.out.printf("loadClassWithPtr() %s returning pending or compiled\n", bin_name);
+            return rv;
         }
 
         // only remove from set if successful
@@ -2003,16 +2080,9 @@ public class QoreURLClassLoader extends URLClassLoader {
                 //System.out.printf("loadClassWithPtr() %s returning loaded after bytecode generation\n", bin_name);
                 return rv;
             }
-            synchronized (getClassLoadingLock(bin_name)) {
-                rv = findLoadedClass(bin_name);
-                if (rv != null) {
-                    return rv;
-                }
-
-                rv = defineClassIntern(bin_name, bytes, 0, bytes.length);
-                //System.out.printf("loadClassWithPtr() this: %x pgm: %x dyn %s returning generated %s\n", hashCode(),
-                //    pgm_ptr, bin_name, rv);
-            }
+            rv = defineClassOnce(bin_name, bytes);
+            //System.out.printf("loadClassWithPtr() this: %x pgm: %x dyn %s returning generated %s\n", hashCode(),
+            //    pgm_ptr, bin_name, rv);
         } catch (RuntimeException e1) {
             //e1.printStackTrace();
             throw e1;
@@ -2187,12 +2257,14 @@ public class QoreURLClassLoader extends URLClassLoader {
                 shared_loader.checkAccess();
                 return shared_loader.defineClassIntern(name, byte_code, off, len);
             }
-            synchronized (getClassLoadingLock(name)) {
-                Class<?> loaded = findLoadedClass(name);
-                if (loaded != null) {
-                    return loaded;
-                }
+            Class<?> loaded = findLoadedClass(name);
+            if (loaded != null) {
+                return loaded;
+            }
+            try {
                 return defineClassInternLocal(name, byte_code, off, len);
+            } catch (LinkageError e) {
+                return getDefinedClass(name, e);
             }
         }
 
