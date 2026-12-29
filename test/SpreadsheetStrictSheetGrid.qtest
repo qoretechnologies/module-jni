@@ -1259,16 +1259,48 @@ public class SpreadsheetStrictSheetGridTest inherits QUnit::Test {
         foreach hash<auto> i in ({"xlsx": (x0, x1, x2), "ods": (o0, o1, o2)}.pairIterator()) {
             assertEq("Data", read(i.value[1]).name, i.key + ": the only visible worksheet");
             assertEq("Data", read(i.value[2], "Data").name, i.key + ": a worksheet by its name");
-            assertEq({"reason": "several_visible_sheets"}, assertRefused("several_visible_sheets", i.value[2], NOTHING,
-                NOTHING, i.key + ": two visible worksheets"), i.key + ": argument");
-            assertEq({"reason": "no_visible_sheet"}, assertRefused("no_visible_sheet", i.value[0], NOTHING, NOTHING,
-                i.key + ": no visible worksheet"), i.key + ": argument");
-            assertEq({"reason": "sheet_hidden", "sheet": "First"}, assertRefused("sheet_hidden", i.value[1], "First",
-                NOTHING, i.key + ": a hidden worksheet"), i.key + ": argument");
-            assertEq({"reason": "sheet_not_found", "sheet": "data"}, assertRefused("sheet_not_found", i.value[1],
-                "data", NOTHING, i.key + ": a name in another case"), i.key + ": argument");
+            hash<auto> two = {"visible_sheets": ("First", "Data"), "more_visible_sheets": False};
+            hash<auto> only = {"visible_sheets": ("Data",), "more_visible_sheets": False};
+            assertEq({"reason": "several_visible_sheets"} + two, assertRefused("several_visible_sheets", i.value[2],
+                NOTHING, NOTHING, i.key + ": two visible worksheets"), i.key + ": argument");
+            assertEq({"reason": "no_visible_sheet", "visible_sheets": (), "more_visible_sheets": False},
+                assertRefused("no_visible_sheet", i.value[0], NOTHING, NOTHING, i.key + ": no visible worksheet"),
+                i.key + ": argument");
+            assertEq({"reason": "sheet_hidden"} + only + {"sheet": "First"}, assertRefused("sheet_hidden", i.value[1],
+                "First", NOTHING, i.key + ": a hidden worksheet"), i.key + ": argument");
+            assertEq({"reason": "sheet_not_found"} + only + {"sheet": "data"}, assertRefused("sheet_not_found",
+                i.value[1], "data", NOTHING, i.key + ": a name in another case"), i.key + ": argument");
         }
-        assertRefused("sheet_hidden", x1, "Last", NOTHING, "xlsx: a very hidden worksheet");
+        assertEq(("Data",), assertRefused("sheet_hidden", x1, "Last", NOTHING,
+            "xlsx: a very hidden worksheet").visible_sheets);
+
+        # at most 50 names; hidden worksheets between them are not counted
+        foreach int count in (50, 51) {
+            hash<auto> sheets = {"Hidden 1": "hidden"};
+            string tables = sprintf(table, "Hidden 1", hidden);
+            list<string> names;
+            for (int i = 1; i <= count; ++i) {
+                string name = sprintf("Sheet %d", i);
+                names += name;
+                sheets{name} = "visible";
+                tables += sprintf(table, name, "");
+            }
+            sheets."Hidden 2" = "hidden";
+            tables += sprintf(table, "Hidden 2", hidden);
+            foreach hash<auto> i in ({
+                "xlsx": xlsx(rows, {"sheets": sheets}),
+                "ods": SpreadsheetTestHelper::createOds(tables, 0),
+            }.pairIterator()) {
+                foreach *string sheet in (NOTHING, "Hidden 2", "none") {
+                    string reason = !sheet ? "several_visible_sheets"
+                        : (sheet == "none" ? "sheet_not_found" : "sheet_hidden");
+                    string msg = sprintf("%s: %d visible worksheets: %s", i.key, count, reason);
+                    hash<auto> arg = assertRefused(reason, i.value, sheet, NOTHING, msg);
+                    assertEq(names[0..49], arg.visible_sheets, msg);
+                    assertEq(count > 50, arg.more_visible_sheets, msg);
+                }
+            }
+        }
     }
 
     testHeaderRow() {
