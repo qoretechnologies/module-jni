@@ -183,7 +183,9 @@ std::atomic<bool> dbg_jni_context_gate_set{false};
     test/jni-provider-path-restricted.qtest; \c "class-option": at the end of check_class_option() when the option
     passes, between the check of a connection's options and their use - see test/jni-kafka-creator-rule.qtest;
     \c "generate": before the byte code of a class that Java loads by its name is generated, while no lock is held -
-    see test/jni-class-loading-locks.qtest; with no code, a gate that has not run is cleared
+    see test/jni-class-loading-locks.qtest; \c "owner" and \c "owner-held": in the check of the owner of a Java
+    closure, before the owner is held against its deletion and while it is held - see
+    test/jni-sandbox-callback-owner.qtest; with no code, a gate that has not run is cleared
 */
 static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
@@ -210,10 +212,14 @@ static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeCon
             point = DbgJniGatePoint::ClassOption;
         } else if (!strcmp(p, "generate")) {
             point = DbgJniGatePoint::Generate;
+        } else if (!strcmp(p, "owner")) {
+            point = DbgJniGatePoint::Owner;
+        } else if (!strcmp(p, "owner-held")) {
+            point = DbgJniGatePoint::OwnerHeld;
         } else if (strcmp(p, "lookup")) {
             xsink->raiseException("DBG-JNI-GATE-ERROR", "unknown gate point '%s'; expecting \"lookup\", "
                 "\"entry\", \"create\", \"issued-class\", \"code-gen-save\", \"creator-classpath\", "
-                "\"class-option\" or \"generate\"", p);
+                "\"class-option\", \"generate\", \"owner\" or \"owner-held\"", p);
             return QoreValue();
         }
     }
@@ -1839,7 +1845,7 @@ static QoreValue f_dbg_jni_record_program(const QoreListNode* args, RuntimeConfi
 }
 
 //! Returns true if the Program of dbg_jni_record_program() is taken for a sandboxed one, as the Program of a record of
-//! code that runs or of another record
+//! code that runs, of the owner of a Java closure, or of another record
 static QoreValue f_dbg_jni_recorded_program_sandboxed(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
     std::lock_guard<std::mutex> guard(recorded_program_lock);
@@ -1847,7 +1853,8 @@ static QoreValue f_dbg_jni_recorded_program_sandboxed(const QoreListNode* args, 
         xsink->raiseException("JNI-TEST-ERROR", "no Program has been recorded");
         return QoreValue();
     }
-    return jni::dbg_jni_check_recorded_program(recorded_program, get_param_value(args, 0).getAsBool());
+    return jni::dbg_jni_check_recorded_program(recorded_program, get_param_value(args, 0).getAsBool(),
+        get_param_value(args, 1).getAsBool());
 }
 
 //! Returns true if the owner that a Java closure would get in a call of the current Program is recorded as code that
@@ -2191,7 +2198,7 @@ void init_jni_debug_functions(QoreNamespace& ns) {
     ns.addBuiltinVariant("dbg_jni_record_program", f_dbg_jni_record_program, QCF_NO_FLAGS, QDOM_DEFAULT,
         nothingTypeInfo, 1, QC_PROGRAM->getOrNothingTypeInfo(), QoreValue(), "pgm");
     ns.addBuiltinVariant("dbg_jni_recorded_program_sandboxed", f_dbg_jni_recorded_program_sandboxed, QCF_NO_FLAGS,
-        QDOM_DEFAULT, boolTypeInfo, 1, boolTypeInfo, QoreValue(), "running");
+        QDOM_DEFAULT, boolTypeInfo, 2, boolTypeInfo, QoreValue(), "running", boolTypeInfo, QoreValue(false), "owner");
     ns.addBuiltinVariant("dbg_jni_owner_runs", f_dbg_jni_owner_runs, QCF_NO_FLAGS, QDOM_DEFAULT, boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_has_program_data", f_dbg_jni_has_program_data, QCF_NO_FLAGS, QDOM_DEFAULT,
         boolTypeInfo, 1, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm");

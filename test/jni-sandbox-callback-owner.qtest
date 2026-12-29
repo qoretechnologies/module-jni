@@ -1,0 +1,386 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+
+%exec-class JniSandboxCallbackOwnerTest
+
+#! runs code when it is destroyed
+class RunOnDestroy {
+    private {
+        code run;
+    }
+
+    constructor(code run) {
+        self.run = run;
+    }
+
+    destructor() {
+        run();
+    }
+}
+
+#! Java objects used as Qore closures whose owner is a Program that has not loaded the jni module itself
+/** The owner of such a closure is the Program whose code obtained it from Java, ex: a server that calls a method of a
+    service's Java object, which gives it a callback.  Once code that a sandbox governs has used Java in the process,
+    the owner's sandbox and that of its creator decide whether the callback can call into its Program; the strict policy
+    of Java threads sets the same state.  An owner that has been deleted counts as sandboxed.
+
+    The test cases run in order: the strict policy cannot be undone.
+*/
+class JniSandboxCallbackOwnerTest inherits QUnit::Test {
+    public {
+        const NotGoverned = "cannot call into a Qore Program other than the one of the calling code";
+
+        const SvcSource = "package callbackowner;
+import org.qore.jni.QoreClosureMarkerImpl;
+import org.qore.jni.QoreJavaApi;
+import org.qore.jni.QoreURLClassLoader;
+public class Svc {
+    public static class Callback implements QoreClosureMarkerImpl {
+        public Object call(Object... args) throws Throwable {
+            if (args[0] instanceof QoreURLClassLoader) {
+                ((QoreURLClassLoader)args[0]).addPath((String)args[1]);
+                return \"path added\";
+            }
+            return QoreJavaApi.callFunction(\"svc_fn\", args[0]);
+        }
+    }
+    public Svc() {
+    }
+    public Object callback() {
+        return new Callback();
+    }
+}
+";
+
+        #! the Program that has the Java objects, as that of a service
+        const ServiceSource = "
+%modern
+%requires jni
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+
+string sub svc_fn(string v) {
+    return \"service: \" + v;
+}
+
+object sub loader() {
+    return jni::get_class_loader();
+}
+
+object sub make_svc(string src) {
+    QoreJavaCompiler compiler(jni::get_class_loader(), NOTHING);
+    on_exit compiler.close();
+    object out = compiler.compile(\"callbackowner.Svc\", src);
+    return out.cls.getDeclaredConstructor().newInstance();
+}
+
+code sub get_callback(object o) {
+    return o.callback();
+}
+
+sub set_strict() {
+    Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+    p.parse(\"%modern\\n%requires jni\\n%module-cmd(jni) set-java-thread-policy strict\\nsub f() {}\", \"strict\");
+}
+
+%ifdef JniDebug
+sub record(*Program p) {
+    jni::dbg_jni_record_program(p);
+}
+
+bool sub owner_sandboxed() {
+    return jni::dbg_jni_recorded_program_sandboxed(False, True);
+}
+
+sub set_gate(*code c, *string point) {
+    jni::dbg_jni_set_context_gate(c, point);
+}
+%endif
+";
+
+        #! the Program that obtains callbacks, and so is their owner
+        const OwnerSource = "
+%modern
+
+code sub get_callback(object o) {
+    return call_object_method(o, \"callback\");
+}
+
+auto sub get_and_call(object o, softlist<auto> args) {
+    code c = call_object_method(o, \"callback\");
+    return call_function_args(c, args);
+}
+
+our auto kept;
+
+sub keep(object o) {
+    kept = o;
+}
+";
+    }
+
+    private {
+        Program service;
+        object loader;
+        object svc;
+        bool debug;
+    }
+
+    constructor() : QUnit::Test("jni callback owner", "1.0", \ARGV) {
+        # the debug functions exist only in a debug build of the module
+        {
+            Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            try {
+                p.parse("%modern\n%requires jni\nsub f(*Program p) { jni::dbg_jni_record_program(p); }", "probe");
+                debug = True;
+            } catch (hash<ExceptionInfo> ex) {
+                debug = False;
+            }
+        }
+        service = getService();
+        loader = service.callFunction("loader");
+        svc = service.callFunction("make_svc", SvcSource);
+
+        addTestCase("a callback before sandboxed code uses Java", \trustedTest());
+        addTestCase("a callback after it", \strictTest());
+        addTestCase("the owner is deleted", \deletedTest());
+        addTestCase("the owner has a sandbox", \sandboxedTest());
+        addTestCase("sandboxed code created the owner", \createdTest());
+        addTestCase("the owner is deleted during the check", \gateTest());
+        addTestCase("a callback is called while another thread deletes its owner", \otherThreadTest());
+        addTestCase("a callback is called by the deletion of its owner", \teardownTest());
+        addTestCase("a callback of a sandboxed Program", \tenantTest());
+        set_return_value(main());
+    }
+
+    trustedTest() {
+        checkAllowed();
+    }
+
+    strictTest() {
+        service.callFunction("set_strict");
+        checkAllowed();
+        # the control: an owner with jni data
+        Program p = getOwner();
+        p.loadModule("jni");
+        assertEq("service: a", p.callFunction("get_and_call", svc, "a"));
+        code c = p.callFunction("get_callback", svc);
+        assertEq("service: b", c("b"));
+    }
+
+    deletedTest() {
+        foreach bool data in (False, True) {
+            Program p = getOwner();
+            if (data) {
+                p.loadModule("jni");
+            }
+            code c = p.callFunction("get_callback", svc);
+            assertEq("service: a", c("a"));
+            delete p;
+            assertThrows("JNI-ERROR", NotGoverned, c, "b", sprintf("data: %y", data));
+        }
+    }
+
+    sandboxedTest() {
+        Program p = getOwner();
+        code c = p.callFunction("get_callback", svc);
+        assertEq("service: a", c("a"));
+        # a sandbox that restricts something
+        p.setSandboxManager(getManager(False));
+        assertThrows("JNI-ERROR", NotGoverned, c, "b");
+
+        # a sandbox that restricts nothing
+        p = getOwner();
+        p.setSandboxManager(getManager(True));
+        c = p.callFunction("get_callback", svc);
+        assertEq("service: a", c("a"));
+    }
+
+    createdTest() {
+        if (!debug) {
+            testSkip("needs a debug build of the module");
+        }
+        on_exit service.callFunction("record");
+        foreach bool trusted in (True, False) {
+            Program creator(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            if (!trusted) {
+                creator.setSandboxManager(getManager(False));
+            }
+            creator.parse("%modern\nProgram sub create() { Program p(PO_NEW_STYLE); p.parse(\"sub f() {}\", \"p\"); "
+                "return p; }", "creator");
+            Program p = creator.callFunction("create");
+            service.callFunction("record", p);
+            assertEq(!trusted, service.callFunction("owner_sandboxed"), sprintf("trusted: %y", trusted));
+        }
+    }
+
+    gateTest() {
+        if (!debug) {
+            testSkip("needs a debug build of the module");
+        }
+        # the sandbox of the owner, the point of its deletion, and whether the call is allowed: while the check holds
+        # the owner, its deletion ends only after the check, so that the owner still has its sandbox; the memory of the
+        # owner is kept by the callback in each case
+        foreach hash<auto> i in (
+            {"point": "owner", "restricted": False, "allowed": False},
+            {"point": "owner", "restricted": True, "allowed": False},
+            {"point": "owner-held", "restricted": False, "allowed": True},
+            {"point": "owner-held", "restricted": True, "allowed": False},
+        ) {
+            string label = sprintf("%y", i);
+            hash<auto> h = {"p": getOwner()};
+            code c = h.p.callFunction("get_callback", svc);
+            if (i.restricted) {
+                h.p.setSandboxManager(getManager(False));
+            }
+            int runs = 0;
+            service.callFunction("set_gate", sub () { ++runs; delete h.p; }, i.point);
+            on_exit service.callFunction("set_gate");
+            if (i.allowed) {
+                assertEq("service: a", c("a"), label);
+            } else {
+                assertThrows("JNI-ERROR", NotGoverned, c, "a", label);
+            }
+            assertEq(1, runs, label);
+            # deleted after the call in each case
+            assertThrows("JNI-ERROR", NotGoverned, c, "b", label);
+        }
+    }
+
+    otherThreadTest() {
+        # the deletion waits in the destructor of an object that the owner holds: the owner has all its data and its
+        # sandbox, but its deletion has started
+        Program p = getOwner();
+        code c = p.callFunction("get_callback", svc);
+        Counter started(1);
+        Counter go(1);
+        Counter done(1);
+        assertEq("service: a", c("a"));
+        p.callFunction("keep", new RunOnDestroy(sub () {
+            started.dec();
+            go.waitForZero();
+        }));
+        {
+            on_exit {
+                go.dec();
+                done.waitForZero();
+            }
+            background sub () {
+                on_exit done.dec();
+                delete p;
+            }();
+            assertEq(0, started.waitForZero(60s));
+            assertThrows("JNI-ERROR", NotGoverned, c, "b");
+        }
+        assertThrows("JNI-ERROR", NotGoverned, c, "c");
+    }
+
+    teardownTest() {
+        # the values of the defines of the owner are released after its sandbox: the destructor of an object that only
+        # they hold runs then, in the thread that deletes the owner
+        foreach bool restricted in (False, True) {
+            string label = sprintf("restricted: %y", restricted);
+            code c;
+            list<string> results = ();
+            Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            p.define("Holder", new RunOnDestroy(sub () {
+                try {
+                    results += c("a");
+                } catch (hash<ExceptionInfo> ex) {
+                    results += ex.err;
+                }
+            }));
+            p.parse(OwnerSource, "owner");
+            c = p.callFunction("get_callback", svc);
+            if (restricted) {
+                p.setSandboxManager(getManager(False));
+            }
+            assertEq((), results, label);
+            delete p;
+            assertEq(("JNI-ERROR",), results, label);
+            assertThrows("JNI-ERROR", NotGoverned, c, "b", label);
+        }
+    }
+
+    tenantTest() {
+        # a callback that a Program with a sandbox obtained reaches only that Program, also when trusted code calls it
+        Program tenant = getService();
+        object tsvc = tenant.callFunction("make_svc", SvcSource);
+        code c = tenant.callFunction("get_callback", tsvc);
+        assertEq("service: a", c("a"));
+        assertEq("path added", c(loader, get_script_dir()));
+        tenant.setSandboxManager(getManager(False));
+        assertEq("service: b", c("b"));
+        assertThrows("JNI-ERROR", NotGoverned, c, (loader, get_script_dir()));
+
+        # trusted code that obtains a callback from the Java object of such a Program: refused by Qore, if it refuses
+        # Java objects under this sandbox (qore#7832), or by the module
+        Program p = getOwner();
+        hash<string, code> calls = {
+            "at once": auto sub () { return p.callFunction("get_and_call", tsvc, (loader, get_script_dir())); },
+            "later": auto sub () {
+                code cb = p.callFunction("get_callback", tsvc);
+                return cb(loader, get_script_dir());
+            },
+        };
+        foreach hash<auto> i in (calls.pairIterator()) {
+            string err;
+            try {
+                i.value();
+                err = "not refused";
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex.err;
+            }
+            assertTrue(err == "INVALID-FUNCTION-ACCESS" || err == "JNI-ERROR", i.key + ": " + err);
+        }
+    }
+
+    #! checks a callback that is called at once, after the call that gave it has ended, and in another thread
+    private checkAllowed() {
+        Program p = getOwner();
+        assertEq("service: a", p.callFunction("get_and_call", svc, "a"));
+        code c = p.callFunction("get_callback", svc);
+        assertEq("service: b", c("b"));
+        Queue q();
+        background sub () {
+            try {
+                q.push(c("c"));
+            } catch (hash<ExceptionInfo> ex) {
+                q.push(ex.err + ": " + ex.desc);
+            }
+        }();
+        assertEq("service: c", q.get(60s));
+    }
+
+    private Program getService() {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.loadModule("jni");
+        if (debug) {
+            p.define("JniDebug");
+        }
+        p.parse(ServiceSource, "service");
+        return p;
+    }
+
+    private static Program getOwner() {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.parse(OwnerSource, "owner");
+        return p;
+    }
+
+    #! a manager that restricts nothing, or one that restricts the filesystem; both allow uncontrolled APIs
+    private static SandboxManager getManager(bool trusted) {
+        SandboxManager sm();
+        sm.setFilesystemDefaultPolicy(trusted);
+        sm.setNetworkDefaultPolicy(True);
+        # a sandbox without a bind policy restricts the network (qore#9158)
+        sm.setNetworkBindDefaultPolicy(True);
+        sm.setUncontrolledApiPolicy(True);
+        return sm;
+    }
+}

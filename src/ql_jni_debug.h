@@ -106,6 +106,10 @@ enum class DbgJniGatePoint {
     //! in the byte code generator, before it takes any lock, when Java loads a class without a class pointer, so that
     //! a test can load the class that is being defined in another thread (qore#10387)
     Generate,
+    //! in the check whether the owner of a Java closure is sandboxed, before the owner is held against its deletion
+    Owner,
+    //! in the same check, while the owner is held, before its sandboxes are read
+    OwnerHeld,
 };
 
 //! Runs the one-shot gate set with Jni::dbg_jni_set_context_gate() if it was set by the current thread for the point

@@ -669,9 +669,16 @@ governs as its caller, and for a Java object used as a Qore closure whose owner 
      A Program that never loaded the module, as that of a server that gives it only to the Programs of its services,
      can call their Java objects.  libqore releases the sandboxes of a Program only after its code has ended, and no
      creator's sandbox means that code that no sandbox governed created the Program;
-   - any other record (the owner of a Java closure, the Program that library code serves, the Program of an object's
-     origin), a Program that has no references any more, and a Qore library that does not tell the creator's sandbox:
-     a Program without jni data counts as sandboxed, as it is not known.
+   - the owner of a Java closure (`JniJavaCallerRecord::owner`), whose memory the closure keeps: the same sandboxes
+     decide, also if the owner has no jni data, and a deleted owner counts as sandboxed.  The deletion of a Program
+     releases its sandboxes while its ID still resolves, so the ID cannot tell this: the owner is held
+     (`QoreExternalProgramHold`) while its sandboxes are read, which another thread's deletion waits for, and which is
+     refused once the deletion has started.  The thread that deletes the owner takes no hold, and can call the closure
+     in a destructor: there, an owner whose data is being released counts as deleted
+     (`QoreDeclarationValuesForCheck::holdProgram()`) (`test/jni-sandbox-callback-owner.qtest`);
+   - any other record (the Program that library code serves, the Program of an object's origin that no closure keeps), a
+     Program that has no references any more, and a Qore library that does not tell the creator's sandbox: a Program
+     without jni data counts as sandboxed, as it is not known.
 4. A thread that Java started (attached to Qore by the module, `QoreThreadAttacher`, or registered with
    `QoreJavaApi.registerJavaThread()`), which no Qore code calls: its Qore caller is not known.  It reaches any
    Program until code that a sandbox governs has called Java in the process (`jni_governed_java_used`, set by
