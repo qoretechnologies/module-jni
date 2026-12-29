@@ -14,7 +14,7 @@ data, for callers that a sandbox restricts (qore#8486).  User documentation: the
 | Reader and writer (public Java API of the module) | `src/java/org/qore/dataprovider/spreadsheet/SpreadsheetReader.java`, `SpreadsheetWriter.java` |
 | Format readers | `XlsxSource.java` (POI package API + StAX), `XlsSource.java` (POI HSSF), `OdsSource.java` (JDK StAX) |
 | Format writers | `XlsxSink.java` (POI SXSSF), `XlsSink.java` (POI HSSF), `OdsSink.java` (JDK StAX + ZIP) |
-| Strict reader of one worksheet | `StrictSheetReader.java` |
+| Strict reader of one worksheet | `StrictSheetReader.java`, `StrictFormat.java` (number formats) |
 | Formula text (shared formulas moved, ODF to A1) | `FormulaText.java` |
 | Display format codes (shared with the Excel and ODS modules) | `src/java/org/qore/dataprovider/format/SpreadsheetFormatCode.java` |
 | Limits, zip-bomb guard, bounded output | `SpreadsheetLimits.java`, `InMemoryZip.java`, `BoundedOutputStream.java` |
@@ -124,7 +124,23 @@ XML classes, and the tolerant readers have no strict mode:
   range of such a formula is kept as one last row per column, so the time does not depend on the number of formulas;
 - the Java class returns the values of each row as a list by column, and the cells are made of them in Qore, as a hash
   for each cell takes several times as long to pass to Qore;
+- number formats are told only if the caller asks for them.  `StrictFormat` names a format only if it is known exactly
+  (`plain`, or `zero_pad` for zeros and nothing else); everything else is `other` or `unknown`.  The style of an
+  `.ods` cell is its own, or that of its row or its column, and its data style can be that of a parent in
+  `styles.xml`.  Each of them can name a style of `styles.xml` directly.  A data style that `content.xml` does not
+  have is looked for in the common styles and then in the automatic ones of `styles.xml`: the default header of
+  LibreOffice has a date with the format of two decimal places, and its cells with this format then name that one.
+  Programs differ in the order of the row and the column; the row comes first here.  An attribute of a number that is
+  not known gives `unknown`;
 - hidden rows and columns and merged ranges are reported by position, and are for the caller to judge;
+- the headings, the layout and the chosen columns of a wide worksheet are read by the same class (`Mode`), so they
+  have the same limits for the file, the same choice of the worksheet and the same refusals. The layout checks the
+  cells as the others do, but keeps none; repeated `.ods` rows are counted and not visited. Hidden rows and columns
+  are bits by position, and only the first 1,000 merged ranges by position are kept, so that many entries in a small
+  file need neither time nor memory; if others had to be dropped, `more_merged` is true. The content of a column that
+  is not chosen is not checked, but the same pass records if there is any after the header row (`other_columns`), so
+  that data without a heading is not lost unseen; it is told by the same rule as for a chosen column, where an empty
+  string is content only if a formula gives it;
 - errors name positions, limits and the worksheet asked for, and never the content of a cell; messages of the parsers
   are replaced for this reason.
 

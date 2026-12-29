@@ -51,7 +51,12 @@ final class SpreadsheetBridge {
             case "grid":
                 return SpreadsheetJavaBridge::SpreadsheetJavaBridge::grid(handle, args.max_rows);
             case "strict-sheet":
-                return SpreadsheetJavaBridge::SpreadsheetJavaBridge::strictSheet(args.data, args.sheet, args.limits);
+                return SpreadsheetJavaBridge::SpreadsheetJavaBridge::strictSheet(args.data, args.sheet, args.limits,
+                    args.formats, args.columns);
+            case "strict-headings":
+                return SpreadsheetJavaBridge::SpreadsheetJavaBridge::strictHeadings(args.data, args.sheet, args.limits);
+            case "strict-layout":
+                return SpreadsheetJavaBridge::SpreadsheetJavaBridge::strictLayout(args.data, args.sheet, args.limits);
             case "close-reader":
                 SpreadsheetJavaBridge::SpreadsheetJavaBridge::closeReader(handle);
                 return;

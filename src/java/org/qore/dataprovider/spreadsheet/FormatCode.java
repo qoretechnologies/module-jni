@@ -48,6 +48,7 @@ final class FormatCode {
     private static final Pattern HALF_DAY = Pattern.compile("am/pm|a/p", Pattern.CASE_INSENSITIVE);
     private static final Pattern FRACTION = Pattern.compile("([s\u0001])[.,]0+", Pattern.CASE_INSENSITIVE);
 
+    private static final Pattern CLOCK = Pattern.compile("[hs\u0001]", Pattern.CASE_INSENSITIVE);
     private static final Pattern SEPARATOR = Pattern.compile("\\\\[.,]|\"[.,]\"");
 
     private static final Pattern DIGIT = Pattern.compile("[0#?]");
@@ -64,10 +65,13 @@ final class FormatCode {
     final Kind kind;
     /** True if it shows a number of hours, minutes or seconds, which can be more than a day, as [h]:mm does */
     final boolean elapsed;
+    /** True for a date or time if the format shows a time; false if that depends on the language */
+    final boolean shows_time;
 
-    private FormatCode(Kind kind, boolean elapsed) {
+    private FormatCode(Kind kind, boolean elapsed, boolean shows_time) {
         this.kind = kind;
         this.elapsed = elapsed;
+        this.shows_time = shows_time;
     }
 
     /** Returns the format with the given id
@@ -86,9 +90,11 @@ final class FormatCode {
     */
     private static FormatCode builtin(int id) {
         if ((id >= 14 && id <= 22) || (id >= 27 && id <= 36) || (id >= 45 && id <= 47) || (id >= 50 && id <= 58)) {
-            return new FormatCode(Kind.DATE, id == 46);
+            return new FormatCode(Kind.DATE, id == 46, (id >= 18 && id <= 22) || id == 32 || id == 33
+                || (id >= 45 && id <= 47));
         }
-        return new FormatCode((id >= 0 && id <= 13) || (id >= 37 && id <= 49) ? Kind.NUMBER : Kind.UNKNOWN, false);
+        return new FormatCode((id >= 0 && id <= 13) || (id >= 37 && id <= 49) ? Kind.NUMBER : Kind.UNKNOWN, false,
+            false);
     }
 
     private static FormatCode parse(String code) {
@@ -112,7 +118,7 @@ final class FormatCode {
         }
         sb.append(code, pos, code.length());
         if (ERA_SLASH.matcher(sb).find()) {
-            return new FormatCode(Kind.UNKNOWN, false);
+            return new FormatCode(Kind.UNKNOWN, false, false);
         }
 
         // the first section is that of positive numbers, unless there are conditions
@@ -124,7 +130,7 @@ final class FormatCode {
                 rv = Kind.UNKNOWN;
             }
         }
-        return new FormatCode(rv, elapsed);
+        return new FormatCode(rv, elapsed, rv == Kind.DATE && (elapsed || CLOCK.matcher(sections[0]).find()));
     }
 
     // returns what a section shows, whose text and brackets are replaced

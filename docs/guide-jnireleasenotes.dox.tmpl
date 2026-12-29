@@ -20,8 +20,11 @@
     - \c MqttDataProvider 3.0: each client with \c auto_reconnect has its own objects for the state of its connection;
       before, the first such client made them for all clients of the process
     - \c SpreadsheetDataProvider 1.6: @ref spreadsheetdataprovider_strict "strict reading" of a worksheet, which marks each
-      value that cannot be taken as it is
-      (<a href="https://github.com/qoretechnologies/qore/issues/10414">issue 10414</a>)
+      value that cannot be taken as it is, and can tell the @ref spreadsheetdataprovider_strict_formats "number format"
+      of each cell; it can read chosen columns, the headings and the @ref spreadsheetdataprovider_strict_wide "layout" of
+      a worksheet with many columns
+      (<a href="https://github.com/qoretechnologies/qore/issues/10414">issue 10414</a>,
+      <a href="https://github.com/qoretechnologies/qore/issues/10417">issue 10417</a>)
     - Fixed: the @ref jnijdbc_driverguide "jdbc driver" rolls back an open transaction before it closes a connection,
       also after a failed commit or rollback and on a cancelled thread (see
       @ref jdbc_transaction_boundaries "transaction boundaries")

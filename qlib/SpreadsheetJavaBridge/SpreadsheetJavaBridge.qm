@@ -115,12 +115,20 @@ public const MaxUncompressedSizeCeiling = 1024 * 1024 * 1024;
 public const MaxColumns = 16384;
 #! The default and the maximum of the \c max_size limit of a strict read: 32 MiB
 public const StrictMaxSize = 32 * 1024 * 1024;
-#! The default and the maximum of the \c max_uncompressed_size limit of a strict read: 32 MiB for all parts together
-public const StrictMaxUncompressedSize = 32 * 1024 * 1024;
+#! The default of the \c max_uncompressed_size limit of a strict read: 32 MiB for all parts together
+public const StrictDefaultUncompressedSize = 32 * 1024 * 1024;
+#! The maximum of the \c max_uncompressed_size limit of a strict read: 128 MiB for all parts together
+public const StrictMaxUncompressedSize = 128 * 1024 * 1024;
 #! The default and the maximum of the \c max_rows limit of a strict read
 public const StrictMaxRows = 10000;
 #! The default and the maximum of the \c max_columns limit of a strict read
 public const StrictMaxColumns = 100;
+#! The default and the maximum of the \c max_cells limit of a strict read
+public const StrictMaxCells = 1000000;
+#! The default and the maximum of the \c max_heading_size limit of a strict read: 64 KiB
+public const StrictMaxHeadingSize = 64 * 1024;
+#! The most columns of a worksheet whose headings or chosen columns are read
+public const StrictMaxWidth = 512;
 #! The functional domains that the capability of every operation declares (qore#8486)
 /** Only \c EXTERNAL_PROCESS: the restriction class of a restricted or sandboxed caller that the runtime of the Java
     classes does not enforce, and that the operations, which start no process, need relieved; never
@@ -205,15 +213,51 @@ public final class SpreadsheetJavaBridge {
     #! Reads one worksheet of an \c .xlsx or \c .ods spreadsheet for a program that processes its values
     /** @param data the spreadsheet
         @param sheet the name of the worksheet, or no value for the only visible one
-        @param limits \c max_size, \c max_uncompressed_size, \c max_rows, \c max_columns and \c header_row, or no
-        value for the default of each, which is also its maximum
+        @param limits \c max_size, \c max_uncompressed_size, \c max_rows, \c max_columns, \c max_cells and
+        \c header_row, or no value for the default of each
+        @param formats if @ref True, each row also has what the number formats of its cells tell
+        @param columns the columns to read: positions and hashes with \c first and \c last; no value for all
 
         @return the worksheet; each of its \c rows has \c row and \c values, the values by column, where a hash is a
-        cell with an \c error
+        cell with an \c error; if columns are given, the lists have only these, and \c columns has their positions
     */
-    static hash<auto> strictSheet(binary data, *string sheet, *hash<auto> limits) {
+    static hash<auto> strictSheet(binary data, *string sheet, *hash<auto> limits, bool formats = False,
+            *list<auto> columns) {
         SpreadsheetJavaBridge::checkData(limits);
-        return call_function(cap_strict_sheet, data, sheet, SpreadsheetJavaBridge::getStrictLimits(limits));
+        SpreadsheetJavaBridge::checkData(columns);
+        hash<auto> opts = SpreadsheetJavaBridge::getStrictLimits("GRID", limits) + {"mode": "GRID", "formats": formats};
+        if (exists columns) {
+            opts.columns = SpreadsheetJavaBridge::getStrictColumns(columns, opts.max_columns);
+        }
+        return call_function(cap_strict_sheet, data, sheet, opts);
+    }
+
+    #! Reads the header row of one worksheet as strictSheet() does
+    /** @param data the spreadsheet
+        @param sheet the name of the worksheet, or no value for the only visible one
+        @param limits \c max_size, \c max_uncompressed_size, \c max_columns, \c max_heading_size and \c header_row, or
+        no value for the default of each
+
+        @return \c format, \c name, \c column_count and \c rows, with the header row only, if it is not empty
+    */
+    static hash<auto> strictHeadings(binary data, *string sheet, *hash<auto> limits) {
+        SpreadsheetJavaBridge::checkData(limits);
+        return call_function(cap_strict_sheet, data, sheet, SpreadsheetJavaBridge::getStrictLimits("HEADINGS", limits)
+            + {"mode": "HEADINGS"});
+    }
+
+    #! Returns where the cells, the hidden rows and columns and the merged ranges of one worksheet are
+    /** @param data the spreadsheet
+        @param sheet the name of the worksheet, or no value for the only visible one
+        @param limits \c max_size and \c max_uncompressed_size, or no value for the default of each
+
+        @return \c format, \c name, \c row_count, \c column_count, \c hidden_rows, \c hidden_columns and \c merged, at
+        most 1000 entries of each, and \c more_hidden_rows, \c more_hidden_columns and \c more_merged
+    */
+    static hash<auto> strictLayout(binary data, *string sheet, *hash<auto> limits) {
+        SpreadsheetJavaBridge::checkData(limits);
+        return call_function(cap_strict_sheet, data, sheet, SpreadsheetJavaBridge::getStrictLimits("LAYOUT", limits)
+            + {"mode": "LAYOUT"});
     }
 
     #! Closes a reader
@@ -319,18 +363,34 @@ public final class SpreadsheetJavaBridge {
             v.type());
     }
 
-    # returns the limits of strictSheet() with the defaults, which are also the maximums: a limit can only be lowered; a
-    # lower ceiling of the host counts
-    /*  @throw SPREADSHEET-OPTION-ERROR a limit is unknown or not valid
+    # returns the limits of a strict read with the defaults, which are also the maximums, except for the unpacked size,
+    # that can be raised to its maximum; a lower ceiling of the host counts for both
+    /*  @param mode \c GRID, \c HEADINGS or \c LAYOUT; each has the limits that apply to it
+
+        @throw SPREADSHEET-OPTION-ERROR a limit is unknown or not valid
     */
-    private:internal static hash<auto> getStrictLimits(*hash<auto> limits) {
+    private:internal static hash<auto> getStrictLimits(string mode, *hash<auto> limits) {
         hash<auto> c = SpreadsheetJavaBridge::getLimitCeilings();
         hash<string, int> rv = {
             "max_size": min(StrictMaxSize, c.max_size),
+            "max_uncompressed_size": min(StrictDefaultUncompressedSize, c.max_uncompressed_size),
+        };
+        switch (mode) {
+            case "GRID":
+                rv += {
+                    "max_rows": min(StrictMaxRows, c.max_rows),
+                    "max_columns": StrictMaxColumns,
+                    "max_cells": StrictMaxCells,
+                    "header_row": 0,
+                };
+                break;
+            case "HEADINGS":
+                rv += {"max_columns": StrictMaxWidth, "max_heading_size": StrictMaxHeadingSize, "header_row": 0};
+                break;
+        }
+        hash<string, int> max = rv + {
             "max_uncompressed_size": min(StrictMaxUncompressedSize, c.max_uncompressed_size),
-            "max_rows": min(StrictMaxRows, c.max_rows),
-            "max_columns": StrictMaxColumns,
-            "header_row": 0,
+            "header_row": MaxRowsLimit - 1,
         };
         foreach hash<auto> i in (limits.pairIterator()) {
             if (!exists rv{i.key}) {
@@ -340,7 +400,7 @@ public final class SpreadsheetJavaBridge {
                 continue;
             }
             int lowest = i.key == "header_row" ? 0 : 1;
-            int highest = i.key == "header_row" ? MaxRowsLimit - 1 : rv{i.key};
+            int highest = max{i.key};
             if (i.value.typeCode() != NT_INT || i.value < lowest || i.value > highest) {
                 throw "SPREADSHEET-OPTION-ERROR", sprintf("limit %y must be an integer between %d and %d; got %y",
                     i.key, lowest, highest, i.value);
@@ -348,6 +408,42 @@ public final class SpreadsheetJavaBridge {
             rv{i.key} = i.value;
         }
         return rv;
+    }
+
+    # returns the positions of the chosen columns in ascending order
+    /*  @throw SPREADSHEET-OPTION-ERROR an entry is not valid, a column is given twice, or there are none or too many
+    */
+    private:internal static list<int> getStrictColumns(list<auto> columns, int max) {
+        hash<string, bool> seen = {};
+        list<int> rv = ();
+        foreach auto e in (columns) {
+            auto first = e;
+            auto last = e;
+            if (e.typeCode() == NT_HASH) {
+                first = e.first;
+                last = e.last;
+                if (e - ("first", "last")) {
+                    throw "SPREADSHEET-OPTION-ERROR", sprintf("a range of columns has \"first\" and \"last\"; "
+                        "got %y", e);
+                }
+            }
+            if (first.typeCode() != NT_INT || last.typeCode() != NT_INT || first < 0 || last < first
+                || last >= StrictMaxWidth) {
+                throw "SPREADSHEET-OPTION-ERROR", sprintf("a column must be an integer between 0 and %d, or a range "
+                    "of them from \"first\" to \"last\"; got %y", StrictMaxWidth - 1, e);
+            }
+            for (int i = first; i <= last; ++i) {
+                if (seen{i.toString()}) {
+                    throw "SPREADSHEET-OPTION-ERROR", sprintf("column %d is given twice", i);
+                }
+                seen{i.toString()} = True;
+                push rv, i;
+            }
+        }
+        if (!rv || rv.size() > max) {
+            throw "SPREADSHEET-OPTION-ERROR", sprintf("between 1 and %d columns can be chosen; got %d", max, rv.size());
+        }
+        return sort(rv);
     }
 
     # returns True if a value is plain data: strings, numbers, booleans, dates, binary, and lists and hashes of them
@@ -481,11 +577,10 @@ public final class SpreadsheetJavaBridge {
         SpreadsheetJavaBridge::raise(err);
     }
 
-    private:internal static hash<auto> runStrictSheet(binary data, *string sheet, hash<auto> limits) {
+    private:internal static hash<auto> runStrictSheet(binary data, *string sheet, hash<auto> opts) {
         hash<ExceptionInfo> err;
         try {
-            return SpreadsheetJavaBridge::plain(StrictSheetReader::read(data, sheet, limits.max_size,
-                limits.max_uncompressed_size, limits.max_rows, limits.max_columns, limits.header_row));
+            return SpreadsheetJavaBridge::plain(StrictSheetReader::read(data, sheet, opts));
         } catch (hash<ExceptionInfo> ex) {
             err = ex;
         }
