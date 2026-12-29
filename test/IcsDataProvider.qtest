@@ -65,17 +65,12 @@ class DerivedIcsWriter inherits IcsWriteDataProvider {
 
 public class IcsDataProviderTest inherits QUnit::Test {
     private {
-        string test_data_dir;
+        #! the files that the test makes, in a directory of this run, as runs can be made at the same time
+        TmpDir tmp_dir("ics-test-");
+        string test_data_dir = tmp_dir.path;
     }
 
     constructor() : Test("IcsDataProviderTest", "1.0", \ARGV) {
-        # Get absolute path for test data directory
-        string script_dir = get_script_dir();
-        if (script_dir == ".") {
-            script_dir = getcwd();
-        }
-        test_data_dir = script_dir + "/ics-test-data";
-
         addTestCase("test setup", \testSetup());
         addTestCase("basic read from path", \testBasicReadPath());
         addTestCase("read from stream", \testReadStream());
@@ -128,10 +123,6 @@ public class IcsDataProviderTest inherits QUnit::Test {
 
     testSetup() {
         # Create test data directory and files
-        if (!is_dir(test_data_dir)) {
-            mkdir(test_data_dir);
-        }
-
         # Create all test ICS files
         IcsTestHelper::createSimpleIcs(test_data_dir + "/simple.ics");
         IcsTestHelper::createRecurringIcs(test_data_dir + "/recurring.ics");
