@@ -522,6 +522,9 @@ class JdbcTransactionsTest inherits QUnit::Test {
                 ds.commit();
                 assertEq(1, JdbcTransactionDriver::durable());
             }
+            # the thread's reference to the datasource can outlive this case: the connection is closed here, so that its
+            # "close" is not added to the events of the next case
+            ds.close();
         }
     }
 
@@ -559,6 +562,9 @@ class JdbcTransactionsTest inherits QUnit::Test {
             assertTrue(cancel_thread(tid, "the test cancels the thread"), i.key);
             JdbcTransactionDriver::releaseLob();
             assertEq(i.value[1], result.get(30s), i.key);
+            # the thread's reference to the datasource can outlive this case: the connection is closed here, so that its
+            # "close" is not added to the events of the next case
+            ds.close();
         }
     }
 
@@ -624,6 +630,9 @@ class JdbcTransactionsTest inherits QUnit::Test {
             assertEq(operation == "commit" ? "THREAD-CANCELLED" : "no exception", result.get(30s), operation);
             assertEq(0, JdbcTransactionDriver::durable(), operation);
             assertEq(operation == "commit" ? ("rollback", "close") : ("rollback",), endEvents(), operation);
+            # the thread's reference to the datasource can outlive this case: the connection is closed here, so that its
+            # "close" is not added to the events of the next case
+            ds.close();
         }
     }
 
