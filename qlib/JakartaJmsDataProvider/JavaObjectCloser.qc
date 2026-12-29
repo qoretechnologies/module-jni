@@ -31,14 +31,16 @@ namespace Priv {
     before any caller's code runs.  What a caller can make it do is fixed:
     - the capability and its operation are held in private static members of this class, which the module does not
       export, and the operation is set once, by the module's initialization
-    - only the module's own classes use it, each with a Java object that it created or holds a share of
+    - only the module's own classes use it, each with a Java object that it created or holds a share of; an object that
+      other code gives the module is closed under the sandbox of the calling code
     - it relieves only the code of this module, and only of the refusal of uncontrolled APIs and of external processes,
       which the runtime of the Java classes does not enforce; closing an object starts no process
     - it closes an object and does nothing else; it calls no code of a caller, so what a module logs about the result
       is logged after it has returned
 
-    If it cannot be registered, as code under such a sandbox loads the module from outside the module path, or once the
-    static members of the module are destroyed at shutdown, an object is closed under the sandbox of the calling code.
+    If it cannot be registered, as code under such a sandbox loads the module from outside the module path, an object is
+    closed under the sandbox of the calling code.  Once the static members of the module are destroyed at shutdown,
+    there is no operation any more, and close() does nothing.
 
     The operation must do its work in static functions of the module: a method of an object that was created while a
     sandbox governed the calling code is governed by that sandbox also here.
@@ -123,7 +125,7 @@ class JavaObjectCloser {
         return JavaObjectCloser::closeIntern(call.obj, call.arg);
     }
 
-    #! Closes the object with the module's operation
+    #! Closes the object with the module's operation; does nothing once the operation is destroyed at shutdown
     private:internal static auto closeIntern(object obj, auto arg) {
         *code op = operation;
         return op ? call_function(op, obj, arg) : NOTHING;

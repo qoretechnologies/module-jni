@@ -23,6 +23,12 @@ sub use(string method) { call_object_method(o, method); }";
             "lockdown, no reflection and threads": PO_LOCKDOWN | PO_NO_REFLECTION | PO_NO_THREADS,
         };
 
+        #! The restrictions of the Programs in withBorrowers(), which can load the module
+        const BorrowerOptions = {
+            "no uncontrolled APIs": PO_NO_UNCONTROLLED_APIS,
+            "lockdown with modules": PO_LOCKDOWN & ~PO_NO_MODULES,
+        };
+
         #! How the last reference ends
         const Ways = ("drop", "explicit_delete", "delete the Program", LateWay);
 
@@ -94,6 +100,20 @@ sub use(string method) { call_object_method(o, method); }";
             }
         }
         LentClientCloseTest::checkCancelled(t, label, create, count);
+    }
+
+    #! Calls the code with Programs whose sandbox refuses uncontrolled APIs
+    /** @param module the module to load in each Program
+        @param c called with the Program, which has parsed nothing yet, and a description
+    */
+    static withBorrowers(string module, code c) {
+        foreach hash<auto> i in (BorrowerOptions.pairIterator()) {
+            Program p(PO_NEW_STYLE | i.value);
+            # without a sandbox manager, the parse options do not restrict what the module does for the code
+            p.setSandboxManager(new SandboxManager());
+            p.loadModule(module);
+            c(p, i.key);
+        }
     }
 
     #! The thread that has the last reference is cancelled, without any restriction

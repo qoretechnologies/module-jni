@@ -38,6 +38,11 @@ public class JmsSessionPool {
         #! Available sessions
         transient list<Session> available = ();
 
+        #! The sessions that the pool created and has not closed, by their unique hash
+        /** Only these are closed as trusted code: release() takes any session, and anyone can create a pool
+        */
+        transient hash<string, Session> own_sessions();
+
         #! The URL of the connection, by which the credentials in the errors of the broker client are masked
         transient *string url;
     }
@@ -104,6 +109,10 @@ public class JmsSessionPool {
                 Session session = Priv::ConnectionUrlMasker::call(auto sub () {
                     return jms_conn.createSession(ack_mode);
                 }, url);
+                defer_thread_cancel(sub () {
+                    AutoLock own_al(m);
+                    own_sessions{session.uniqueHash()} = session;
+                });
                 return session;
             } catch (hash<ExceptionInfo> ex) {
                 al.lock();
@@ -138,7 +147,8 @@ public class JmsSessionPool {
 
     #! Releases a session back to the pool
     /** The session is also released if the thread was cancelled or a limit of its sandbox has expired; that is
-        delivered afterwards
+        delivered afterwards.  If the pool has been closed, the session is closed: one that the pool did not create
+        under the sandbox of the calling code
 
         @param session the session to release
     */
@@ -146,11 +156,7 @@ public class JmsSessionPool {
         defer_thread_cancel(sub () {
             AutoLock al(m);
             if (closed) {
-                try {
-                    Priv::JavaObjectCloser::close(session);
-                } catch () {
-                    # ignore
-                }
+                closeSession(session);
                 return;
             }
             push available, session;
@@ -167,16 +173,27 @@ public class JmsSessionPool {
             AutoLock al(m);
             closed = True;
             foreach Session session in (available) {
-                try {
-                    Priv::JavaObjectCloser::close(session);
-                } catch () {
-                    # ignore
-                }
+                closeSession(session);
             }
             available = ();
             created_count = 0;
             cond.broadcast();
         });
+    }
+
+    #! Closes a session; errors are ignored
+    /** Must be called with the lock held
+    */
+    private:internal closeSession(Session session) {
+        try {
+            if (remove own_sessions{session.uniqueHash()}) {
+                Priv::JavaObjectCloser::close(session);
+            } else {
+                session.close();
+            }
+        } catch () {
+            # ignore
+        }
     }
 
     #! Returns the number of available sessions

@@ -672,6 +672,8 @@ OpcUaDataProvider opcua({
     - uses Eclipse Milo 1.1.8, which contains Guava 33.7.2 (CVE-2026-102554)
     - the client of a provider is disconnected, and a server is stopped, also when the last reference ends in code that
       the object was lent to and that a sandbox refuses uncontrolled APIs
+    - the object that OpcUaConnection::get() returns disconnects the client that the connection made for it also if
+      another client has been assigned to its \c client member
 
     @section opcuadataproviderv1101 OpcUaDataProvider Module Version 1.10.1
     - the request type of the functional data providers has its fields; it was made with a plain hash, which was taken
