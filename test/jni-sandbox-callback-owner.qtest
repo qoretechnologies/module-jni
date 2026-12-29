@@ -56,6 +56,9 @@ public class Svc {
     public Object callback() {
         return new Callback();
     }
+    public Object callOwn(String arg) throws Throwable {
+        return QoreJavaApi.callFunction(\"svc_fn\", arg);
+    }
 }
 ";
 
@@ -197,6 +200,7 @@ code sub get_callback(object o) {
         addTestCase("a callback is called by the deletion of its owner", \teardownTest());
         addTestCase("a callback is called by an object in the error of a module of its owner", \moduleErrorTest());
         addTestCase("the owner has lost its sandbox", \lostTest());
+        addTestCase("the owner of a Java object has lost its sandbox", \lostObjectOwnerTest());
         addTestCase("a callback of a sandboxed Program", \tenantTest());
         set_return_value(main());
     }
@@ -416,6 +420,29 @@ code sub get_callback(object o) {
                 p.setSandboxManager(getManager(True));
                 assertEq("service: c", c("c"), label);
             }
+        }
+    }
+
+    lostObjectOwnerTest() {
+        if (!debug) {
+            testSkip("needs a debug build of the module");
+        }
+        # trusted code calls a method of a Java object of another Program, which calls into that Program
+        Program p = getService();
+        object o = p.callFunction("make_svc", SvcSource);
+        assertEq("service: a", o.callOwn("a"));
+        foreach bool trusted in (True, False) {
+            string label = sprintf("trusted: %y", trusted);
+            p.setSandboxManager(getManager(trusted));
+            if (trusted) {
+                # Qore itself refuses the call while a sandbox that restricts I/O governs it (qore#7832)
+                assertEq("service: b", o.callOwn("b"), label);
+            }
+            service.callFunction("remove_sandbox", p);
+            assertThrows("JNI-ERROR", NotGoverned, sub () { o.callOwn("c"); }, NOTHING, label);
+            # with a new sandbox, that one decides
+            p.setSandboxManager(getManager(True));
+            assertEq("service: d", o.callOwn("d"), label);
         }
     }
 

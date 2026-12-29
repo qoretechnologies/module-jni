@@ -8254,6 +8254,11 @@ static QoreValue exec_java_method(const QoreMethod& meth, BaseMethod* m, QoreObj
     if (!deny && pgm && pgm != caller_pgm) {
         QoreSandboxManagerHelper own(pgm);
         deny = jni_sandbox_restricts_io(own.get());
+#ifdef _QORE_HAS_PROGRAM_LOST_SANDBOX
+        // a Program that had a sandbox and lost it is not one that no sandbox restricts; asked after the sandbox was
+        // read (see JniProgramSandboxes)
+        deny = deny || qore_program_lost_sandbox(pgm);
+#endif
     }
     // an object that sandboxed code created keeps it as its origin, which governs the Java code of the call when
     // trusted code calls it; for code that a restricting sandbox governs, an origin other than its own Program

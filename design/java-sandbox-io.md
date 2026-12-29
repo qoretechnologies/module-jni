@@ -647,7 +647,9 @@ acts for that Program, also when trusted code issues it into a Program that a sa
 A record can also reach no Program (`JniJavaCallerRecord::deny`): it is made for the Java code of a call of a Java
 method of an object of another Program that has a restricting sandbox of its own (`exec_java_method()`: a tenant's object that
 a host calls, or another tenant's object), which is neither the caller's code nor code that the object's sandbox
-governs as its caller, and for a Java object used as a Qore closure whose owner is not known (below).
+governs as its caller, and for a Java object used as a Qore closure whose owner is not known (below).  An object's
+Program that lost its sandbox (`qore_program_lost_sandbox()`, asked after the sandbox was read) counts as one with a
+restricting sandbox here too (`test/jni-sandbox-callback-owner.qtest`).
 
 `jni_governed_caller_reaches(pgm)` decides as follows:
 
