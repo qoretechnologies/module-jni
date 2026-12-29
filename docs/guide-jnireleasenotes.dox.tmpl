@@ -75,6 +75,8 @@
       is never aborted, and fails at once with \c MQTT-CONNECT-REFUSED while an abort is in progress or Paho's
       connect thread of an aborted connect is still alive), and an error of the reconnect that no provider's error
       handler receives is logged with the client's logger
+    - Fixed: an MqttDataProvider client whose disconnect failed when it was released no longer stays connected, which
+      kept the process from exiting: it is disconnected forcibly and closed
     - Fixed: an MqttDataProvider client's connect (a send or the start of events while it is disconnected, or a
       reconnect attempt) no longer waits forever when it starts while Paho's callback thread of the earlier
       connection still runs a handler of the providers' events, also when the handler itself sends: Paho 1.2.5 never

@@ -23,6 +23,10 @@
 
 %module-cmd(jni) import java.util.ArrayList
 %module-cmd(jni) import java.util.logging.Level
+%module-cmd(jni) add-relative-classpath ../qlib/MqttDataProvider/jar/*
+%module-cmd(jni) import org.eclipse.paho.mqttv5.client.MqttClient
+%module-cmd(jni) import org.eclipse.paho.mqttv5.client.persist.MemoryPersistence
+%module-cmd(jni) import org.eclipse.paho.mqttv5.common.MqttException
 
 %include LentClientCloseTest.qc
 
@@ -104,6 +108,8 @@ public class MqttDataProviderTest inherits QUnit::Test {
         addTestCase("fake broker: events stopped while a send connects", \fakeBrokerStopDuringConnectTest());
         addTestCase("fake broker: a send that releases the client logs a disconnect error",
             \fakeBrokerSendReleaseErrorTest());
+        addTestCase("fake broker: a client whose disconnect fails leaves no thread",
+            \fakeBrokerDisconnectFailsTest());
         addTestCase("a provider's handler is replaced atomically", \handlerReplacementTest());
         addTestCase("fake broker: a client released in its disconnected handler leaves no reconnect timer",
             \fakeBrokerReleaseInDisconnectedTest());
@@ -2154,6 +2160,55 @@ public class MqttDataProviderTest inherits QUnit::Test {
         assertEq("DISCONNECT", broker.waitFor("DISCONNECT"), "the client is disconnected when the send is done");
         assertEq(1, log.count("MQTT: Error disconnecting the client"), "the error of the disconnect is logged");
         assertEq(0, broker.waitDone(), "the connection is done");
+    }
+
+    #! A client whose disconnect fails is disconnected forcibly and closed
+    /** Paho's threads of a client that stayed connected are not daemon threads, so the process could not end.  The error
+        32107 is the one of a disconnect on the callback thread: then a thread of its own disconnects the client, where
+        it fails as well
+    */
+    fakeBrokerDisconnectFailsTest() {
+        # the operation that releases a shared client, read with reflection
+        MqttDataProvider dp(UnreachableOpts + {"client_id": "QoreTestDisconnectFails"});
+        object shared = Reflection::Class::forName("MqttDataProvider::AbstractMqttDataProvider")
+            .getNormalMember("client").getValue(dp);
+        Reflection::StaticMethod close = Reflection::Class::getClass(shared).getStaticMethod("closeClient");
+        foreach int code in ((32000, 32107)) {
+            string id = "QoreTestDisconnectFails" + code;
+            MqttFakeBroker broker(1);
+            MqttFailingDisconnectClient client(broker.url, id, code);
+            client.connect();
+            assertTrue(client.isConnected(), "the client is connected");
+            MqttFailingLogAppender log();
+            Logger logger("mqtt-disconnect-fails", LoggerLevel::getLevelDebug());
+            logger.addAppender(log);
+            hash<auto> rv = close.call(client, logger);
+            if (code == 32107) {
+                # the thread also deletes the client
+                assertTrue(rv.handed_over, "a thread of its own disconnects the client");
+            } else {
+                assertEq("planted error", rv.err.desc, "the error of the disconnect is returned");
+                assertFalse(client.isConnected(), "the client is not connected any more");
+            }
+            assertEq((), getRunningThreads(id), "no thread of the client is left");
+            assertEq("DISCONNECT", broker.waitFor("DISCONNECT"), "the broker is told of the end");
+            assertEq(0, broker.waitDone(), "the connection is done");
+        }
+    }
+
+    #! Returns the names of the client's threads, and of a thread that disconnects a client, that do not end
+    private static list<string> getRunningThreads(string client_id) {
+        list<string> rv = ();
+        foreach object t in (Jni::java::lang::Thread::getAllStackTraces().keySet().toArray()) {
+            string name = t.getName();
+            if (name == "qore-mqtt-disconnect" || name =~ /^MQTT / && name.substr(-client_id.size()) == client_id) {
+                t.join(30000);
+                if (t.isAlive()) {
+                    rv += name;
+                }
+            }
+        }
+        return sort(rv);
     }
 
     #! Sets the test hook of the provider's shared client, which is called when the provider takes the client
@@ -4926,6 +4981,23 @@ class MqttFakeBroker {
             # the client closed the connection
             events.push("CLOSED");
         }
+    }
+}
+
+#! A client whose disconnect() raises an error while it is connected
+class MqttFailingDisconnectClient inherits Jni::org::eclipse::paho::mqttv5::client::MqttClient {
+    private {
+        #! the reason code of the error
+        int code;
+    }
+
+    constructor(string url, string client_id, int code)
+            : MqttClient(url, client_id, new Jni::org::eclipse::paho::mqttv5::client::persist::MemoryPersistence()) {
+        self.code = code;
+    }
+
+    nothing disconnect() {
+        throw "JNI-ERROR", "planted error", new Jni::org::eclipse::paho::mqttv5::common::MqttException(code);
     }
 }
 

@@ -1485,13 +1485,31 @@ class MqttSharedClient {
                     rv.handed_over = True;
                     return rv;
                 } catch (hash<ExceptionInfo> ex1) {
-                    # the client is left connected: its threads run until the process ends
                     rv.thread_err = ex1;
                 }
             }
+            MqttSharedClient::abortClient(c);
             rv.err = ex;
         }
         return rv;
+    }
+
+    #! Ends the connection of a client that could not be disconnected, and closes the client
+    /** Paho's threads of a client that is left connected are not daemon threads of the JVM, so the process could not end.
+        This can also be called on the callback thread of the client.  Each step is made also if the other one failed
+    */
+    private:internal static abortClient(MqttClient c) {
+        try {
+            # no wait for messages in progress, and at most one second to send the DISCONNECT packet
+            c.disconnectForcibly(0, 1000, True);
+        } catch (hash<ExceptionInfo> ex) {
+            # the client is not connected
+        }
+        try {
+            c.close();
+        } catch (hash<ExceptionInfo> ex) {
+            # the client could not be closed; it is released
+        }
     }
 
     #! Logs an error of the release of the client; an error of the logger is not raised
@@ -1539,6 +1557,8 @@ class MqttSharedClient {
             uri = Priv::ConnectionUrlMasker::maskUrl(c.getServerURI());
             c.disconnect();
         } catch (hash<ExceptionInfo> ex) {
+            # before the logger is called, which can raise an error
+            MqttSharedClient::abortClient(c);
             if (l) {
                 l.error("MQTT: Error disconnecting from %y: %s: %s", uri, ex.err, ex.desc);
             }

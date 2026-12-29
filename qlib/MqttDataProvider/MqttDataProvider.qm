@@ -408,6 +408,8 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       process from exiting: Paho has no API or lock that stops its reconnect cycle reliably, so the module now
       reconnects the client of a data provider itself, with Paho's delays but capped at \c max_reconnect_delay, in a
       daemon thread that a release always stops (see @ref mqttdataprovider_auto_reconnect)
+    - fixed a bug where a client whose disconnect failed when it was released stayed connected, and the threads of the
+      Paho client kept the process from exiting; such a client is now disconnected forcibly and closed
     - fixed a bug where a connect of a client (a send or the start of events while the client is disconnected)
       waited forever when it started while Paho's callback thread of the earlier connection still ran a handler of
       the providers' events, also when the handler itself sent the message: Paho 1.2.5 never completes such a
