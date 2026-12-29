@@ -1842,6 +1842,12 @@ DLLLOCAL void jni_check_class_loader_reach(const QoreProgram* pgm);
 //! The rules of jni_governed_caller_reaches() without the attribution of the Java code on the stack
 DLLLOCAL bool jni_governed_caller_reaches_intern(const QoreProgram* pgm);
 
+#ifdef DEBUG
+//! Returns the result of the check that decides if the Program of a record is sandboxed (see
+//! jni_recorded_program_sandboxed()), for a record of \a pgm, whose memory the caller keeps, with \a running given
+DLLLOCAL bool dbg_jni_check_recorded_program(QoreProgram* pgm, bool running);
+#endif
+
 //! Returns true if a restricting sandbox governs the calling code (QoreSandboxManagerHelper(All))
 /** A sandbox that restricts nothing, as one that a host attaches to trusted code only for its interrupts or resource
     limits and that allows uncontrolled APIs, does not make its code sandboxed (jni_sandbox_restricts_io(), qore#7041)

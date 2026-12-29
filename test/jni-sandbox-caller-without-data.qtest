@@ -1,0 +1,279 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+
+%exec-class JniSandboxCallerWithoutDataTest
+
+#! Calls of Java objects by a Program that has not loaded the jni module itself
+/** This Program does not load the jni module, like a server that only gives the module to the Programs of its services.
+    Its calls, and those of other such Programs, are judged by their sandboxes and by those of their creators, also once
+    code that a sandbox governs has used Java in the process; the strict policy of Java threads sets the same state.
+
+    The test cases run in order: the strict policy cannot be undone.
+*/
+class JniSandboxCallerWithoutDataTest inherits QUnit::Test {
+    public {
+        const NotGoverned = "cannot call into a Qore Program other than the one of the calling code";
+
+        const SvcSource = "package callerwithoutdata;
+import org.qore.jni.QoreJavaApi;
+public class Svc {
+    public Svc() {
+    }
+    public String call(String v) throws Throwable {
+        return (String)QoreJavaApi.callFunction(\"owner_fn\", v);
+    }
+}
+";
+
+        #! the Program that has the Java objects, as that of a service
+        const OwnerSource = "
+%modern
+%requires jni
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+
+string sub owner_fn(string v) {
+    return \"owner: \" + v;
+}
+
+object sub loader() {
+    return jni::get_class_loader();
+}
+
+object sub make_svc(string src) {
+    QoreJavaCompiler compiler(jni::get_class_loader(), NOTHING);
+    on_exit compiler.close();
+    object out = compiler.compile(\"callerwithoutdata.Svc\", src);
+    return out.cls.getDeclaredConstructor().newInstance();
+}
+
+sub set_strict() {
+    Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+    p.parse(\"%modern\\n%requires jni\\n%module-cmd(jni) set-java-thread-policy strict\\nsub f() {}\", \"strict\");
+}
+
+%ifdef JniDebug
+bool sub has_data(Program p) {
+    return jni::dbg_jni_has_program_data(p);
+}
+
+sub record(*Program p) {
+    jni::dbg_jni_record_program(p);
+}
+
+bool sub recorded_sandboxed(bool running) {
+    return jni::dbg_jni_recorded_program_sandboxed(running);
+}
+
+bool sub owner_runs() {
+    return jni::dbg_jni_owner_runs();
+}
+%endif
+";
+
+        #! a Program that calls objects that it is given
+        const CallerSource = "
+%modern
+
+auto sub call_obj(object o, string m, softlist<auto> args) {
+    return call_object_method_args(o, m, args);
+}
+";
+
+        #! a Program that creates another one
+        const CreatorSource = "
+%modern
+
+Program sub create(string src) {
+    Program p(PO_NEW_STYLE);
+    p.parse(src, \"created\");
+    return p;
+}
+";
+    }
+
+    private {
+        Program owner;
+        object loader;
+        object svc;
+        bool debug;
+    }
+
+    constructor() : QUnit::Test("jni caller without jni data", "1.0", \ARGV) {
+        owner = new Program(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        owner.loadModule("jni");
+        # the debug functions exist only in a debug build of the module
+        {
+            Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+            try {
+                p.parse("%modern\n%requires jni\nsub f(*Program p) { jni::dbg_jni_record_program(p); }", "probe");
+                debug = True;
+            } catch (hash<ExceptionInfo> ex) {
+                debug = False;
+            }
+        }
+        if (debug) {
+            owner.define("JniDebug");
+        }
+        owner.parse(OwnerSource, "owner");
+        loader = owner.callFunction("loader");
+        svc = owner.callFunction("make_svc", SvcSource);
+
+        addTestCase("a caller before sandboxed code uses Java", \trustedTest());
+        addTestCase("a caller after it", \strictTest());
+        addTestCase("a caller that no sandbox restricts", \permissiveTest());
+        addTestCase("a caller with a sandbox", \sandboxedTest());
+        addTestCase("a caller that sandboxed code created", \createdTest());
+        addTestCase("the Program of a record", \recordTest());
+        addTestCase("a deleted Program", \deletedTest());
+        set_return_value(main());
+    }
+
+    trustedTest() {
+        # called by the code of this Program
+        assertNothing(loader.addPath(get_script_dir()));
+        assertEq("owner: a", svc.call("a"));
+        # called by the code of another one
+        checkAllowed(getCaller());
+    }
+
+    strictTest() {
+        owner.callFunction("set_strict");
+        assertNothing(loader.addPath(get_script_dir()));
+        assertEq("owner: a", svc.call("a"));
+        checkAllowed(getCaller());
+        # the control: a caller with jni data
+        Program p = getCaller();
+        p.loadModule("jni");
+        checkAllowed(p);
+    }
+
+    permissiveTest() {
+        Program p = getCaller();
+        p.setSandboxManager(getManager(True));
+        checkAllowed(p);
+    }
+
+    sandboxedTest() {
+        Program p = getCaller();
+        p.setSandboxManager(getManager(False));
+        checkRefused(p);
+        checkRecord(p, True);
+    }
+
+    createdTest() {
+        Program creator(PO_NEW_STYLE);
+        creator.setSandboxManager(getManager(False));
+        creator.parse(CreatorSource, "creator");
+        Program p = creator.callFunction("create", CallerSource);
+        checkRefused(p);
+        checkRecord(p, True);
+        # also with a sandbox of its own that restricts nothing
+        p.setSandboxManager(getManager(True));
+        checkRefused(p);
+        checkRecord(p, True);
+
+        # the control: created by code that no sandbox governs
+        creator = new Program(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        creator.parse(CreatorSource, "creator");
+        p = creator.callFunction("create", CallerSource);
+        checkAllowed(p);
+        checkRecord(p, False);
+    }
+
+    recordTest() {
+        if (!debug) {
+            testSkip("needs a debug build of the module");
+        }
+        Program p = getCaller();
+        assertFalse(owner.callFunction("has_data", p));
+        checkRecord(p, False);
+        # a Program without jni data that is not known to run code can have been deleted
+        owner.callFunction("record", p);
+        on_exit owner.callFunction("record");
+        assertTrue(owner.callFunction("recorded_sandboxed", False));
+        # the owner of a Java closure is such a Program: the closure can be called after the call that made it has ended
+        assertFalse(owner.callFunction("owner_runs"));
+        # with jni data it is known to exist
+        p.loadModule("jni");
+        assertTrue(owner.callFunction("has_data", p));
+        assertFalse(owner.callFunction("recorded_sandboxed", False));
+        assertFalse(owner.callFunction("recorded_sandboxed", True));
+        # and is judged by its sandbox
+        p.setSandboxManager(getManager(False));
+        assertTrue(owner.callFunction("recorded_sandboxed", False));
+        assertTrue(owner.callFunction("recorded_sandboxed", True));
+    }
+
+    deletedTest() {
+        if (!debug) {
+            testSkip("needs a debug build of the module");
+        }
+        on_exit owner.callFunction("record");
+        foreach bool data in (False, True) {
+            Program p = getCaller();
+            if (data) {
+                p.loadModule("jni");
+            }
+            owner.callFunction("record", p);
+            assertFalse(owner.callFunction("recorded_sandboxed", True), sprintf("existing, data: %y", data));
+            delete p;
+            assertTrue(owner.callFunction("recorded_sandboxed", True), sprintf("deleted, data: %y", data));
+            assertTrue(owner.callFunction("recorded_sandboxed", False), sprintf("deleted, data: %y", data));
+        }
+    }
+
+    #! checks that the Program's code can call the Java objects
+    private checkAllowed(Program p) {
+        assertNothing(p.callFunction("call_obj", loader, "addPath", get_script_dir()));
+        assertEq("owner: b", p.callFunction("call_obj", svc, "call", "b"));
+    }
+
+    #! checks that the Program's code cannot: %Qore refuses an API that does not enforce the sandbox, or the module does
+    private checkRefused(Program p) {
+        foreach hash<auto> i in (
+            {"obj": loader, "method": "addPath", "arg": get_script_dir()},
+            {"obj": svc, "method": "call", "arg": "c"},
+        ) {
+            string rv;
+            try {
+                rv = sprintf("ok: %y", p.callFunction("call_obj", i.obj, i.method, i.arg));
+            } catch (hash<ExceptionInfo> ex) {
+                rv = ex.err + ": " + ex.desc;
+            }
+            assertRegex("^INVALID-FUNCTION-ACCESS: |" + NotGoverned, rv, i.method);
+        }
+    }
+
+    #! checks whether the Program is taken for a sandboxed one while its code runs
+    private checkRecord(Program p, bool sandboxed) {
+        if (!debug) {
+            return;
+        }
+        owner.callFunction("record", p);
+        on_exit owner.callFunction("record");
+        assertEq(sandboxed, owner.callFunction("recorded_sandboxed", True));
+    }
+
+    private static Program getCaller() {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.parse(CallerSource, "caller");
+        return p;
+    }
+
+    #! a manager that restricts nothing, or one that restricts the filesystem; both allow uncontrolled APIs
+    private static SandboxManager getManager(bool trusted) {
+        SandboxManager sm();
+        sm.setFilesystemDefaultPolicy(trusted);
+        sm.setNetworkDefaultPolicy(True);
+        # a sandbox without a bind policy restricts the network (qore#9158)
+        sm.setNetworkBindDefaultPolicy(True);
+        sm.setUncontrolledApiPolicy(True);
+        return sm;
+    }
+}
