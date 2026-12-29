@@ -14,12 +14,13 @@ data, for callers that a sandbox restricts (qore#8486).  User documentation: the
 | Reader and writer (public Java API of the module) | `src/java/org/qore/dataprovider/spreadsheet/SpreadsheetReader.java`, `SpreadsheetWriter.java` |
 | Format readers | `XlsxSource.java` (POI package API + StAX), `XlsSource.java` (POI HSSF), `OdsSource.java` (JDK StAX) |
 | Format writers | `XlsxSink.java` (POI SXSSF), `XlsSink.java` (POI HSSF), `OdsSink.java` (JDK StAX + ZIP) |
+| Strict reader of one worksheet | `StrictSheetReader.java`, `StrictFormat.java` (number formats) |
 | Formula text (shared formulas moved, ODF to A1) | `FormulaText.java` |
 | Display format codes (shared with the Excel and ODS modules) | `src/java/org/qore/dataprovider/format/SpreadsheetFormatCode.java` |
 | Limits, zip-bomb guard, bounded output | `SpreadsheetLimits.java`, `InMemoryZip.java`, `BoundedOutputStream.java` |
 | Temporary-file refusal and error mapping | `Poi.java` |
 | Test fixtures (tests only) | `SpreadsheetTestHelper.java` |
-| Tests | `test/SpreadsheetDataProvider.qtest`, `test/data-provider-external-io.qtest` |
+| Tests | `test/SpreadsheetDataProvider.qtest`, `test/SpreadsheetStrictSheetGrid.qtest`, `test/data-provider-external-io.qtest` |
 
 The jar is `qore-dataprovider-spreadsheet.jar`; Apache POI and its dependencies are loaded from
 `../ExcelDataProvider/jar/`, as the Word and Visio modules do, so the module adds no third-party jar.
@@ -41,7 +42,7 @@ The relief of a library module that declares `UNCONTROLLED_API` (qore#8523) appl
 for every caller, so the declaring module is minimal:
 
 - it holds only the fixed operations (open a reader on data, list worksheets, open a worksheet, read a batch of
-  records, read the raw grid, close; open a writer, add a worksheet, write rows, finish, close) and the ceilings of
+  records, read the raw grid, read a worksheet strictly, close; open a writer, add a worksheet, write rows, finish, close) and the ceilings of
   the limits; the providers, their options and the parity logic are in `SpreadsheetDataProvider`, which does not
   declare the domain;
 - no operation is selected by a name from caller data: each public function calls its own capability; no class,
@@ -97,6 +98,51 @@ providers' writers, and the profiles against the Excel and ODS providers' profil
   styles are common styles in `styles.xml`, as the content is streamed;
 - the profile reads data only (`path` is refused), an `.ods` error cell has no value as in the Excel profile, and the
   cells kept are bounded (10000000).
+
+## Strict reading
+
+`SpreadsheetProfileDataProvider::readStrictSheetGrid()` serves programs that process the values; the other readers
+give what can be shown of a workbook.  `StrictSheetReader` is therefore a reader of its own over the same archive and
+XML classes, and the tolerant readers have no strict mode:
+
+- a cell has `value` only if it can be taken as it is, and otherwise `error`; what the file holds has other names
+  (`text`, `cached_value`), so that a caller that reads only `value` never gets a doubtful one;
+- a number is compared as a decimal with the double read from it (`isExact()`): whole numbers must be equal, any other
+  number must be the double rounded to the digits of the text, at most 17;
+- serials below 61 of the 1900 date system are errors, as programs differ in the day that they name;
+- times with an elapsed-time format (`[h]:mm`) are the error `elapsed_time`: 1500 hours are the number 62.5, which
+  would otherwise be a date in 1900.  `.ods` files name such a format only in the style, which is not read, so there
+  only the length of the time counts;
+- a date in an `.xlsx` file is a number, and only its format tells it.  `FormatCode` decides this from the format code,
+  as POI's `DateUtil` takes a format that it does not know as one of numbers.  The formats 27 to 36 and 50 to 58, which
+  East Asian versions of Excel use without a definition, are dates or times in each of these languages; a format that is
+  neither clearly of dates nor of numbers is the error `unknown_format`.  A cell in an `.ods` file has a type;
+- all parts are inflated once and counted before any is read (`InMemoryZip.getRawInputStream()`), so one limit bounds
+  the whole workbook; repeats of `.ods` cells, `text:s` counts and further uses of shared strings are counted before
+  they are built;
+- rows before the header row are read for the array formulas that reach into later rows, and for nothing else; the
+  range of such a formula is kept as one last row per column, so the time does not depend on the number of formulas;
+- the Java class returns the values of each row as a list by column, and the cells are made of them in Qore, as a hash
+  for each cell takes several times as long to pass to Qore;
+- number formats are told only if the caller asks for them.  `StrictFormat` names a format only if it is known exactly
+  (`plain`, or `zero_pad` for zeros and nothing else); everything else is `other` or `unknown`.  The style of an
+  `.ods` cell is its own, or that of its row or its column, and its data style can be that of a parent in
+  `styles.xml`.  Each of them can name a style of `styles.xml` directly.  A data style that `content.xml` does not
+  have is looked for in the common styles and then in the automatic ones of `styles.xml`: the default header of
+  LibreOffice has a date with the format of two decimal places, and its cells with this format then name that one.
+  Programs differ in the order of the row and the column; the row comes first here.  An attribute of a number that is
+  not known gives `unknown`;
+- hidden rows and columns and merged ranges are reported by position, and are for the caller to judge;
+- the headings, the layout and the chosen columns of a wide worksheet are read by the same class (`Mode`), so they
+  have the same limits for the file, the same choice of the worksheet and the same refusals. The layout checks the
+  cells as the others do, but keeps none; repeated `.ods` rows are counted and not visited. Hidden rows and columns
+  are bits by position, and only the first 1,000 merged ranges by position are kept, so that many entries in a small
+  file need neither time nor memory; if others had to be dropped, `more_merged` is true. The content of a column that
+  is not chosen is not checked, but the same pass records if there is any after the header row (`other_columns`), so
+  that data without a heading is not lost unseen; it is told by the same rule as for a chosen column, where an empty
+  string is content only if a formula gives it;
+- errors name positions, limits and the worksheet asked for, and never the content of a cell; messages of the parsers
+  are replaced for this reason.
 
 ## No I/O in the Java code
 

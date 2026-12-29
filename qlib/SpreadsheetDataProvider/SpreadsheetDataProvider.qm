@@ -35,7 +35,7 @@
 %requires SpreadsheetJavaBridge
 
 module SpreadsheetDataProvider {
-    version = "1.5";
+    version = "1.6";
     desc = "user module providing a sandbox-safe data provider API for reading and writing Excel and OpenDocument "
         "spreadsheets in memory";
     author = "David Nichols <david@qore.org>";
@@ -492,6 +492,197 @@ SpreadsheetProfileDataProvider dp();
 hash<auto> profile = dp.doRequest({"data": xlsx, "max_rows": 1000});
     @endcode
 
+    @section spreadsheetdataprovider_strict Strict Reading of a Worksheet
+
+    @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readStrictSheetGrid() "SpreadsheetProfileDataProvider::readStrictSheetGrid()"
+    reads one worksheet of an \c .xlsx or \c .ods workbook for a program that processes its values, such as an order
+    list with identifiers and amounts.  A cell has a \c value only if the value can be taken as it is; any other cell
+    has an \c error instead, and the caller decides what to do with it.
+
+    @code{.py}
+hash<StrictSheetGrid> grid = SpreadsheetProfileDataProvider::readStrictSheetGrid(content, "Orders", {
+    "max_size": 5 * 1024 * 1024,
+});
+if (grid.hidden_rows || grid.hidden_columns || grid.merged) {
+    throw "ORDER-ERROR", "the worksheet has hidden or merged cells";
+}
+    @endcode
+
+    The result is a @ref SpreadsheetDataProvider::StrictSheetGrid "StrictSheetGrid" hash.  All positions are counted
+    from 0; blank rows and empty cells are left out, and the positions of the others keep the gaps.
+
+    @warning The cells of hidden rows, hidden columns and merged ranges are returned like all others.  A caller must
+    check \c hidden_rows, \c hidden_columns and \c merged.  The list \c merged ends after 1000 ranges; \c more_merged is
+    @ref True if there are others.
+
+    A \c value is a string, a float, a boolean or a date.  A date has the time zone of the process, as a workbook has
+    none.
+
+    |!Error|!Meaning|!Further keys
+    |\c precision|the number in the file is not the number that would be read from it, such as the identifier \
+\c 9007199254740993; a whole number must be read exactly, any other number must be named by its text with up to 17 \
+digits; a number that was already rounded when the file was written cannot be recognized|\c text: the number as the \
+file has it
+    |\c formula|the cell has a formula, or a formula of another cell gives its value|\c cached_value: the result in \
+the file, if there is one that could be taken as a \c value; otherwise \c text, if there is another result
+    |\c external_link|like \c formula; the formula refers to another workbook, which is not opened|as for \c formula
+    |\c date_serial|the number of a date names different days in different programs or no day: below 61 (1 March \
+1900) in the 1900 date system, or after the year 9999; also a time that the \
+clocks of the time zone skip|\c text: the number or the time as the file has it
+    |\c time_of_day|a time without a date|\c text: the time as \c HH:MM:SS, with a fraction if there is one
+    |\c elapsed_time|a number of hours, minutes or seconds and no time of day: any time with a format such as \c [h]:mm \
+in an \c .xlsx workbook, and a time below zero or of 24 hours or more in an \c .ods workbook; an \c .ods time below 24 \
+hours is always \c time_of_day|\c text: the number or the time as the file has it
+    |\c unknown_format|a number in an \c .xlsx workbook whose format does not tell if it is a date: the workbook does not \
+define the format, and it is none of the formats that programs use without a definition, or its code has letters of \
+dates that are not in quotes together with digits or other letters|\c text: the number as the file has it
+    |\c error_value|the cell has an error value such as \c \#N/A|\c text: the error value
+
+    The workbook is refused as a whole with \c SPREADSHEET-STRICT-ERROR in the following cases.  The argument of the
+    exception is a hash with the \c reason.
+
+    |!Reason|!Meaning|!Further keys
+    |\c no_visible_sheet|no name is given and the workbook has no visible worksheet|-
+    |\c several_visible_sheets|no name is given and the workbook has more than one visible worksheet|-
+    |\c sheet_not_found|there is no worksheet with the given name|\c sheet: the name
+    |\c sheet_hidden|the worksheet with the given name is hidden|\c sheet: the name
+    |\c limit|the workbook exceeds a limit|\c limit: the name of the limit, \c max: its value
+
+    A limit can be set with the \a limits argument, up to its maximum; a lower ceiling set with
+    @ref SpreadsheetDataProvider::SpreadsheetLimitCeilings::set() "SpreadsheetLimitCeilings::set()" counts as well.
+
+    |!Limit|!Default and maximum|!Limits
+    |\c max_size|32 MiB|the size of the workbook in bytes
+    |\c max_uncompressed_size|32 MiB, at most 128 MiB|the bytes of all unpacked parts together, also of those that are not read, with \
+the text of repeated \c .ods cells and of shared strings for each further cell that has them; the bytes are counted while \
+the parts are unpacked, and how well a part is compressed does not matter
+    |\c max_rows|10000|the rows after the header row, blank rows between others included
+    |\c max_columns|100|the columns
+    |\c max_cells|1000000|the cells after the header row that are not empty; each repeat of an \c .ods cell counts
+    |\c archive_entries|10000, fixed|the parts of the workbook
+
+    A workbook can reach the limit of the unpacked size before that of the rows.  A number needs about 30 to 40 bytes in
+    an \c .xlsx workbook and 130 in an \c .ods workbook as LibreOffice writes them, texts and formats more, so 32 MiB are
+    about 8300 rows of 100 columns in \c .xlsx and about 2500 in \c .ods.
+
+    The memory that a call needs is that of its result and that of Java while the worksheet is read.  It depends on the
+    number of cells, not on the size of the workbook.  The result needs about 400 bytes for each cell that is not empty,
+    so about 400 MiB for the largest worksheet, with a million cells.  Java frees memory late if it may use much of it:
+    with the default size of its heap on a host with 128 GiB of memory, the process grew by up to 1400 MiB for such a
+    worksheet, and with a heap of at most 128 MiB by about 550 MiB.  Set \c max_rows and \c max_columns to what the
+    import needs: 10000 rows with 20 columns need a fifth of that.
+
+    The key \c header_row of the same argument gives the position of the header row (default 0).  The rows before it
+    are not returned, and their content is not checked.
+
+    Data that is not a valid \c .xlsx or \c .ods workbook, or that has a document type in a part that is read, raises
+    \c SPREADSHEET-FORMAT-ERROR.  No error has the content of a cell in its description or its argument.  Hyperlinks
+    are not followed; their cells have their text.
+
+    @subsection spreadsheetdataprovider_strict_formats Number Formats of the Cells
+
+    A worksheet can show something else than the value of a cell: the number 123 with the format \c 00000 is shown as
+    \c 00123, which can be an article number.  With the argument \a formats, cells have these further keys:
+
+    @code{.py}
+hash<StrictSheetGrid> grid = SpreadsheetProfileDataProvider::readStrictSheetGrid(content, "Orders", NOTHING, True);
+foreach hash<auto> cell in (grid.rows[1].cells) {
+    if (cell.number_format == "zero_pad" && cell.number_text.length() < cell.zero_pad_digits) {
+        printf("column %d shows zeros in front of %s\n", cell.col + 1, cell.number_text);
+    }
+}
+    @endcode
+
+    |!Key|!Cells|!Meaning
+    |\c number_text|with a number|the number as the file has it; in an \c .xlsx workbook also the number of a date or \
+time
+    |\c number_format|with a number|how the format shows it: \c plain (as it is), \c zero_pad (a format of zeros and \
+nothing else, which also rounds to a whole number), \c other (any other format, such as decimal places, a currency or \
+a date), \c unknown (the workbook does not tell the format, or tells it with something that is not known)
+    |\c zero_pad_digits|with \c zero_pad|the number of digits that are always shown: 5 for \c 00000, 1 for \c 0
+    |\c time_kind|with a date or time|\c clock (a time of day in whole seconds), \c fractional_time (a time of day \
+with a fraction of a second), \c duration (a number of hours, minutes or seconds), \c date (midnight, and the format \
+shows no time), \c datetime, \c unknown (such as an \c .ods time below 24 hours without a format of times)
+    |\c cached_error|with a formula|the \c error that a cell with the result of the formula would have
+
+    For a cell with a formula, all of them describe the result in the file.  A time is taken in whole milliseconds, so
+    that a time that differs from a whole second by less than half a millisecond is \c clock; the last half millisecond
+    of a day does not become the next day.
+
+    A format is \c unknown if a cell names a style that the workbook does not define for it; in an \c .xlsx workbook the
+    cell then has the error \c unknown_format, as the number can be a date.  In an \c .ods workbook, a format that is
+    not among those of the worksheets is taken from the common styles or, after them, from those of the headers and
+    footers, as LibreOffice can write the format of two decimal places only there.
+
+    The further keys need about 600 bytes more for each cell with a number, so the largest worksheet needs about 1 GiB for
+    its result; ask for them only if they are used.
+
+    @subsection spreadsheetdataprovider_strict_wide Worksheets with Many Columns
+
+    A worksheet with up to 512 columns can be read if at most 100 of them are chosen.  The headings tell which ones:
+
+    @code{.py}
+hash<StrictSheetHeadings> h = SpreadsheetProfileDataProvider::readSheetHeadings(content, "Orders");
+list<int> columns = map $1.col, h.cells, $1.value == "Order" || $1.value == "Amount";
+hash<StrictSheetGrid> grid = SpreadsheetProfileDataProvider::readStrictSheetGrid(content, "Orders", NOTHING, False,
+    columns);
+    @endcode
+
+    The argument \a columns has positions, or hashes with the positions \c first and \c last, in any order.  Together
+    they can be as many columns as \c max_columns allows; a column that is given twice, an empty list or a position after
+    511 raises \c SPREADSHEET-OPTION-ERROR.  With a choice:
+    - the rows are those that the grid of all columns has: a row with content in other columns only is there without
+      cells, and it counts for \c row_count and \c max_rows
+    - the cells and the hidden columns are those of the chosen columns, and \c column_count is the position after the
+      last chosen column with a cell that is not empty, not the width of the worksheet
+    - a merged range that touches a chosen column is given with its true corners, also if its content is in another one
+    - \c other_columns tells which other columns have a cell after the header row that is not empty: a value, also 0,
+      @ref False or a string, an error, or a formula, also if its result is empty.  A column can have data without a
+      heading, so a caller that chooses by the headings can refuse the worksheet:
+      @code{.py}
+foreach hash<StrictSheetRange> r in (grid.other_columns) {
+    for (int col = r.first; col <= r.last; ++col) {
+        if (!(map $1, h.cells, $1.col == col && $1.value.val())) {
+            throw "IMPORT-ERROR", sprintf("column %d has data without a heading", col + 1);
+        }
+    }
+}
+      @endcode
+    - the content of cells in other columns is not checked, and they do not count for \c max_cells; a cell that is not
+      empty after column 512 refuses the workbook with the limit \c max_columns
+    - the whole worksheet is unpacked, so the choice does not change what \c max_uncompressed_size allows
+
+    @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readSheetHeadings() "SpreadsheetProfileDataProvider::readSheetHeadings()"
+    reads the header row only, with up to 512 columns and at most \c max_heading_size bytes of text (64 KiB).
+
+    @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readSheetLayout() "SpreadsheetProfileDataProvider::readSheetLayout()"
+    tells how many rows and columns a worksheet of any size has, which are hidden and which ranges are merged, without
+    the values.  All positions in the headings, the grid and the layout are those of the worksheet, counted from 0, so
+    they can be compared as they are.  These differ:
+    - \c row_count of the layout is the number of rows from the first row of the worksheet to the last one that has a
+      cell that is not empty in any column; that of the grid counts the rows after the header row only: with the header
+      row at position \c h, it is <tt>row_count - h - 1</tt> of the layout, or 0 if the worksheet ends before
+    - the hidden rows and the merged ranges of the layout include those before the header row
+    - each list of the layout ends after 1000 entries; if \c more_hidden_rows, \c more_hidden_columns or
+      \c more_merged is @ref True, that list is not complete
+    - the layout does not count an empty result of an array formula after column 512
+
+    \c max_cells counts the cells of the chosen columns after the header row that are not empty; the maximum of 1000000
+    is enough for 10000 rows of 100 columns.
+
+    Measured with about 125 MiB of unpacked numbers, and with a million texts that the workbook has once each, in 2000
+    rows of 512 columns, the process grew by up to:
+    |!Read|!Default Java heap, 128 GiB of memory|!Java heap of at most 128 MiB
+    |headings|20 MiB|20 MiB
+    |100 chosen columns|630 MiB|220 MiB
+    |100 chosen columns with their formats|670 MiB|280 MiB
+    |layout|1000 MiB|80 MiB
+
+    The layout keeps no cells: what it needs with a large heap is memory that Java has not freed yet.  A host that wants
+    less sets a smaller Java heap, or a lower ceiling of \c max_uncompressed_size with
+    @ref SpreadsheetDataProvider::SpreadsheetLimitCeilings.  Its ceiling of \c max_rows is for the grid only, as the
+    headings and the layout return no data rows.
+
     @section spreadsheetdataprovider_limits Memory-Safety Limits
 
     Reading and writing a workbook use memory bounded by these options, and a workbook that exceeds one is refused with
@@ -591,6 +782,24 @@ workbook may expand to when it is read; all parts read together may expand to fo
 */
 
 /** @page spreadsheetdataproviderreleasenotes SpreadsheetDataProvider Release Notes
+
+    @section spreadsheetdataprovider_v1_6 SpreadsheetDataProvider v1.6
+    - added @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readStrictSheetGrid() "SpreadsheetProfileDataProvider::readStrictSheetGrid()",
+      which reads one worksheet of an \c .xlsx or \c .ods workbook and marks each value that cannot be taken as it is,
+      such as a number with more digits than can be read, the result of a formula or an ambiguous date; see
+      @ref spreadsheetdataprovider_strict
+      (<a href="https://github.com/qoretechnologies/qore/issues/10414">issue 10414</a>)
+    - @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readStrictSheetGrid() "SpreadsheetProfileDataProvider::readStrictSheetGrid()"
+      can tell the number format of each cell, such as zeros in front or an elapsed time; see
+      @ref spreadsheetdataprovider_strict_formats
+      (<a href="https://github.com/qoretechnologies/qore/issues/10417">issue 10417</a>)
+    - @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readStrictSheetGrid() "SpreadsheetProfileDataProvider::readStrictSheetGrid()"
+      can read chosen columns of a worksheet with up to 512 columns, has the limit \c max_cells, and reads up to 128 MiB
+      of unpacked parts if the caller allows it; added
+      @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readSheetHeadings() "SpreadsheetProfileDataProvider::readSheetHeadings()" and
+      @ref SpreadsheetDataProvider::SpreadsheetProfileDataProvider::readSheetLayout() "SpreadsheetProfileDataProvider::readSheetLayout()";
+      see @ref spreadsheetdataprovider_strict_wide
+      (<a href="https://github.com/qoretechnologies/qore/issues/10417">issue 10417</a>)
 
     @section spreadsheetdataprovider_v1_5 SpreadsheetDataProvider v1.5
     - workbooks with uniform data, whose parts expand more than 100 times, are no longer refused; the sizes are limited

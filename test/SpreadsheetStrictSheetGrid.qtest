@@ -1,0 +1,2310 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%no-child-restrictions
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires QUnit
+%requires DataProvider
+%requires jni
+%requires SpreadsheetDataProvider
+
+%module-cmd(jni) add-relative-classpath ../build/qore-dataprovider-spreadsheet.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/poi-ooxml-full-5.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/xmlbeans-5.3.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-compress-1.28.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-io-2.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-codec-1.19.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-collections4-4.5.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-lang3-3.20.0.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/commons-math3-3.6.1.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/SparseBitSet-1.3.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/log4j-api-2.25.6.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/log4j-to-slf4j-2.25.6.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/slf4j-api-2.0.16.jar
+%module-cmd(jni) add-relative-classpath ../qlib/ExcelDataProvider/jar/slf4j-nop-2.0.16.jar
+%module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetTestHelper
+%module-cmd(jni) import java.io.ByteArrayInputStream
+%module-cmd(jni) import java.util.zip.ZipInputStream
+
+%exec-class SpreadsheetStrictSheetGridTest
+
+public class SpreadsheetStrictSheetGridTest inherits QUnit::Test {
+    private {
+        const Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const Rels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        const PkgRels = "http://schemas.openxmlformats.org/package/2006/relationships";
+        const Xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
+        const OdsMime = "application/vnd.oasis.opendocument.spreadsheet";
+
+        # an .ods number format of zeros, without the number of them
+        const Zeros = "number:decimal-places=\"0\" number:min-integer-digits=";
+
+        # cell formats: 0 general, 1 date, 2 date and time, 3 time, 4 text
+        const Styles = Xml + "<styleSheet xmlns=\"" + Main + "\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" "
+            "formatCode=\"yyyy\\-mm\\-dd hh:mm\"/></numFmts><cellXfs count=\"5\"><xf numFmtId=\"0\"/>"
+            "<xf numFmtId=\"14\"/><xf numFmtId=\"164\"/><xf numFmtId=\"21\"/><xf numFmtId=\"49\"/></cellXfs>"
+            "<dxfs count=\"1\"><dxf><numFmt numFmtId=\"0\" formatCode=\"yyyy\"/></dxf></dxfs></styleSheet>";
+    }
+
+    constructor() : QUnit::Test("SpreadsheetStrictSheetGridTest", "1.0", \ARGV) {
+        addTestCase("positions, gaps and types of values", \testValues());
+        addTestCase("the text of .ods cells", \testOdsText());
+        addTestCase("numbers that a double cannot hold", \testPrecision());
+        addTestCase("dates and times", \testDates());
+        addTestCase("numbers of hours", \testElapsed());
+        addTestCase("formats that a workbook does not define", \testBuiltinFormats());
+        addTestCase("format codes of dates and of numbers", \testFormatCodes());
+        addTestCase("number formats", \testNumberFormats());
+        addTestCase("kinds of dates and times", \testTimeKinds());
+        addTestCase("number formats of .ods styles", \testOdsStyles());
+        addTestCase("number formats that LibreOffice writes", \testLibreOffice());
+        addTestCase("formulas and links to other workbooks", \testFormulas());
+        addTestCase("formulas that give several cells", \testRangeFormulas());
+        addTestCase("cells with an error value", \testErrorValues());
+        addTestCase("hidden rows and columns", \testHidden());
+        addTestCase("merged ranges", \testMerged());
+        addTestCase("repeated ranges in .ods worksheets", \testRepeatedRanges());
+        addTestCase("the choice of the worksheet", \testSheets());
+        addTestCase("the header row", \testHeaderRow());
+        addTestCase("limits", \testLimits());
+        addTestCase("repeats in .ods worksheets", \testRepeats());
+        addTestCase("the limit of cells", \testMaxCells());
+        addTestCase("a choice of columns", \testColumns());
+        addTestCase("chosen columns beside the content of merged ranges", \testColumnsBesideContent());
+        addTestCase("hidden columns that are not valid", \testInvalidHiddenColumns());
+        addTestCase("rows of the layout given by a formula", \testLayoutFormulaRows());
+        addTestCase("columns with content that are not chosen", \testOtherColumns());
+        addTestCase("choices of columns that are not valid", \testInvalidColumns());
+        addTestCase("the headings of a wide worksheet", \testHeadings());
+        addTestCase("shared strings of the headings and the layout", \testSharedStrings());
+        addTestCase("the layout of a worksheet", \testLayout());
+        addTestCase("many ranges in a layout", \testLayoutRanges());
+        addTestCase("limits that are not valid", \testOptions());
+        addTestCase("data that is not a valid workbook", \testInvalid());
+        addTestCase("documents with a document type", \testDoctype());
+        addTestCase("many characters that are written as entities", \testEntities());
+        addTestCase("no content of a cell is in an error", \testNoContent());
+        addTestCase("a sandboxed Program", \testSandboxed());
+        set_return_value(main());
+    }
+
+    # returns an .xlsx workbook
+    /*  @param sheet the content of the worksheet element
+        @param opts \c sheets (by name, the state of each worksheet; all have the same content), \c pr (the attributes
+        of workbookPr), \c strings (the content of the shared strings), \c styles, \c extra (further parts by name),
+        \c doctype (the name of the part that has a document type)
+    */
+    private binary xlsx(string sheet, *hash<auto> opts) {
+        hash<auto> sheets = opts.sheets ?? {"Data": "visible"};
+        string list_xml;
+        string rel_xml;
+        string type_xml;
+        hash<auto> parts = {};
+        int i = 0;
+        foreach hash<auto> s in (sheets.pairIterator()) {
+            ++i;
+            list_xml += sprintf("<sheet name=\"%s\" sheetId=\"%d\" state=\"%s\" r:id=\"r%d\"/>", s.key, i, s.value, i);
+            rel_xml += sprintf("<Relationship Id=\"r%d\" Type=\"%s/worksheet\" Target=\"worksheets/sheet%d.xml\"/>", i,
+                Rels, i);
+            type_xml += sprintf("<Override PartName=\"/xl/worksheets/sheet%d.xml\" ContentType=\"application/vnd."
+                "openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>", i);
+            parts{sprintf("xl/worksheets/sheet%d.xml", i)} = Xml + "<worksheet xmlns=\"" + Main + "\" xmlns:r=\"" + Rels
+                + "\">" + sheet + "</worksheet>";
+        }
+        rel_xml += "<Relationship Id=\"st\" Type=\"" + Rels + "/styles\" Target=\"styles.xml\"/>";
+        parts."xl/styles.xml" = opts.styles ?? Styles;
+        if (opts.strings) {
+            rel_xml += "<Relationship Id=\"ss\" Type=\"" + Rels + "/sharedStrings\" Target=\"sharedStrings.xml\"/>";
+            parts."xl/sharedStrings.xml" = Xml + "<sst xmlns=\"" + Main + "\">" + opts.strings + "</sst>";
+        }
+        hash<auto> all = {
+            "[Content_Types].xml": Xml
+                + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                "<Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"txt\" "
+                "ContentType=\"text/plain\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd."
+                "openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" + type_xml + "</Types>",
+            "_rels/.rels": Xml + "<Relationships xmlns=\"" + PkgRels + "\"><Relationship Id=\"r1\" Type=\"" + Rels
+                + "/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>",
+            "xl/workbook.xml": Xml + "<workbook xmlns=\"" + Main + "\" xmlns:r=\"" + Rels + "\"><workbookPr "
+                + (opts.pr ?? "") + "/><sheets>" + list_xml + "</sheets></workbook>",
+            "xl/_rels/workbook.xml.rels": Xml + "<Relationships xmlns=\"" + PkgRels + "\">" + rel_xml
+                + "</Relationships>",
+        };
+        parts = all + parts + (opts.extra ?? {});
+        if (opts.doctype) {
+            # a document type in the given part
+            parts{opts.doctype} = replace(parts{opts.doctype}, Xml, Xml + "<!DOCTYPE x>");
+        }
+        return SpreadsheetTestHelper::createZip(parts);
+    }
+
+    # returns an .xlsx workbook with one worksheet that has the given rows
+    private binary xlsxRows(string rows, *hash<auto> opts) {
+        return xlsx("<sheetData>" + rows + "</sheetData>", opts);
+    }
+
+    # returns an .ods workbook with one table that has the given content
+    private binary ods(string rows) {
+        return SpreadsheetTestHelper::createOds("<table:table table:name=\"Data\">" + rows + "</table:table>", 0);
+    }
+
+    private string odsRow(string cells, string attrs = "") {
+        return "<table:table-row " + attrs + ">" + cells + "</table:table-row>";
+    }
+
+    private string odsText(string text, string attrs = "") {
+        return "<table:table-cell office:value-type=\"string\" " + attrs + "><text:p>" + text
+            + "</text:p></table:table-cell>";
+    }
+
+    private string odsNum(string value, string attrs = "") {
+        return "<table:table-cell office:value-type=\"float\" office:value=\"" + value + "\" " + attrs
+            + "><text:p>shown</text:p></table:table-cell>";
+    }
+
+    private hash<StrictSheetGrid> read(binary data, *string sheet, *hash<auto> limits) {
+        return SpreadsheetProfileDataProvider::readStrictSheetGrid(data, sheet, limits);
+    }
+
+    # returns the cells of the first column by row
+    private hash<string, hash<auto>> column(hash<StrictSheetGrid> grid) {
+        hash<string, hash<auto>> rv = {};
+        foreach hash<auto> row in (grid.rows) {
+            foreach hash<auto> cell in (row.cells) {
+                if (!cell.col) {
+                    rv{row.row} = cell - "col";
+                }
+            }
+        }
+        return rv;
+    }
+
+    # checks that a workbook is refused for a reason, and returns the argument of the error
+    private hash<auto> assertRefused(string reason, binary data, *string sheet, *hash<auto> limits, string msg) {
+        *hash<ExceptionInfo> err;
+        try {
+            read(data, sheet, limits);
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        assertEq("SPREADSHEET-STRICT-ERROR", err.err, msg + ": error");
+        assertEq(reason, err.arg.reason, msg + ": reason");
+        return err.arg ?? {};
+    }
+
+    testValues() {
+        string strings = "<si><t>ID</t></si><si><r><t>00012345</t></r><r><t>678901234567</t></r><rPh sb=\"0\" eb=\"1\">"
+            "<t>no</t></rPh></si><si><t xml:space=\"preserve\"> a_x000D_b </t></si><si><t></t></si>";
+        binary x = xlsxRows("<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>0</v></c>"
+            "<c r=\"C1\" t=\"inlineStr\"><is><t>Z</t></is></c><c r=\"D1\" t=\"str\"><v>Flag</v></c></row>"
+            "<row r=\"2\"><c r=\"A2\" t=\"s\"><v>1</v></c><c r=\"C2\"><v>0</v></c>"
+            "<c r=\"D2\" t=\"b\"><v>0</v></c></row>"
+            "<row r=\"3\"><c r=\"A3\" s=\"4\"/><c r=\"B3\" t=\"s\"><v>3</v></c></row>"
+            "<row r=\"4\"><c r=\"A4\" t=\"s\"><v>2</v></c><c r=\"B4\" t=\"b\"><v>1</v></c></row>"
+            "<row r=\"5\"><c r=\"F5\"/></row><row r=\"6\"/>", {"strings": strings});
+        binary o = ods(odsRow(odsText("ID", "table:number-columns-repeated=\"2\"") + odsText("Z") + odsText("Flag"))
+            + odsRow(odsText("00012345678901234567") + "<table:table-cell/>" + odsNum("0")
+                + "<table:table-cell office:value-type=\"boolean\" office:boolean-value=\"false\"/>")
+            + odsRow("<table:table-cell/>" + odsText(""))
+            + odsRow(odsText("<text:s/>a</text:p><text:p>b<text:s text:c=\"1\"/>")
+                + "<table:table-cell office:value-type=\"boolean\" office:boolean-value=\"true\"/>")
+            + odsRow("<table:table-cell table:number-columns-repeated=\"16384\"/>",
+                "table:number-rows-repeated=\"1048572\""));
+        foreach hash<auto> i in ({"xlsx": x, "ods": o}.pairIterator()) {
+            hash<StrictSheetGrid> g = read(i.value);
+            assertEq(i.key, g.format, i.key + ": format");
+            assertEq("Data", g.name, i.key + ": name");
+            assertEq(4, g.column_count, i.key + ": columns; blank cells do not count");
+            assertEq(3, g.row_count, i.key + ": rows after the header row, with the gap, without trailing blank rows");
+            assertEq((
+                {"row": 0, "cells": ({"col": 0, "value": "ID"}, {"col": 1, "value": "ID"}, {"col": 2, "value": "Z"},
+                    {"col": 3, "value": "Flag"})},
+                {"row": 1, "cells": ({"col": 0, "value": "00012345678901234567"}, {"col": 2, "value": 0.0},
+                    {"col": 3, "value": False})},
+                {"row": 3, "cells": ({"col": 0, "value": i.key == "xlsx" ? " a\rb " : " a\nb "},
+                    {"col": 1, "value": True})},
+            ), g.rows, i.key + ": rows");
+            assertEq((), g.hidden_rows, i.key + ": no hidden row");
+            assertEq((), g.hidden_columns, i.key + ": no hidden column");
+            assertEq((), g.merged, i.key + ": no merged range");
+        }
+
+        # rows and cells without a reference follow the ones before them
+        assertEq((
+            {"row": 0, "cells": ({"col": 0, "value": 1.0}, {"col": 2, "value": 2.0}, {"col": 3, "value": 3.0})},
+            {"row": 1, "cells": ({"col": 0, "value": 4.0},)},
+        ), read(xlsxRows("<row><c><v>1</v></c><c r=\"C1\"><v>2</v></c><c><v>3</v></c></row><row><c><v>4</v></c></row>"))
+            .rows, "cells without references");
+
+        # a worksheet without a value
+        foreach hash<auto> i in ({"xlsx": xlsxRows(""), "ods": ods(odsRow("<table:table-cell/>"))}.pairIterator()) {
+            hash<StrictSheetGrid> g = read(i.value);
+            assertEq((0, 0, ()), (g.column_count, g.row_count, g.rows), i.key + ": an empty worksheet");
+        }
+    }
+
+    testOdsText() {
+        # by the content of the cell, its value
+        hash<string, string> texts = {
+            "<text:p>A-1</text:p><text:p>B</text:p>": "A-1\nB",
+            "<text:p>A<text:span>-1</text:span><text:a>x</text:a></text:p>": "A-1x",
+            "<text:p>\n    A\n      1</text:p>": "A 1",
+            "<text:p>A  1</text:p>": "A 1",
+            "<text:p>A <text:s/>1<text:s text:c=\"2\"/></text:p>": "A  1  ",
+            "<text:p><text:s/> A<text:tab/> 1<text:line-break/>2</text:p>": "  A\t 1\n2",
+            "<office:annotation><text:p>note</text:p></office:annotation><text:p>A</text:p>": "A",
+            "<text:p>A<office:annotation><text:p>note</text:p></office:annotation></text:p>": "A",
+            "<draw:frame><draw:text-box><text:p>box</text:p></draw:text-box></draw:frame><text:p>A</text:p>": "A",
+            "<text:p>A<draw:frame><draw:text-box><text:p>box</text:p></draw:text-box></draw:frame>1</text:p>": "A1",
+            "<table:table><table:table-row><table:table-cell><text:p>inner</text:p></table:table-cell>"
+                "</table:table-row></table:table><text:p>A</text:p>": "A",
+            "<text:p><text:ruby><text:ruby-base>A</text:ruby-base><text:ruby-text>aid</text:ruby-text></text:ruby>"
+                "</text:p>": "A",
+        };
+        hash<string, hash<auto>> cells = column(read(ods(foldl $1 + $2, (map odsRow("<table:table-cell "
+            "xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" office:value-type=\"string\">" + $1
+            + "</table:table-cell>"), keys texts))));
+        map assertEq({"value": $1.value}, cells{$#}, $1.key), texts.pairIterator();
+    }
+
+    testPrecision() {
+        # by text, True if it names the double that is read from it
+        hash<string, bool> numbers = {
+            "0": True, "-0.0": True, "1": True, "1.5": True, "1E3": True, "-12.50": True,
+            "0.1": True, "1.1": True, "0.10000000000000001": True, "0.30000000000000004": True,
+            "0.333333333333333": True, "123456789012.345": True, "4.9E-324": True, "1.7976931348623157E308": False,
+            "9007199254740992": True, "9007199254740994": True, "1E22": True, "99999999999999990000": False,
+            "9007199254740993": False, "00012345678901234567": False, "1E23": False,
+            "0.100000000000000001": False, "0.100000000000000006": False,
+            "0.1000000000000000055511151231257827021181583404541015625": True,
+            "0.12345678901234567890": False, "9007199254740993.5": False,
+            "1E400": False, "1E-400": False, "1E999999999": False,
+        };
+        string rows;
+        string table;
+        foreach hash<auto> i in (numbers.pairIterator()) {
+            rows += sprintf("<row r=\"%d\"><c r=\"A%d\"><v>%s</v></c></row>", $# + 1, $# + 1, i.key);
+            table += odsRow(odsNum(i.key));
+        }
+        foreach hash<auto> i in ({"xlsx": xlsxRows(rows), "ods": ods(table)}.pairIterator()) {
+            hash<string, hash<auto>> cells = column(read(i.value));
+            foreach hash<auto> n in (numbers.pairIterator()) {
+                assertEq(n.value ? {"value": n.key.toFloat()} : {"error": "precision", "text": n.key}, cells{$#},
+                    i.key + ": " + n.key);
+            }
+        }
+    }
+
+    testDates() {
+        # by serial and format, the cell in the 1900 system
+        list<list<auto>> dates = (
+            ("0", 1, {"error": "time_of_day", "text": "00:00:00"}),
+            ("0.5", 3, {"error": "time_of_day", "text": "12:00:00"}),
+            ("0.52182870370370371", 3, {"error": "time_of_day", "text": "12:31:26"}),
+            ("0.500005787037037", 2, {"error": "time_of_day", "text": "12:00:00.5"}),
+            ("0.9999999999", 3, {"error": "time_of_day", "text": "23:59:59.999"}),
+            ("1", 1, {"error": "date_serial", "text": "1"}),
+            ("1.5", 3, {"error": "date_serial", "text": "1.5"}),
+            ("59", 1, {"error": "date_serial", "text": "59"}),
+            ("60", 1, {"error": "date_serial", "text": "60"}),
+            ("60.999", 2, {"error": "date_serial", "text": "60.999"}),
+            ("61", 1, {"value": 1900-03-01}),
+            ("45351", 1, {"value": 2024-02-29}),
+            ("45351.75", 2, {"value": 2024-02-29T18:00:00}),
+            ("2958465", 1, {"value": 9999-12-31}),
+            ("2958466", 1, {"error": "date_serial", "text": "2958466"}),
+            ("1E300", 1, {"error": "precision", "text": "1E300"}),
+            ("4294967357", 1, {"error": "date_serial", "text": "4294967357"}),
+            ("-1", 1, {"error": "date_serial", "text": "-1"}),
+            ("45351", 0, {"value": 45351.0}),
+        );
+        string rows = foldl $1 + $2, (map sprintf("<row r=\"%d\"><c r=\"A%d\" s=\"%d\"><v>%s</v></c></row>", $# + 1,
+            $# + 1, $1[1], $1[0]), dates);
+        hash<string, hash<auto>> cells = column(read(xlsxRows(rows)));
+        map assertEq($1[2], cells{$#}, sprintf("1900: %s in format %d", $1[0], $1[1])), dates;
+
+        # the 1904 system has no day that the calendar does not have
+        dates = (
+            ("0.25", 3, {"error": "time_of_day", "text": "06:00:00"}),
+            ("1", 1, {"value": 1904-01-02}),
+            ("60", 1, {"value": 1904-03-01}),
+            ("43889", 1, {"value": 2024-02-29}),
+            ("2957003", 1, {"value": 9999-12-31}),
+            ("2957004", 1, {"error": "date_serial", "text": "2957004"}),
+            ("-1", 1, {"error": "date_serial", "text": "-1"}),
+        );
+        rows = foldl $1 + $2, (map sprintf("<row r=\"%d\"><c r=\"A%d\" s=\"%d\"><v>%s</v></c></row>", $# + 1, $# + 1,
+            $1[1], $1[0]), dates);
+        cells = column(read(xlsxRows(rows, {"pr": "date1904=\"1\""})));
+        map assertEq($1[2], cells{$#}, sprintf("1904: %s in format %d", $1[0], $1[1])), dates;
+
+        # dates that are written as such
+        list<string> iso = ("2024-02-29", "2024-02-29T18:30:00", "2024-02-29T18:30:00.25", "2024-02-29T18:30:00Z",
+            "1850-01-01", "18:30:00");
+        list<hash<auto>> expected = ({"value": 2024-02-29}, {"value": 2024-02-29T18:30:00},
+            {"value": 2024-02-29T18:30:00.25}, {"value": 2024-02-29T18:30:00}, {"value": 1850-01-01},
+            {"error": "time_of_day", "text": "18:30:00"});
+        cells = column(read(xlsxRows(foldl $1 + $2, (map sprintf("<row r=\"%d\"><c r=\"A%d\" t=\"d\"><v>%s</v></c>"
+            "</row>", $# + 1, $# + 1, $1), iso))));
+        map assertEq(expected[$#], cells{$#}, "xlsx: " + $1), iso;
+        cells = column(read(ods(foldl $1 + $2, (map odsRow("<table:table-cell office:value-type=\"date\" "
+            "office:date-value=\"" + $1 + "\"/>"), iso))));
+        map assertEq(expected[$#], cells{$#}, "ods: " + $1), iso;
+
+        # .ods times
+        hash<string, hash<auto>> times = {
+            "PT18H30M00S": {"error": "time_of_day", "text": "18:30:00"},
+            "PT00H00M01.250S": {"error": "time_of_day", "text": "00:00:01.25"},
+            "PT36H00M00S": {"error": "elapsed_time", "text": "PT36H00M00S"},
+            "-PT1H": {"error": "elapsed_time", "text": "-PT1H"},
+        };
+        cells = column(read(ods(foldl $1 + $2, (map odsRow("<table:table-cell office:value-type=\"time\" "
+            "office:time-value=\"" + $1.key + "\"/>"), times.pairIterator()))));
+        map assertEq($1.value, cells{$#}, "ods: " + $1.key), times.pairIterator();
+    }
+
+    testElapsed() {
+        # by format code, True if it shows a number of hours, minutes or seconds
+        hash<string, bool> codes = {
+            "[h]:mm": True, "[HH]:mm:ss": True, "[mm]:ss": True, "[s]": True, "[Red][h]:mm": True,
+            "yyyy\\-mm\\-dd": False, "[Red]yyyy\\-mm\\-dd": False, "[$-409]d/m/yyyy h:mm": False,
+            "&quot;[h]&quot; yyyy": False,
+        };
+        string formats = foldl $1 + $2, (map sprintf("<numFmt numFmtId=\"%d\" formatCode=\"%s\"/>", 170 + $#, $1),
+            keys codes);
+        string xfs = foldl $1 + $2, (map sprintf("<xf numFmtId=\"%d\"/>", 170 + $#), keys codes);
+        # the last style has the built-in format [h]:mm:ss
+        string styles = Xml + "<styleSheet xmlns=\"" + Main + "\"><numFmts>" + formats + "</numFmts><cellXfs>" + xfs
+            + "<xf numFmtId=\"46\"/></cellXfs></styleSheet>";
+        foreach string pr in ("", "date1904=\"1\"") {
+            # 1500 hours, as a number and as the result of a formula
+            foreach string f in ("", "<f>A9</f>") {
+                string rows;
+                for (int n = 0; n <= codes.size(); ++n) {
+                    rows += sprintf("<row><c s=\"%d\">%s<v>62.5</v></c></row>", n, f);
+                }
+                hash<string, hash<auto>> cells = column(read(xlsxRows(rows, {"styles": styles, "pr": pr})));
+                list<hash<auto>> l = cells.values();
+                assertEq(codes.size() + 1, l.size());
+                foreach hash<auto> i in ((codes + {"built-in": True}).pairIterator()) {
+                    string what = sprintf("%s %s %s", i.key, pr, f);
+                    if (f) {
+                        assertEq("formula", l[$#].error, what);
+                        assertEq(!i.value, exists l[$#].cached_value, what);
+                    } else if (i.value) {
+                        assertEq({"error": "elapsed_time", "text": "62.5"}, l[$#], what);
+                    } else {
+                        assertEq(Type::Date, l[$#].value.type(), what);
+                    }
+                }
+            }
+        }
+        # also below a day, and below zero
+        foreach string v in ("0.333333333333333", "0", "-1.5") {
+            assertEq({"error": "elapsed_time", "text": v},
+                column(read(xlsxRows("<row><c s=\"0\"><v>" + v + "</v></c></row>", {"styles": styles}))).firstValue(),
+                v);
+        }
+    }
+
+    # returns styles with a cell style for each format id, and the given definitions of formats
+    private string formatStyles(list<int> ids, *hash<string, string> codes) {
+        list<string> formats = map sprintf("<numFmt numFmtId=\"%s\" formatCode=\"%s\"/>", $1.key, $1.value),
+            (codes ?? {}).pairIterator();
+        return Xml + "<styleSheet xmlns=\"" + Main + "\"><numFmts>" + formats.join("") + "</numFmts><cellXfs>"
+            + (map sprintf("<xf numFmtId=\"%d\"/>", $1), ids).join("") + "</cellXfs></styleSheet>";
+    }
+
+    # returns one cell with 45000 for each of the first styles
+    private list<hash<auto>> readFormats(string styles, int count, string formula = "") {
+        string rows = foldl $1 + $2, (map sprintf("<row><c s=\"%d\">%s<v>45000</v></c></row>", $1, formula),
+            xrange(0, count));
+        list<hash<auto>> rv = column(read(xlsxRows(rows, {"styles": styles}))).values();
+        assertEq(count, rv.size());
+        return rv;
+    }
+
+    testBuiltinFormats() {
+        # 45000 is 15 March 2023
+        list<int> ids = map $1, xrange(0, 83);
+        ids += (163, 164, 176, 65535);
+        list<hash<auto>> cells = readFormats(formatStyles(ids), ids.size());
+        foreach int id in (ids) {
+            string what = "format " + id;
+            if (id == 46) {
+                assertEq({"error": "elapsed_time", "text": "45000"}, cells[$#], what);
+            } else if ((14 <= id && id <= 22) || (27 <= id && id <= 36) || (45 <= id && id <= 47)
+                || (50 <= id && id <= 58)) {
+                assertEq({"value": 2023-03-15}, cells[$#], what);
+            } else if (id < 23 || (37 <= id && id < 50)) {
+                assertEq({"value": 45000.0}, cells[$#], what);
+            } else {
+                assertEq({"error": "unknown_format", "text": "45000"}, cells[$#], what);
+            }
+        }
+
+        # the definition of the workbook counts for these ids, too
+        string styles = formatStyles((14, 27, 59, 176), {"14": "0.00", "27": "0", "59": "yyyy", "176": "#,##0"});
+        assertEq(({"value": 45000.0}, {"value": 45000.0}, {"value": 2023-03-15}, {"value": 45000.0}),
+            readFormats(styles, 4));
+
+        # a cell that names no style has the first one
+        string rows = "<row><c><v>45000</v></c></row>";
+        assertEq({"value": 2023-03-15},
+            column(read(xlsxRows(rows, {"styles": formatStyles((14, 0))}))).firstValue());
+        assertEq({"value": 45000.0}, column(read(xlsxRows(rows, {"styles": formatStyles((0, 14))}))).firstValue());
+        assertEq({"error": "unknown_format", "text": "45000"},
+            column(read(xlsxRows(rows, {"styles": formatStyles((176, 14))}))).firstValue());
+
+        # the result of a formula is no value that could be taken as it is
+        assertEq({"error": "formula", "text": "45000"}, readFormats(formatStyles((176,)), 1, "<f>A9</f>")[0]);
+
+        # another error of the number comes first, and other types of cells do not need the format
+        styles = formatStyles((176,));
+        assertEq("precision", column(read(xlsxRows("<row><c s=\"0\"><v>9007199254740993</v></c></row>",
+            {"styles": styles}))).firstValue().error);
+        assertEq({"value": True},
+            column(read(xlsxRows("<row><c s=\"0\" t=\"b\"><v>1</v></c></row>", {"styles": styles}))).firstValue());
+        assertEq({"value": "45000"}, column(read(xlsxRows("<row><c s=\"0\" t=\"str\"><v>45000</v></c></row>",
+            {"styles": styles}))).firstValue());
+
+        # an .ods cell has a type, so a style that the workbook does not have changes nothing
+        string attrs = "table:style-name=\"none\" office:value-type=";
+        list<hash<auto>> l = column(read(ods(
+            odsRow("<table:table-cell " + attrs + "\"float\" office:value=\"45000\"/>")
+            + odsRow("<table:table-cell " + attrs + "\"date\" office:date-value=\"2023-03-15\"/>")
+            + odsRow("<table:table-cell " + attrs + "\"time\" office:time-value=\"PT10H30M00S\"/>")))).values();
+        assertEq(({"value": 45000.0}, {"value": 2023-03-15}, {"error": "time_of_day", "text": "10:30:00"}), l);
+    }
+
+    testFormatCodes() {
+        # by what 45000 is with the format
+        hash<string, list<string>> codes = {
+            "date": (
+                # Japanese era, Buddhist and other calendars, days of the week
+                "[$-411]ggge&quot;年&quot;m&quot;月&quot;d&quot;日&quot;", "[$-411]ge.m.d", "[$-404]e/m/d",
+                "[$-th-TH,107]B2d/m/yyyy", "B1d/m/yyyy", "[$-1070000]d/mm/bbbb", "d/m/bb", "[$-411]rr/m/d", "aaaa",
+                "ddd",
+                "[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy", "[$-409]mmmmm\\-yy;@", "[$-ja-JP]yyyy年m月d日",
+                "上午/下午h&quot;时&quot;mm&quot;分&quot;", "[DBNum1][$-804]yyyy&quot;年&quot;m&quot;月&quot;",
+                "yyyy年m月d日", "[$-411]ggge年m月d日", "[$-411]gg e年", "h時mm分ss秒", "h时mm分",
+                "yyyy年 aaaa", "[$-411]午前/午後h時", "h點mm分", "h点",
+                "yyyy년 m월 d일", "오전/오후 h시 mm분 ss초", "d mmmm yyyy г.",
+                # times, with fractions of a second
+                "h:mm AM/PM", "h:mm a/p", "[$-F400]h:mm:ss\\ AM/PM", "mm:ss.0", "yyyy\\-mm\\-dd hh:mm:ss.000",
+                "hh:mm:ss,00", "hh:mm:ss\\.000", "ss&quot;,&quot;0", "yyyy-mm-ddThh:mm:ssZ", "YYYY-MM-DD",
+                "yyyy-mm-ddthh:mm:ssz",
+                # numbers in quotes, spaces, colors and other sections
+                "&quot;0 #&quot; yyyy", "_-yyyy_-", "yyyy_0", "* yyyy", "[Red]yyyy;[Blue]0", "yyyy;0;0;@",
+                "[&lt;1]h:mm;yyyy", "[&lt;1]h:mm;@", "yyyy&quot;-", "yyyy\\",
+            ),
+            "number": (
+                "General", "GENERAL", "General&quot; days&quot;", "@", "0", "0.00", "#,##0.00", "00000", "0%",
+                "# ?/?", "# ??/8",
+                "0.00E+00", "##0.0E+0", "0.0e-0", "#,##0 [$EUR]", "[$-409]#,##0.00", "[$SEK-41D] #,##0",
+                "#,##0&quot; days&quot;", "0\\d", "0_d", "0*d", "&quot;Day &quot;0", "[Red]0;[Blue]\\-0",
+                "_-* #,##0.00\\ _€_-;\\-* #,##0.00\\ _€_-;_-* &quot;-&quot;??\\ _€_-;_-@_-",
+                "0;yyyy", "0&quot;days", "[&gt;=1000]0,\\k;0", "[$-107041E]t0.00", "0 €", "0 kn",
+                ";;;", "", "&quot;yyyy&quot;",
+                # currencies in other scripts
+                "0 元", "#,##0 руб.",
+                # "G/" in quotes
+                "0&quot; G/l&quot;", "General&quot; g/&quot;",
+            ),
+            "unknown": (
+                # letters of dates without quotes, with digits or other letters
+                "0 USD", "#,##0 days", "yyyy0", "0.00 kg", "Kr 0", "General d", "0E", "dd.mm.jjjj", "TT.MM.JJJJ",
+                "Standard", "JJJJ", "s 0.00",
+                # digits after seconds without a dot or a comma
+                "s0", "s 0", "h:mm:ss 000", "ss..0", "[s]0",
+                # letters that are not known, also with parts of a date, and "G/" with another word
+                "G/通用格式", "g/通用格式", "[DBNum1][$-804]G/通用格式", "G/通用格式;[红色]G/通用格式", "[红色]G/通用格式",
+                "[&lt;0]G/通用格式;0", "G/通用格式&quot;元&quot;", "g/&quot;通用格式&quot;", "G/標準", "[DBNum1]G/標準",
+                "G/표준", "G/General", "0;G/通用格式", "yyyy;G/通用格式", "0;0;G/通用格式", "0;0;0;G/標準",
+                "G/通用", "G/xyz", "G/標準 yyyy", "g/e/m/d", "G/", "G/Ñ", "yyyy通用", "yyyy年 度", "yyyy å",
+                "yyyy λ", "通用格式", "[&lt;1]G/通用格式;yyyy",
+                # Thai letters of a date, and a condition that chooses between a date and a number
+                "ว/ด/ปปปป", "0 บาท", "[&lt;1]h:mm;0", "[&gt;1]0;yyyy", "[=0]0;yyyy",
+            ),
+        };
+        hash<string, hash<auto>> expected = {
+            "date": {"value": 2023-03-15},
+            "number": {"value": 45000.0},
+            "unknown": {"error": "unknown_format", "text": "45000"},
+        };
+        foreach hash<auto> i in (codes.pairIterator()) {
+            list<string> l = i.value;
+            hash<string, string> defined = map {(170 + $#).toString(): $1}, l;
+            list<hash<auto>> cells = readFormats(formatStyles((map 170 + $#, l), defined), l.size());
+            map assertEq(expected{i.key}, cells[$#], sprintf("%s: %y", i.key, $1)), l;
+        }
+
+        # other numbers with the name of General after "G/": a day before 1 March 1900 and a fraction
+        foreach string number in ("45000", "12.5", "1") {
+            foreach string code in ("G/通用格式", "[DBNum1][$-804]G/通用格式", "G/通用格式;[红色]G/通用格式",
+                "G/標準") {
+                assertEq({"error": "unknown_format", "text": number}, column(read(xlsxRows("<row><c s=\"0\"><v>"
+                    + number + "</v></c></row>", {"styles": formatStyles((170,), {"170": code})}))).firstValue(),
+                    code + ": " + number);
+            }
+        }
+    }
+
+    # returns the first column by row, with what the formats tell
+    private hash<string, hash<auto>> told(binary data) {
+        return column(SpreadsheetProfileDataProvider::readStrictSheetGrid(data, NOTHING, NOTHING, True));
+    }
+
+    # returns styles with the given format codes, in this order
+    private string codeStyles(list<string> codes) {
+        return Xml + "<styleSheet xmlns=\"" + Main + "\"><numFmts>"
+            + (map sprintf("<numFmt numFmtId=\"%d\" formatCode=\"%s\"/>", 170 + $#, $1), codes).join("")
+            + "</numFmts><cellXfs>" + (map sprintf("<xf numFmtId=\"%d\"/>", 170 + $#), codes).join("")
+            + "</cellXfs></styleSheet>";
+    }
+
+    testNumberFormats() {
+        hash<string, hash<auto>> codes = {
+            "General": {"number_format": "plain"},
+            "@": {"number_format": "plain"},
+            "0": {"number_format": "zero_pad", "zero_pad_digits": 1},
+            "00000": {"number_format": "zero_pad", "zero_pad_digits": 5},
+        };
+        map codes{$1} = {"number_format": "other"}, ("0.00", "#,##0", "#", "000-000", "&quot;A&quot;000", "000;000",
+            "[Red]000", "0%", "0E+00", "000 ", "00000.0");
+        list<string> names = keys codes;
+        foreach string f in ("", "<f>A9</f>") {
+            string rows = (map sprintf("<row><c s=\"%d\">%s<v>123</v></c></row>", $#, f), names).join("");
+            hash<string, hash<auto>> cells = told(xlsxRows(rows, {"styles": codeStyles(names)}));
+            foreach string name in (names) {
+                hash<auto> cell = f ? {"error": "formula", "cached_value": 123.0} : {"value": 123.0};
+                assertEq(cell + {"number_text": "123"} + codes{name}, cells{$#}, name + " " + f);
+            }
+        }
+        # nothing more without the argument
+        assertEq({"value": 123.0}, column(read(xlsxRows("<row><c s=\"0\"><v>123</v></c></row>",
+            {"styles": codeStyles(("00000",))}))).firstValue());
+
+        # the number as the file has it, also one that is not read exactly
+        assertEq({"error": "precision", "text": "9007199254740993", "number_text": "9007199254740993",
+            "number_format": "plain"}, told(xlsxRows("<row><c><v>9007199254740993</v></c></row>")).firstValue());
+        assertEq({"error": "formula", "text": "9007199254740993", "number_text": "9007199254740993",
+            "number_format": "plain", "cached_error": "precision"},
+            told(xlsxRows("<row><c><f>B1</f><v>9007199254740993</v></c></row>")).firstValue());
+        assertEq({"value": 0.1, "number_text": "0.10000000000000001", "number_format": "plain"},
+            told(xlsxRows("<row><c><v>0.10000000000000001</v></c></row>")).firstValue());
+
+        # a cell without a style has the first one; a format that is not known; a workbook without styles
+        assertEq({"value": 7.0, "number_text": "7", "number_format": "zero_pad", "zero_pad_digits": 3},
+            told(xlsxRows("<row><c><v>7</v></c></row>", {"styles": codeStyles(("000",))})).firstValue());
+        assertEq((
+            {"error": "unknown_format", "text": "7", "number_text": "7", "number_format": "unknown"},
+            {"error": "formula", "text": "7", "number_text": "7", "number_format": "unknown",
+                "cached_error": "unknown_format"},
+        ), told(xlsxRows("<row><c><v>7</v></c></row><row><c><f>B1</f><v>7</v></c></row>",
+            {"styles": formatStyles((99,))})).values());
+        assertEq({"value": 7.0, "number_text": "7", "number_format": "plain"},
+            told(xlsxRows("<row><c><v>7</v></c></row>", {"styles": formatStyles((49,))})).firstValue());
+
+        # cells without a number tell nothing more, and the cells keep their own keys
+        assertEq((
+            {"col": 0, "value": "A"},
+            {"col": 2, "value": 7.0, "number_text": "7", "number_format": "zero_pad", "zero_pad_digits": 2},
+            {"col": 3, "value": True},
+            {"col": 5, "error": "error_value", "text": "#N/A"},
+            {"col": 6, "error": "formula", "cached_value": "x"},
+            {"col": 7, "error": "formula", "text": "#N/A", "cached_error": "error_value"},
+            {"col": 8, "value": 8.0, "number_text": "8", "number_format": "plain"},
+        ), SpreadsheetProfileDataProvider::readStrictSheetGrid(xlsxRows("<row><c t=\"str\"><v>A</v></c>"
+            "<c r=\"C1\" s=\"1\"><v>7</v></c><c t=\"b\"><v>1</v></c><c r=\"F1\" t=\"e\"><v>#N/A</v></c>"
+            "<c t=\"str\"><f>A1</f><v>x</v></c><c t=\"e\"><f>A1</f><v>#N/A</v></c><c><v>8</v></c></row>",
+            {"styles": codeStyles(("General", "00"))}), NOTHING, NOTHING, True).rows[0].cells);
+    }
+
+    testTimeKinds() {
+        list<string> codes = ("yyyy\\-mm\\-dd", "yyyy\\-mm\\-dd hh:mm", "hh:mm:ss", "[h]:mm", "[White]yyyy",
+            "yyyy;hh:mm", "m/d/yy&quot;h&quot;");
+        # {number, position of the format, kind, error}
+        list<list<auto>> rows = (
+            ("45351", 0, "date", NOTHING), ("45351", 1, "datetime", NOTHING), ("45351.5", 0, "datetime", NOTHING),
+            ("45351.5", 1, "datetime", NOTHING), ("45351", 2, "datetime", NOTHING), ("45351", 4, "date", NOTHING),
+            ("45351", 5, "date", NOTHING), ("45351", 6, "date", NOTHING),
+            ("45351", 3, "duration", "elapsed_time"), ("0.25", 3, "duration", "elapsed_time"),
+            ("-1", 3, "duration", "elapsed_time"), ("-1", 0, "unknown", "date_serial"),
+            ("0", 2, "clock", "time_of_day"), ("0", 0, "date", "time_of_day"), ("1", 0, "date", "date_serial"),
+            # 08:30 as programs store it, and noon and midnight with small differences: 0.4 ms, 0.75 ms, 2 ms, 0.5 s
+            ("0.354166666666667", 2, "clock", "time_of_day"), ("0.35416666666666669", 2, "clock", "time_of_day"),
+            ("0.5", 2, "clock", "time_of_day"),
+            ("0.50000000462963", 2, "clock", "time_of_day"), ("0.49999999537037", 2, "clock", "time_of_day"),
+            ("0.50000000868056", 2, "fractional_time", "time_of_day"),
+            ("0.49999999131944", 2, "fractional_time", "time_of_day"),
+            ("0.50000002314815", 2, "fractional_time", "time_of_day"),
+            ("0.49999997685185", 2, "fractional_time", "time_of_day"),
+            ("0.50000578703704", 2, "fractional_time", "time_of_day"),
+            ("0.99998842592593", 2, "clock", "time_of_day"),
+            ("0.99999999537037", 2, "fractional_time", "time_of_day"),
+        );
+        string xml = (map sprintf("<row><c s=\"%d\"><v>%s</v></c><c s=\"%d\"><f>C1</f><v>%s</v></c></row>", $1[1],
+            $1[0], $1[1], $1[0]), rows).join("");
+        hash<StrictSheetGrid> grid = SpreadsheetProfileDataProvider::readStrictSheetGrid(xlsxRows(xml,
+            {"styles": codeStyles(codes)}), NOTHING, NOTHING, True);
+        assertEq(rows.size(), grid.rows.size());
+        foreach list<auto> r in (rows) {
+            string what = r[0] + " " + codes[r[1]];
+            list<hash<auto>> cells = grid.rows[$#].cells;
+            assertEq((r[2], r[3], r[0], "other"), (cells[0].time_kind, cells[0].error, cells[0].number_text,
+                cells[0].number_format), what);
+            assertEq((r[2], "formula", r[3], r[0]), (cells[1].time_kind, cells[1].error, cells[1].cached_error,
+                cells[1].number_text), what + " as a result");
+        }
+        # numbers with a format of dates that are too long or too large, and long text that is none
+        foreach string v in (strmul("1", 1101), strmul("0", 1100) + "1", strmul("x", 1101), "1E400", "-1E400",
+            strmul("9", 400)) {
+            foreach int style in (0, 2, 3) {
+                string what = sprintf("%s: %d, %s", v.substr(0, 6), v.length(), codes[style]);
+                hash<auto> cell = told(xlsxRows(sprintf("<row><c s=\"%d\"><v>%s</v></c></row>", style, v),
+                    {"styles": codeStyles(codes)})).firstValue();
+                assertEq(("precision", v, v, "other", "unknown"), (cell.error, cell.text, cell.number_text,
+                    cell.number_format, cell.time_kind), what);
+                assertNothing(cell.value, what);
+                cell = told(xlsxRows(sprintf("<row><c s=\"%d\"><f>C1</f><v>%s</v></c></row>", style, v),
+                    {"styles": codeStyles(codes)})).firstValue();
+                assertEq(("formula", "precision", "unknown"), (cell.error, cell.cached_error, cell.time_kind), what);
+            }
+        }
+        # a number that a double does not hold, but near enough to tell the kind
+        assertEq(("precision", "datetime"), told(xlsxRows("<row><c s=\"2\"><v>45351.1234567890123456789</v></c></row>",
+            {"styles": codeStyles(codes)})).firstValue(){"error", "time_kind"}.values());
+
+        # just before midnight, the text is not that of the next day
+        assertEq("23:59:59.999", grid.rows[rows.size() - 1].cells[0].text);
+
+        # formats that a workbook uses without a definition; if the language decides whether 34 shows a time, the
+        # number does
+        # {id, number, kind}
+        list<list<auto>> ids = (
+            (14, "45351", "date"), (18, "45351", "datetime"), (22, "45351", "datetime"), (27, "45351", "date"),
+            (32, "45351", "datetime"), (33, "45351", "datetime"), (33, "0.5", "clock"),
+            (34, "45351", "date"), (34, "45351.5", "datetime"),
+            (34, "0.5", "clock"), (45, "45351", "datetime"), (46, "62.5", "duration"), (58, "45351", "date"),
+        );
+        string styles = formatStyles((map $1[0], ids));
+        string id_xml = (map sprintf("<row><c s=\"%d\"><v>%s</v></c></row>", $#, $1[1]), ids).join("");
+        list<hash<auto>> by_id = told(xlsxRows(id_xml, {"styles": styles})).values();
+        map assertEq(($1[2], "other"), (by_id[$#].time_kind, by_id[$#].number_format), sprintf("%y", $1)), ids;
+
+        # dates and times as text
+        list<string> dates = ("2024-02-29", "2024-02-29T00:00:00", "2024-02-29T10:00:00");
+        string dates_xml = (map "<row><c t=\"d\"><v>" + $1 + "</v></c></row>", dates).join("");
+        hash<string, hash<auto>> cells = told(xlsxRows(dates_xml));
+        assertEq(("date", "datetime", "datetime"), (map $1.time_kind, cells.iterator()));
+        assertEq((NOTHING, NOTHING, NOTHING), (map $1.number_text, cells.iterator()));
+    }
+
+    # returns an .ods workbook with automatic and common styles, and with those of headers and footers
+    private binary odsStyled(string automatic, string common, string table, string doctype = "", string page = "") {
+        string ns = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
+            "xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" "
+            "xmlns:number=\"urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0\" "
+            "xmlns:loext=\"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0\" "
+            "xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" "
+            "xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\"";
+        hash<auto> parts = {
+            "mimetype": OdsMime,
+            "content.xml": Xml + "<office:document-content " + ns + "><office:automatic-styles>" + automatic
+                + "</office:automatic-styles><office:body><office:spreadsheet><table:table table:name=\"Data\">" + table
+                + "</table:table></office:spreadsheet></office:body></office:document-content>",
+        };
+        if (common || page) {
+            parts."styles.xml" = Xml + doctype + "<office:document-styles " + ns + "><office:styles>" + common
+                + "</office:styles><office:automatic-styles>" + page + cellStyle("own", "header")
+                + "</office:automatic-styles></office:document-styles>";
+        }
+        return SpreadsheetTestHelper::createZip(parts);
+    }
+
+    private string cellStyle(string name, *string data, *string parent) {
+        return "<style:style style:name=\"" + name + "\" style:family=\"table-cell\""
+            + (data ? " style:data-style-name=\"" + data + "\"" : "")
+            + (parent ? " style:parent-style-name=\"" + parent + "\"" : "") + "/>";
+    }
+
+    private string numberStyle(string name, string attrs, string content = "") {
+        return "<number:number-style style:name=\"" + name + "\"><number:number " + attrs + "/>" + content
+            + "</number:number-style>";
+    }
+
+    testOdsStyles() {
+        # by data style, what it tells of the number 123
+        hash<string, hash<auto>> numbers = {
+            numberStyle("N", "number:min-integer-digits=\"1\""): {"number_format": "plain"},
+            "<number:text-style style:name=\"N\"><number:text-content/></number:text-style>":
+                {"number_format": "plain"},
+            numberStyle("N", Zeros + "\"5\""): {"number_format": "zero_pad", "zero_pad_digits": 5},
+            numberStyle("N", Zeros + "\"5\"", "<number:text/>"): {"number_format": "zero_pad", "zero_pad_digits": 5},
+            numberStyle("N", Zeros + "\"1\""): {"number_format": "zero_pad", "zero_pad_digits": 1},
+            # attributes that change nothing
+            numberStyle("N", Zeros + "\"5\" number:min-decimal-places=\"0\" number:grouping=\"false\" "
+                "number:display-factor=\"1\""): {"number_format": "zero_pad", "zero_pad_digits": 5},
+            numberStyle("N", Zeros + "\"5\" loext:min-decimal-places=\"0\""):
+                {"number_format": "zero_pad", "zero_pad_digits": 5},
+        };
+        map numbers{$1} = {"number_format": "other"}, (
+            numberStyle("N", "number:min-integer-digits=\"5\""),
+            numberStyle("N", "number:decimal-places=\"2\" number:min-integer-digits=\"5\""),
+            numberStyle("N", Zeros + "\"0\""),
+            numberStyle("N", Zeros + "\"5\" number:grouping=\"true\""),
+            numberStyle("N", Zeros + "\"5\" number:display-factor=\"1000\""),
+            numberStyle("N", "number:decimal-places=\"2\" number:min-decimal-places=\"2\" "
+                "number:min-integer-digits=\"1\""),
+            numberStyle("N", "number:decimal-places=\"4\" number:min-decimal-places=\"2\" "
+                "number:min-integer-digits=\"1\""),
+            numberStyle("N", "number:min-decimal-places=\"2\" number:min-integer-digits=\"1\""),
+            numberStyle("N", "loext:min-decimal-places=\"2\" number:min-integer-digits=\"1\""),
+            numberStyle("N", Zeros + "\"5\" number:decimal-replacement=\"-\""),
+            numberStyle("N", "number:min-integer-digits=\"1\" number:decimal-replacement=\"\""),
+            numberStyle("N", Zeros + "\"4\" loext:max-blank-integer-digits=\"3\""),
+            numberStyle("N", Zeros + "\"5\"", "<number:text>-A</number:text>"),
+            numberStyle("N", Zeros + "\"5\"", "<style:map style:condition=\"value()&gt;0\"/>"),
+            numberStyle("N", Zeros + "\"3\"", "<number:number " + Zeros + "\"3\"/>"),
+            replace(numberStyle("N", Zeros + "\"5\""), "<number:number-style ", "<number:number-style "
+                "number:transliteration-format=\"x\" "),
+            "<number:number-style style:name=\"N\"><number:number " + Zeros + "\"6\"><number:embedded-text "
+                "number:position=\"3\">-</number:embedded-text></number:number></number:number-style>",
+            "<number:percentage-style style:name=\"N\"><number:number " + Zeros + "\"3\"/></number:percentage-style>",
+            "<number:number-style style:name=\"N\"><number:scientific-number/></number:number-style>",
+        );
+        # attributes that are not known, also together with one that is, and numbers of digits that are none
+        map numbers{$1} = {"number_format": "unknown"}, (
+            numberStyle("N", Zeros + "\"5\" number:new=\"1\""),
+            numberStyle("N", Zeros + "\"5\" loext:new=\"1\""),
+            numberStyle("N", Zeros + "\"5\" table:grouping=\"false\""),
+            numberStyle("N", "number:min-integer-digits=\"1\" new=\"1\""),
+            numberStyle("N", Zeros + "\"5\" number:grouping=\"true\" number:new=\"1\""),
+            numberStyle("N", Zeros + "\"x\""),
+            numberStyle("N", Zeros + "\"-1\""),
+            numberStyle("N", Zeros + "\"99999999999\""),
+            numberStyle("N", "number:decimal-places=\"x\" number:min-integer-digits=\"1\""),
+            numberStyle("N", "number:decimal-places=\"x\" number:min-decimal-places=\"0\" "
+                "number:min-integer-digits=\"1\""),
+            numberStyle("N", Zeros + "\"5\" number:min-decimal-places=\"\""),
+        );
+        foreach hash<auto> i in (numbers.pairIterator()) {
+            # a data style of the document, and one of the common styles that a parent names, or the cell itself
+            string row = odsRow(odsNum("123", "table:style-name=\"ce1\""));
+            list<binary> docs = (
+                odsStyled(i.key + cellStyle("ce1", "N"), "", row),
+                odsStyled(cellStyle("ce1", NOTHING, "own"),
+                    i.key + cellStyle("base", "N") + cellStyle("own", NOTHING, "base"), row),
+                odsStyled("", i.key + cellStyle("ce1", "N"), row),
+            );
+            foreach binary b in (docs) {
+                assertEq({"value": 123.0, "number_text": "123"} + i.value, told(b).firstValue(),
+                    sprintf("%d: %s", $#, i.key));
+            }
+        }
+
+        # the style of the cell, the row and the column, in this order
+        string styles = (map numberStyle("N" + $1, Zeros + "\"" + $1 + "\"") + cellStyle("ce" + $1, "N" + $1),
+            ("2", "3", "4")).join("");
+        string cols = "<table:table-column table:number-columns-repeated=\"2\"/><table:table-column "
+            "table:number-columns-repeated=\"2\" table:default-cell-style-name=\"ce2\"/>";
+        string repeated = odsNum("7", "table:number-columns-repeated=\"5\"");
+        hash<StrictSheetGrid> g = SpreadsheetProfileDataProvider::readStrictSheetGrid(odsStyled(styles, "", cols
+            + odsRow(repeated) + odsRow(repeated, "table:default-cell-style-name=\"ce3\"")
+            + odsRow(odsNum("7", "table:number-columns-repeated=\"5\" table:style-name=\"ce4\""),
+                "table:default-cell-style-name=\"ce3\"")), NOTHING, NOTHING, True);
+        assertEq((NOTHING, NOTHING, 2, 2, NOTHING), (map $1.zero_pad_digits, g.rows[0].cells));
+        assertEq(("plain", "plain", "zero_pad", "zero_pad", "plain"), (map $1.number_format, g.rows[0].cells));
+        assertEq((3, 3, 3, 3, 3), (map $1.zero_pad_digits, g.rows[1].cells));
+        assertEq((4, 4, 4, 4, 4), (map $1.zero_pad_digits, g.rows[2].cells));
+
+        # the default style, and styles that the workbook does not have
+        string num = odsRow(odsNum("7"));
+        assertEq(3, told(odsStyled("", numberStyle("N", Zeros + "\"3\"") + cellStyle("Default", "N"), num))
+            .firstValue().zero_pad_digits);
+        assertEq(3, told(odsStyled("", numberStyle("N", Zeros + "\"3\"") + "<style:default-style "
+            "style:family=\"table-cell\" style:data-style-name=\"N\"/>", num)).firstValue().zero_pad_digits);
+        string ce1 = odsRow(odsNum("7", "table:style-name=\"ce1\""));
+        foreach string s in ("", cellStyle("ce1", "N"), cellStyle("ce1", NOTHING, "gone")) {
+            assertEq("unknown", told(odsStyled(s, "", ce1)).firstValue().number_format, s);
+        }
+        # a document type is refused in the styles as well
+        assertThrows("SPREADSHEET-FORMAT-ERROR", \told(), odsStyled("", cellStyle("ce1"), ce1,
+            "<!DOCTYPE office:document-styles>"));
+        # styles that are their own parent or each other's, named by a cell and by a style of the document
+        string cycle = cellStyle("a", NOTHING, "b") + cellStyle("b", NOTHING, "a");
+        foreach list<string> l in (("", cellStyle("ce1", NOTHING, "ce1")), (cellStyle("ce1", NOTHING, "a"), cycle),
+            ("", cycle + cellStyle("ce1", NOTHING, "a")), ("", cellStyle("ce1", NOTHING, "b")
+                + cellStyle("b", NOTHING, "ce1"))) {
+            assertEq("unknown", told(odsStyled(l[0], l[1], ce1)).firstValue().number_format, l[0] + l[1]);
+        }
+
+        # common styles that a cell, a row and a column name directly, with and without a format of their own
+        string named = numberStyle("N4", Zeros + "\"4\"") + cellStyle("Article", "N4")
+            + cellStyle("Note", NOTHING, "Article") + cellStyle("Default") + cellStyle("Result", NOTHING, "Default");
+        hash<string, list<auto>> direct = {"Article": ("zero_pad", 4), "Note": ("zero_pad", 4),
+            "Default": ("plain", NOTHING), "Result": ("plain", NOTHING), "Gone": ("unknown", NOTHING)};
+        foreach hash<auto> i in (direct.pairIterator()) {
+            string column = "<table:table-column table:default-cell-style-name=\"" + i.key + "\"/>";
+            foreach string t in (odsRow(odsNum("7", "table:style-name=\"" + i.key + "\"")),
+                odsRow(odsNum("7"), "table:default-cell-style-name=\"" + i.key + "\""), column + num) {
+                hash<auto> cell = told(odsStyled("", named, t)).firstValue();
+                assertEq((i.value[0], i.value[1], 7.0), (cell.number_format, cell.zero_pad_digits, cell.value), t);
+            }
+        }
+        # a style of the document comes before a common one with the same name
+        assertEq(3, told(odsStyled(numberStyle("N", Zeros + "\"3\"") + cellStyle("Article", "N"), named,
+            odsRow(odsNum("7", "table:style-name=\"Article\"")))).firstValue().zero_pad_digits);
+        # a style without a format and a parent has that of the default style, not that of "Default"
+        assertEq("plain", told(odsStyled("", numberStyle("N", Zeros + "\"3\"") + cellStyle("Default", "N")
+            + cellStyle("ce1"), ce1)).firstValue().number_format);
+
+        # a data style that content.xml does not have is a common one, or else one of the headers and footers; their
+        # cell styles are not looked at
+        string three = numberStyle("N", Zeros + "\"3\"");
+        string four = numberStyle("N", Zeros + "\"4\"");
+        string five = numberStyle("N", Zeros + "\"5\"");
+        string with_n = cellStyle("ce1", "N");
+        string base = "<style:default-style style:family=\"table-cell\" style:data-style-name=\"N\"/>";
+        # {styles of content.xml, common styles, those of headers and footers, digits}
+        foreach list<auto> l in (
+            (three + with_n, four, five, 3), (three + with_n, "", five, 3), (with_n, four, five, 4),
+            (with_n, "", five, 5), (with_n, "", replace(five, "\"N\"", "\"M\""), NOTHING),
+            ("", with_n, five, 5), ("", with_n + four, five, 4), (cellStyle("ce1"), base, five, 5),
+            ("", "", five + with_n, NOTHING), (cellStyle("ce1", NOTHING, "p"), "", five + cellStyle("p", "N"), NOTHING),
+        ) {
+            hash<auto> cell = told(odsStyled(l[0], l[1], ce1, "", l[2])).firstValue();
+            assertEq((l[3] ? "zero_pad" : "unknown", l[3]), (cell.number_format, cell.zero_pad_digits),
+                sprintf("%y", l));
+        }
+
+        # dates and times
+        string date = "<number:date-style style:name=\"D\"><number:year/></number:date-style>" + cellStyle("d", "D")
+            + "<number:date-style style:name=\"DT\"><number:year/><number:text> </number:text><number:hours/>"
+            "</number:date-style>" + cellStyle("dt", "DT")
+            + "<number:time-style style:name=\"T\"><number:hours/></number:time-style>" + cellStyle("t", "T")
+            + "<number:time-style style:name=\"E\" number:truncate-on-overflow=\"false\"><number:hours/>"
+            "</number:time-style>" + cellStyle("e", "E") + numberStyle("N", Zeros + "\"3\"") + cellStyle("n", "N");
+        # {type, value, style, kind, error, text}
+        list<list<auto>> rows = (
+            ("date", "2024-02-29", "d", "date"), ("date", "2024-02-29T00:00:00", "d", "date"),
+            ("date", "2024-02-29", "dt", "datetime"), ("date", "2024-02-29T10:00:00", "d", "datetime"),
+            ("date", "2024-02-29", "none", "date"), ("date", "2024-02-29T00:00:00", "none", "datetime"),
+            ("time", "PT08H30M00S", "t", "clock", "time_of_day", "08:30:00"),
+            ("time", "PT08H30M00S", "e", "duration", "time_of_day", "08:30:00"),
+            ("time", "PT08H30M00S", "n", "unknown", "time_of_day", "08:30:00"),
+            ("time", "PT08H30M00S", "none", "unknown", "time_of_day", "08:30:00"),
+            ("time", "PT30H00M00S", "t", "duration", "elapsed_time", "PT30H00M00S"),
+            ("time", "-PT1H", "t", "duration", "elapsed_time", "-PT1H"),
+            ("time", "PT12H00M00.0004S", "t", "clock", "time_of_day", "12:00:00"),
+            ("time", "PT11H59M59.9996S", "t", "clock", "time_of_day", "12:00:00"),
+            ("time", "PT12H00M00.00075S", "t", "fractional_time", "time_of_day", "12:00:00.001"),
+            ("time", "PT11H59M59.99925S", "t", "fractional_time", "time_of_day", "11:59:59.999"),
+            ("time", "PT12H00M00.002S", "t", "fractional_time", "time_of_day", "12:00:00.002"),
+            ("time", "PT12H00M00.5S", "t", "fractional_time", "time_of_day", "12:00:00.5"),
+            ("time", "PT23H59M59.9996S", "t", "fractional_time", "time_of_day", "23:59:59.999"),
+        );
+        string table;
+        foreach list<auto> r in (rows) {
+            string style = r[2] == "none" ? "" : " table:style-name=\"" + r[2] + "\"";
+            table += odsRow(sprintf("<table:table-cell office:value-type=\"%s\" office:%s-value=\"%s\"%s/>", r[0], r[0],
+                r[1], style));
+        }
+        foreach binary b in ((odsStyled(date, "", table), odsStyled("", date, table))) {
+            hash<string, hash<auto>> cells = told(b);
+            foreach list<auto> r in (rows) {
+                hash<auto> cell = cells{$#};
+                assertEq((r[3], r[4], r[5], NOTHING), (cell.time_kind, cell.error, cell.text, cell.number_text),
+                    r[1] + " " + r[2]);
+            }
+        }
+        # the result of a formula
+        assertEq({"error": "formula", "text": "08:30:00", "cached_error": "time_of_day", "time_kind": "clock"},
+            told(odsStyled(date, "", odsRow("<table:table-cell table:formula=\"of:=[.B1]\" office:value-type=\"time\" "
+                "office:time-value=\"PT08H30M00S\" table:style-name=\"t\"/>"))).firstValue());
+
+        # the text of a repeated number counts for the limit if it is given back
+        binary many = ods(odsRow(odsNum(strmul("0", 900) + "7", "table:number-columns-repeated=\"10\""),
+            "table:number-rows-repeated=\"20\""));
+        foreach hash<auto> i in ({"": 8, "with formats": 8 + 901}.pairIterator()) {
+            int size = unpackedSize(many) + 199 * i.value;
+            assertEq(20, SpreadsheetProfileDataProvider::readStrictSheetGrid(many, NOTHING,
+                {"max_uncompressed_size": size}, i.key.val()).rows.size(), i.key);
+            assertThrows("SPREADSHEET-STRICT-ERROR", "max_uncompressed_size",
+                \SpreadsheetProfileDataProvider::readStrictSheetGrid(),
+                (many, NOTHING, {"max_uncompressed_size": size - 1}, i.key.val()), i.key);
+        }
+    }
+
+    testLibreOffice() {
+        # both files are as LibreOffice 26.2 saved them
+        string dir = normalize_dir(get_script_dir());
+        # a CSV file
+        hash<StrictSheetGrid> grid = SpreadsheetProfileDataProvider::readStrictSheetGrid(
+            ReadOnlyFile::readBinaryFile(dir + "/strict-csv.ods"), NOTHING, NOTHING, True);
+        assertEq((("qty", "price"), (45000.0, 12.5), (7.0, 1.0)), (map (map $1.value, $1.cells), grid.rows));
+        assertEq(("plain", "plain", "plain", "plain"),
+            (map $1.number_format, (grid.rows[1].cells + grid.rows[2].cells)));
+
+        grid = SpreadsheetProfileDataProvider::readStrictSheetGrid(
+            ReadOnlyFile::readBinaryFile(dir + "/strict-formats.ods"), NOTHING, NOTHING, True);
+        assertEq((
+            # the style "Default" of the columns, and a style of the user with zeros
+            (("plain", NOTHING), ("plain", NOTHING), ("zero_pad", 5)),
+            # 0, 0.00, 0000, 0.00## and #,##0.00; the format 0.00 is only among the styles of headers and footers
+            (("zero_pad", 1), ("other", NOTHING), ("zero_pad", 4), ("other", NOTHING), ("other", NOTHING)),
+            # styles of the user: with zeros, with a time, with no format; and "Default"
+            (("zero_pad", 5), (NOTHING, NOTHING), ("plain", NOTHING), ("plain", NOTHING)),
+        ), (map (map ($1.number_format, $1.zero_pad_digits), $1.cells), grid.rows));
+        assertEq(((45000.0, 12.5, 123.0), (123.0, 1234.5, 123.0, 1234.5, 1234.5), (123.0, NOTHING, 7.0, 7.0)),
+            (map (map $1.value, $1.cells), grid.rows));
+        hash<auto> time = grid.rows[2].cells[1];
+        assertEq(("clock", "08:30:00", "time_of_day"), (time.time_kind, time.text, time.error));
+    }
+
+    testFormulas() {
+        # a formula, and whether it refers to another workbook
+        hash<string, bool> formulas = {
+            "1+1": False,
+            "Sheet2!A1": False,
+            "[1]Sheet1!A1": True,
+            "SUM(A1,'[2]My Sheet'!B2)": True,
+            "[1]!Total": True,
+            "IF(A1=&quot;[1]x&quot;,1,2)": False,
+            "Table1[1]": False,
+            "Table1[[#All],[1]]": False,
+            "SUM(Table1[[#All],[1]:[2]])": False,
+            "Table1[1]+[3]S!A1": True,
+            "'it''s [1]'!A1": False,
+            "&quot;'&quot;&amp;[1]Sheet1!A1": True,
+        };
+        string rows = foldl $1 + $2, (map sprintf("<row r=\"%d\"><c r=\"A%d\"><f>%s</f><v>2</v></c></row>", $# + 1,
+            $# + 1, $1), keys formulas);
+        hash<string, hash<auto>> cells = column(read(xlsxRows(rows)));
+        map assertEq({"error": $1.value ? "external_link" : "formula", "cached_value": 2.0}, cells{$#}, $1.key),
+            formulas.pairIterator();
+
+        # the results that a formula can have
+        cells = column(read(xlsxRows("<row r=\"1\"><c r=\"A1\"><f>B1</f></c></row>"
+            "<row r=\"2\"><c r=\"A2\" t=\"str\"><f>B1</f><v>text</v></c></row>"
+            "<row r=\"3\"><c r=\"A3\" t=\"str\"><f>B1</f><v></v></c></row>"
+            "<row r=\"4\"><c r=\"A4\" t=\"b\"><f>B1</f><v>0</v></c></row>"
+            "<row r=\"5\"><c r=\"A5\" t=\"e\"><f>B1</f><v>#N/A</v></c></row>"
+            "<row r=\"6\"><c r=\"A6\"><f>B1</f><v>9007199254740993</v></c></row>"
+            "<row r=\"7\"><c r=\"A7\" s=\"1\"><f>B1</f><v>45351</v></c></row>"
+            "<row r=\"8\"><c r=\"A8\" s=\"1\"><f>B1</f><v>60</v></c></row>")));
+        assertEq({"error": "formula"}, cells."0", "no result");
+        assertEq({"error": "formula", "cached_value": "text"}, cells."1", "a string");
+        assertEq({"error": "formula", "cached_value": ""}, cells."2", "an empty string");
+        assertEq({"error": "formula", "cached_value": False}, cells."3", "a boolean");
+        assertEq({"error": "formula", "text": "#N/A"}, cells."4", "an error value is no cached value");
+        assertEq({"error": "formula", "text": "9007199254740993"}, cells."5", "nor is a rounded number");
+        assertEq({"error": "formula", "cached_value": 2024-02-29}, cells."6", "a date");
+        assertEq({"error": "formula", "text": "60"}, cells."7", "nor is a doubtful date");
+
+        # a cell that shares a formula has no text of its own
+        cells = column(read(xlsxRows("<row r=\"1\"><c r=\"A1\"><f t=\"shared\" ref=\"A1:A2\" si=\"0\">[1]S!B1</f>"
+            "<v>1</v></c></row><row r=\"2\"><c r=\"A2\"><f t=\"shared\" si=\"0\"/><v>2</v></c></row>"
+            "<row r=\"3\"><c r=\"A3\"><f t=\"shared\" si=\"9\"/><v>3</v></c></row>")));
+        assertEq({"error": "external_link", "cached_value": 1.0}, cells."0", "the first cell of a shared formula");
+        assertEq({"error": "external_link", "cached_value": 2.0}, cells."1", "a further cell of a shared formula");
+        assertEq({"error": "formula", "cached_value": 3.0}, cells."2", "a shared formula that is missing");
+
+        cells = column(read(ods(odsRow(odsNum("2", "table:formula=\"of:=1+1\""))
+            + odsRow("<table:table-cell table:formula=\"of:=1+1\"/>")
+            + odsRow(odsNum("5", "table:formula=\"of:=['file:///x.ods'#$Sheet1.A1]\""))
+            + odsRow(odsNum("6", "table:formula=\"of:=['My Sheet'.A1]&amp;&quot;'a'#&quot;\""))
+            + odsRow(odsNum("9007199254740993", "table:formula=\"of:=1+1\""))
+            + odsRow("<table:table-cell office:value-type=\"string\" table:formula=\"of:=1+1\"/>")
+            + odsRow("<table:table-cell table:formula=\"of:=1+1\"><text:p>shown</text:p></table:table-cell>"))));
+        assertEq({"error": "formula", "cached_value": 2.0}, cells."0", "ods: formula");
+        assertEq({"error": "formula"}, cells."1", "ods: no result");
+        assertEq({"error": "external_link", "cached_value": 5.0}, cells."2", "ods: a link to another document");
+        assertEq({"error": "formula", "cached_value": 6.0}, cells."3", "ods: no link");
+        assertEq({"error": "formula", "text": "9007199254740993"}, cells."4", "ods: a rounded number");
+        assertEq({"error": "formula", "cached_value": ""}, cells."5", "ods: an empty string");
+        assertEq({"error": "formula", "cached_value": "shown"}, cells."6", "ods: text without a type");
+    }
+
+    testRangeFormulas() {
+        # the formula is only in the first cell of its range, here also in a row before the header row
+        binary x = xlsxRows("<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:B3\">[1]S!A1:B3</f><v>1</v></c>"
+            "<c r=\"B1\"><v>2</v></c></row><row r=\"2\"><c r=\"A2\"><v>3</v></c><c r=\"B2\"><v>4</v></c>"
+            "<c r=\"C2\"><v>5</v></c></row><row r=\"3\"><c r=\"B3\"><v>6</v></c></row>"
+            "<row r=\"4\"><c r=\"A4\"><v>7</v></c></row>");
+        binary o = ods(odsRow(odsNum("1", "table:number-matrix-rows-spanned=\"3\" table:number-matrix-columns-spanned="
+                "\"2\" table:formula=\"of:=['file:///x'#$S.A1:.B3]\"") + odsNum("2"))
+            + odsRow(odsNum("3") + odsNum("4") + odsNum("5")) + odsRow("<table:table-cell/>" + odsNum("6"))
+            + odsRow(odsNum("7")));
+        foreach hash<auto> i in ({"xlsx": x, "ods": o}.pairIterator()) {
+            list<hash<auto>> rows = (
+                {"row": 0, "cells": ({"col": 0, "error": "external_link", "cached_value": 1.0},
+                    {"col": 1, "error": "external_link", "cached_value": 2.0})},
+                {"row": 1, "cells": ({"col": 0, "error": "external_link", "cached_value": 3.0},
+                    {"col": 1, "error": "external_link", "cached_value": 4.0}, {"col": 2, "value": 5.0})},
+                {"row": 2, "cells": ({"col": 1, "error": "external_link", "cached_value": 6.0},)},
+                {"row": 3, "cells": ({"col": 0, "value": 7.0},)},
+            );
+            assertEq(rows, read(i.value).rows, i.key + ": all cells of the range");
+            assertEq(rows[1..3], read(i.value, NOTHING, {"header_row": 1}).rows, i.key + ": from above the header row");
+        }
+    }
+
+    # .ods can store equal rows and cells once with the number of their repeats: the result is that of the same .xlsx
+    # worksheet, which has all of them
+    testRepeatedRanges() {
+        string array = "<c r=\"%s\"%s><f t=\"array\" ref=\"%s\">ROW()</f><v>%s</v></c>";
+        string matrix = "table:formula=\"of:=ROW()\" table:number-matrix-rows-spanned=\"%d\" "
+            "table:number-matrix-columns-spanned=\"%d\"";
+        string empty = "<table:table-cell office:value-type=\"string\" office:string-value=\"\" %s/>";
+        code str = string sub (string ref) {
+            return "<c r=\"" + ref + "\" t=\"str\"><v></v></c>";
+        };
+        hash<auto> cases = {
+            "repeated row with a formula for two columns": (
+                (map sprintf("<row r=\"%d\">" + array + "<c><v>2</v></c><c><v>3</v></c></row>", $1, "A" + $1, "",
+                    sprintf("A%d:B%d", $1, $1), "1"), (1, 2, 3)).join(""),
+                odsRow(odsNum("1", sprintf(matrix, 1, 2)) + odsNum("2") + odsNum("3"),
+                    "table:number-rows-repeated=\"3\"")),
+            "repeated cell with a formula for two rows": (
+                "<row r=\"1\">" + sprintf(array, "A1", "", "A1:A2", "1") + sprintf(array, "B1", "", "B1:B2", "1")
+                    + "</row><row r=\"2\"><c><v>2</v></c><c><v>2</v></c><c><v>2</v></c></row>"
+                    "<row r=\"3\"><c><v>4</v></c></row>",
+                odsRow(odsNum("1", sprintf(matrix, 2, 1) + " table:number-columns-repeated=\"2\""))
+                    + odsRow(odsNum("2", "table:number-columns-repeated=\"3\"")) + odsRow(odsNum("4"))),
+            "empty results": (
+                "<row r=\"1\">" + sprintf(array, "A1", " t=\"str\"", "A1:B3", "") + str("B1") + str("C1") + "</row>"
+                    "<row r=\"2\">" + str("A2") + str("B2") + str("C2") + "</row>"
+                    "<row r=\"3\">" + str("A3") + str("B3") + str("C3") + "</row>"
+                    "<row r=\"4\">" + str("A4") + str("B4") + str("C4") + "</row>",
+                odsRow(sprintf(empty, sprintf(matrix, 3, 2))
+                        + sprintf(empty, "table:number-columns-repeated=\"16383\""))
+                    + odsRow(sprintf(empty, "table:number-columns-repeated=\"16384\""),
+                        "table:number-rows-repeated=\"1048575\"")),
+        };
+        foreach hash<auto> i in (cases.pairIterator()) {
+            hash<StrictSheetGrid> x = read(xlsxRows(i.value[0]));
+            hash<StrictSheetGrid> o = read(ods(i.value[1]));
+            assertEq(x - "format", o - "format", i.key);
+            assertEq(x.rows[1..], read(ods(i.value[1]), NOTHING, {"header_row": 1}).rows, i.key + ": header row");
+            assertEq("formula", o.rows[1].cells[1].error, i.key + ": the second row");
+        }
+        assertEq({"error": "formula", "cached_value": ""}, column(read(ods(cases."empty results"[1]))){"2"});
+
+        # merged ranges
+        code merge = string sub (int rows, int cols, string attrs = "") {
+            return odsNum("1", sprintf("table:number-rows-spanned=\"%d\" table:number-columns-spanned=\"%d\" %s", rows,
+                cols, attrs));
+        };
+        string covered = "<table:covered-table-cell/>";
+        code ranges = list<string> sub (binary data, *hash<auto> limits) {
+            return map sprintf("%d-%d,%d-%d", $1.first_row, $1.last_row, $1.first_col, $1.last_col),
+                read(data, NOTHING, limits).merged;
+        };
+        binary rows = ods(odsRow(odsNum("0") + merge(1, 2) + covered, "table:number-rows-repeated=\"3\""));
+        assertEq(("0-0,1-2", "1-1,1-2", "2-2,1-2"), ranges(rows), "a repeated row");
+        assertEq(("1-1,1-2", "2-2,1-2"), ranges(rows, {"header_row": 1}), "a repeated row that the header row divides");
+        assertEq(ranges(rows), ranges(xlsx("<sheetData>" + strmul("<row><c><v>0</v></c><c><v>1</v></c></row>", 3)
+            + "</sheetData><mergeCells>" + (map sprintf("<mergeCell ref=\"B%d:C%d\"/>", $1, $1), (1, 2, 3)).join("")
+            + "</mergeCells>")), "as in .xlsx");
+        assertEq(("0-1,0-0", "0-1,1-1"), ranges(ods(odsRow(merge(2, 1, "table:number-columns-repeated=\"2\""))
+            + odsRow(covered + covered))), "a repeated cell");
+        # only the ranges that touch the data
+        assertEq((), ranges(ods(odsRow(odsNum("1")) + odsRow("<table:table-cell table:number-columns-spanned=\"2\"/>"
+            + covered, "table:number-rows-repeated=\"1048575\""))), "blank rows below the data");
+        foreach string cells in (merge(2, 1), merge(1, 2, "table:number-columns-repeated=\"2\"")) {
+            assertThrows("SPREADSHEET-FORMAT-ERROR", "over itself", \read(), ods(odsRow(cells,
+                "table:number-rows-repeated=\"2\"")));
+        }
+        # the first 1000 ranges are given, in the order of their positions
+        code many = hash<string, hash<StrictSheetGrid>> sub (int count, *hash<auto> limits) {
+            string cells = strmul("<row><c><v>0</v></c><c><v>1</v></c></row>", count);
+            string refs = (map sprintf("<mergeCell ref=\"B%d:C%d\"/>", $1, $1), xrange(count, 0)).join("");
+            return {
+                "xlsx": read(xlsx("<sheetData>" + cells + "</sheetData><mergeCells>" + refs + "</mergeCells>"), NOTHING,
+                    limits),
+                "ods": read(ods(odsRow(odsNum("0") + merge(1, 2) + covered, "table:number-rows-repeated=\"" + count
+                    + "\"")), NOTHING, limits),
+                "ods rows": read(ods(strmul(odsRow(odsNum("0") + merge(1, 2) + covered), count)), NOTHING, limits),
+            };
+        };
+        foreach hash<auto> i in (many(1000).pairIterator()) {
+            assertEq((1000, False, 0, 999), (i.value.merged.size(), i.value.more_merged, i.value.merged[0].first_row,
+                i.value.merged[999].first_row), i.key + ": 1000");
+        }
+        foreach int count in (1001, 1500) {
+            foreach hash<auto> i in (many(count).pairIterator()) {
+                assertEq((1000, True, 0, 999), (i.value.merged.size(), i.value.more_merged,
+                    i.value.merged[0].first_row, i.value.merged[999].first_row), i.key + ": " + count);
+            }
+        }
+        foreach hash<auto> i in (many(3000, {"header_row": 2000}).pairIterator()) {
+            assertEq((1000, False, 2000, 2999), (i.value.merged.size(), i.value.more_merged,
+                i.value.merged[0].first_row, i.value.merged[999].first_row), i.key + ": before the header row");
+        }
+        # ranges that no cell touches do not take the place of others
+        string blank = (map sprintf("<mergeCell ref=\"D%d:E%d\"/>", $1, $1), xrange(1, 3000)).join("");
+        hash<StrictSheetGrid> g = read(xlsx("<sheetData>" + strmul("<row><c><v>0</v></c></row>", 3000)
+            + "</sheetData><mergeCells>" + blank + "<mergeCell ref=\"A2999:B2999\"/></mergeCells>"));
+        assertEq((1, 2998, False), (g.merged.size(), g.merged[0].first_row, g.more_merged), "blank ranges");
+        # the same in .ods, where they come before it is known how far the cells go: to the right of the cells and below
+        string wide = odsNum("1", "table:number-columns-spanned=\"2\"") + covered;
+        string blank_wide = "<table:table-cell table:number-columns-spanned=\"2\"/>" + covered;
+        g = read(ods(strmul(odsRow(odsNum("0") + "<table:table-cell/>" + blank_wide), 1500) + odsRow(wide)
+            + strmul(odsRow(blank_wide), 1500)));
+        assertEq((1, 1500, False), (g.merged.size(), g.merged[0].first_row, g.more_merged), "ods: blank ranges");
+        g = read(ods(strmul(odsRow(odsNum("0") + "<table:table-cell/>" + blank_wide), 1500)
+            + odsRow(odsNum("0") + "<table:table-cell/>" + wide)));
+        assertEq((1000, 999, True), (g.merged.size(), g.merged[999].first_row, g.more_merged),
+            "ods: ranges that the last row makes part of the data");
+        g = read(ods(strmul(odsRow(odsNum("0") + "<table:table-cell/>" + blank_wide), 999)
+            + odsRow(wide + wide)));
+        assertEq((1000, 999, 2, True), (g.merged.size(), g.merged[999].first_row, g.merged[998].first_col,
+            g.more_merged), "ods: 1001 ranges");
+        # the same range many times
+        g = read(xlsx("<sheetData><row><c><v>0</v></c></row></sheetData><mergeCells>"
+            + strmul("<mergeCell ref=\"A1:B1\"/>", 200000) + "</mergeCells>"));
+        assertEq((1000, True), (g.merged.size(), g.more_merged), "one range many times");
+        # the format has the merged ranges after the rows
+        assertThrows("SPREADSHEET-FORMAT-ERROR", "not in order", \read(), xlsx("<mergeCells><mergeCell ref=\"A1:B1\"/>"
+            "</mergeCells><sheetData><row><c><v>1</v></c></row></sheetData>"));
+    }
+
+    testErrorValues() {
+        foreach hash<auto> i in ({
+            "xlsx": xlsxRows("<row r=\"1\"><c r=\"A1\" t=\"e\"><v>#DIV/0!</v></c></row>"),
+            "ods": ods(odsRow("<table:table-cell office:value-type=\"string\" office:string-value=\"\" "
+                "calcext:value-type=\"error\"><text:p>#DIV/0!</text:p></table:table-cell>")),
+        }.pairIterator()) {
+            hash<StrictSheetGrid> g = read(i.value);
+            assertEq({"0": {"error": "error_value", "text": "#DIV/0!"}}, column(g), i.key + ": error value");
+            assertEq(1, g.column_count, i.key + ": a cell with an error counts");
+        }
+    }
+
+    testHidden() {
+        string cells = "<c><v>1</v></c><c><v>2</v></c><c><v>3</v></c>";
+        binary x = xlsx("<cols><col min=\"1\" max=\"1\" width=\"9\"/><col min=\"2\" max=\"2\" hidden=\"1\"/>"
+            "<col min=\"3\" max=\"3\" width=\"0\"/><col min=\"9\" max=\"16384\" hidden=\"1\"/></cols><sheetData>"
+            "<row r=\"1\" hidden=\"1\">" + cells + "</row><row r=\"2\">" + cells + "</row><row r=\"3\" hidden=\"true\">"
+            + cells + "</row><row r=\"4\" ht=\"0\">" + cells + "</row><row r=\"5\">" + cells + "</row>"
+            "<row r=\"6\" hidden=\"1\"/></sheetData>");
+        string row = odsNum("1") + odsNum("2") + odsNum("3");
+        binary o = ods("<table:table-column/><table:table-column-group table:display=\"false\"><table:table-column "
+            "table:number-columns-repeated=\"2\"/></table:table-column-group><table:table-column "
+            "table:number-columns-repeated=\"16381\" table:visibility=\"collapse\"/>"
+            + odsRow(row, "table:visibility=\"collapse\"") + odsRow(row)
+            + "<table:table-row-group table:display=\"false\"><table:table-row-group>" + odsRow(row)
+            + "</table:table-row-group></table:table-row-group>" + odsRow(row, "table:visibility=\"filter\"")
+            + "<table:table-header-rows>" + odsRow(row) + "</table:table-header-rows>"
+            + odsRow("<table:table-cell/>", "table:visibility=\"collapse\" table:number-rows-repeated=\"1000\""));
+        foreach hash<auto> i in ({"xlsx": x, "ods": o}.pairIterator()) {
+            hash<StrictSheetGrid> g = read(i.value);
+            assertEq((0, 2, 3), g.hidden_rows, i.key + ": hidden rows up to the last row");
+            assertEq((1, 2), g.hidden_columns, i.key + ": hidden columns up to the last column");
+            assertEq(5, g.rows.size(), i.key + ": hidden rows are returned");
+            assertEq(3, g.rows[2].cells.size(), i.key + ": hidden columns are returned");
+            assertEq((2, 3), read(i.value, NOTHING, {"header_row": 1}).hidden_rows, i.key + ": from the header row");
+        }
+
+        # rows that are not listed are hidden
+        x = xlsx("<sheetFormatPr defaultRowHeight=\"15\" zeroHeight=\"1\"/><sheetData><row r=\"2\">" + cells
+            + "</row><row r=\"5\">" + cells + "</row></sheetData>");
+        assertEq((0, 2, 3), read(x).hidden_rows, "rows that the worksheet does not list");
+    }
+
+    testMerged() {
+        string cell = "<c><v>1</v></c><c><v>1</v></c>";
+        binary x = xlsx("<sheetData><row r=\"1\">" + cell + "</row><row r=\"2\">" + cell + "</row><row r=\"3\">" + cell
+            + "</row></sheetData><mergeCells><mergeCell ref=\"A1:B1\"/><mergeCell ref=\"B2:C3\"/>"
+            "<mergeCell ref=\"A3\"/><mergeCell ref=\"C1:D1\"/><mergeCell ref=\"A4:B4\"/></mergeCells>");
+        string covered = "<table:covered-table-cell/>";
+        binary o = ods(odsRow(odsNum("1", "table:number-columns-spanned=\"2\"") + covered
+                + "<table:table-cell table:number-columns-spanned=\"2\"/>" + covered)
+            + odsRow(odsNum("1") + odsNum("1", "table:number-columns-spanned=\"2\" table:number-rows-spanned=\"2\"")
+                + covered)
+            + odsRow(odsNum("1", "table:number-columns-spanned=\"1\"") + covered + covered)
+            + odsRow("<table:table-cell table:number-columns-spanned=\"2\"/>" + covered));
+        hash<TabularCellRange> header = <TabularCellRange>{"first_row": 0, "last_row": 0, "first_col": 0,
+            "last_col": 1};
+        hash<TabularCellRange> data = <TabularCellRange>{"first_row": 1, "last_row": 2, "first_col": 1, "last_col": 2};
+        foreach hash<auto> i in ({"xlsx": x, "ods": o}.pairIterator()) {
+            assertEq((header, data), read(i.value).merged, i.key + ": ranges in the header row and the data");
+            assertEq((data,), read(i.value, NOTHING, {"header_row": 1}).merged, i.key + ": from the header row");
+        }
+    }
+
+    testSheets() {
+        string rows = "<sheetData><row><c><v>1</v></c></row></sheetData>";
+        hash<auto> one = {"First": "hidden", "Data": "visible", "Last": "veryHidden"};
+        binary x1 = xlsx(rows, {"sheets": one});
+        binary x2 = xlsx(rows, {"sheets": {"First": "visible", "Data": "visible"}});
+        binary x0 = xlsx(rows, {"sheets": {"First": "hidden"}});
+        string table = "<table:table table:name=\"%s\" %s>" + odsRow(odsNum("1")) + "</table:table>";
+        string hidden = "table:style-name=\"ta2\"";
+        binary o1 = SpreadsheetTestHelper::createOds(sprintf(table, "First", hidden) + sprintf(table, "Data", "")
+            + sprintf(table, "Last", hidden), 0);
+        binary o2 = SpreadsheetTestHelper::createOds(sprintf(table, "First", "") + sprintf(table, "Data", ""), 0);
+        binary o0 = SpreadsheetTestHelper::createOds(sprintf(table, "First", hidden), 0);
+        foreach hash<auto> i in ({"xlsx": (x0, x1, x2), "ods": (o0, o1, o2)}.pairIterator()) {
+            assertEq("Data", read(i.value[1]).name, i.key + ": the only visible worksheet");
+            assertEq("Data", read(i.value[2], "Data").name, i.key + ": a worksheet by its name");
+            assertEq({"reason": "several_visible_sheets"}, assertRefused("several_visible_sheets", i.value[2], NOTHING,
+                NOTHING, i.key + ": two visible worksheets"), i.key + ": argument");
+            assertEq({"reason": "no_visible_sheet"}, assertRefused("no_visible_sheet", i.value[0], NOTHING, NOTHING,
+                i.key + ": no visible worksheet"), i.key + ": argument");
+            assertEq({"reason": "sheet_hidden", "sheet": "First"}, assertRefused("sheet_hidden", i.value[1], "First",
+                NOTHING, i.key + ": a hidden worksheet"), i.key + ": argument");
+            assertEq({"reason": "sheet_not_found", "sheet": "data"}, assertRefused("sheet_not_found", i.value[1],
+                "data", NOTHING, i.key + ": a name in another case"), i.key + ": argument");
+        }
+        assertRefused("sheet_hidden", x1, "Last", NOTHING, "xlsx: a very hidden worksheet");
+    }
+
+    testHeaderRow() {
+        # content before the header row does not count, also if it is not valid or beyond the limits
+        binary x = xlsxRows("<row r=\"1\"><c r=\"A1\"><v>no number</v></c><c r=\"DZ1\"><v>1</v></c></row>"
+            "<row r=\"3\"><c r=\"A3\"><v>1</v></c></row><row r=\"5\"><c r=\"B5\"><v>2</v></c></row>");
+        binary o = ods(odsRow(odsNum("no number") + odsNum("1", "table:number-columns-repeated=\"200\""),
+                "table:number-rows-repeated=\"2\"")
+            + odsRow(odsNum("1")) + odsRow("<table:table-cell/>") + odsRow("<table:table-cell/>" + odsNum("2")));
+        foreach hash<auto> i in ({"xlsx": x, "ods": o}.pairIterator()) {
+            hash<StrictSheetGrid> g = read(i.value, NOTHING, {"header_row": 2});
+            assertEq((2, 2), (g.row_count, g.column_count), i.key + ": size");
+            assertEq(({"row": 2, "cells": ({"col": 0, "value": 1.0},)},
+                {"row": 4, "cells": ({"col": 1, "value": 2.0},)}), g.rows,
+                i.key + ": positions are those of the worksheet");
+            g = read(i.value, NOTHING, {"header_row": 9});
+            assertEq((0, 0, ()), (g.row_count, g.column_count, g.rows), i.key + ": a header row after the last row");
+        }
+
+        # a repeated row that the header row divides
+        assertEq((1, 2), map $1.row, read(ods(odsRow(odsNum("1"), "table:number-rows-repeated=\"3\"")), NOTHING,
+            {"header_row": 1}).rows, "a repeated row");
+    }
+
+    testLimits() {
+        string rows = foldl $1 + $2, (map sprintf("<row r=\"%d\"><c r=\"A%d\"><v>%d</v></c></row>", $1, $1, $1 * 7919),
+            xrange(1, 10002));
+        assertEq(10000, read(xlsxRows(rows)).row_count, "xlsx: 10000 rows after the header row");
+        rows += "<row r=\"10002\"><c r=\"A10002\"><v>1</v></c></row>";
+        assertEq({"reason": "limit", "limit": "max_rows", "max": 10000}, assertRefused("limit", xlsxRows(rows),
+            NOTHING, NOTHING, "xlsx: 10001 rows"), "xlsx: argument");
+        assertEq(10000, read(xlsxRows(rows), NOTHING, {"header_row": 1}).row_count, "xlsx: rows before the header row");
+        assertEq(10000, read(ods(odsRow(odsNum("1"), "table:number-rows-repeated=\"10001\""))).row_count,
+            "ods: 10000 rows");
+        assertEq("max_rows", assertRefused("limit", ods(odsRow(odsNum("1"), "table:number-rows-repeated=\"10002\"")),
+            NOTHING, NOTHING, "ods: 10001 rows").limit, "ods: argument");
+
+        string cells = strmul("<c><v>1</v></c>", 100);
+        assertEq(100, read(xlsxRows("<row>" + cells + "</row>")).column_count, "xlsx: 100 columns");
+        assertEq("max_columns", assertRefused("limit", xlsxRows("<row>" + cells + "<c><v>1</v></c></row>"), NOTHING,
+            NOTHING, "xlsx: 101 columns").limit, "xlsx: argument");
+        assertEq(100, read(ods(odsRow(odsNum("1", "table:number-columns-repeated=\"100\"")))).column_count,
+            "ods: 100 columns");
+        assertEq("max_columns", assertRefused("limit", ods(odsRow(odsNum("1",
+            "table:number-columns-repeated=\"101\""))), NOTHING, NOTHING, "ods: 101 columns").limit, "ods: argument");
+
+        # lower limits
+        foreach hash<auto> i in ({
+            "xlsx": xlsxRows("<row><c><v>1</v></c><c><v>1</v></c></row><row><c><v>1</v></c></row>"),
+            "ods": ods(odsRow(odsNum("1") + odsNum("1")) + odsRow(odsNum("1"))),
+        }.pairIterator()) {
+            hash<auto> exact = {"max_size": i.value.size(), "max_rows": 1, "max_columns": 2};
+            assertEq(1, read(i.value, NOTHING, exact).row_count, i.key + ": exactly at the limits");
+            assertEq("max_size", assertRefused("limit", i.value, NOTHING, {"max_size": i.value.size() - 1}, i.key
+                + ": max_size").limit, i.key + ": limit");
+            assertEq("max_columns", assertRefused("limit", i.value, NOTHING, {"max_columns": 1}, i.key
+                + ": max_columns").limit, i.key + ": limit");
+        }
+        assertEq("max_rows", assertRefused("limit", xlsxRows("<row r=\"3\"><c><v>1</v></c></row>"), NOTHING,
+            {"max_rows": 1}, "a blank row counts").limit, "limit");
+
+        # the unpacked size counts all parts, also those that are not read, whatever their compression
+        binary small = xlsxRows("<row><c><v>1</v></c></row>");
+        int size = unpackedSize(small);
+        assertEq(0, read(small, NOTHING, {"max_uncompressed_size": size}).row_count, "all parts at the limit");
+        assertEq("max_uncompressed_size", assertRefused("limit", small, NOTHING, {"max_uncompressed_size": size - 1},
+            "all parts beyond the limit").limit, "limit");
+        int max = 32 * 1024 * 1024;
+        assertEq(0, read(xlsxRows("<row><c><v>1</v></c></row>", {"extra": {"padding.txt": strmul("0", max - size)}}))
+            .row_count, "32 MiB");
+        assertEq({"reason": "limit", "limit": "max_uncompressed_size", "max": max}, assertRefused("limit",
+            xlsxRows("<row><c><v>1</v></c></row>", {"extra": {"padding.txt": strmul("0", max - size + 1)}}), NOTHING,
+            NOTHING, "32 MiB and one byte"), "argument");
+
+        # a shared string that many cells have
+        binary shared = xlsxRows(strmul("<row><c t=\"s\"><v>0</v></c></row>", 50), {"strings": "<si><t>"
+            + strmul("0123456789", 100) + "</t></si>"});
+        size = unpackedSize(shared);
+        assertEq(49, read(shared, NOTHING, {"max_uncompressed_size": size + 49000}).row_count, "a string 50 times");
+        assertEq("max_uncompressed_size", assertRefused("limit", shared, NOTHING, {"max_uncompressed_size": size
+            + 48999}, "a string 50 times beyond the limit").limit, "limit");
+
+        # the same as the result of formulas
+        shared = xlsxRows(strmul("<row><c t=\"s\"><f>B1</f><v>0</v></c></row>", 50), {"strings": "<si><t>"
+            + strmul("0123456789", 100) + "</t></si>"});
+        size = unpackedSize(shared);
+        assertEq({"col": 0, "error": "formula", "cached_value": strmul("0123456789", 100)}, read(shared, NOTHING,
+            {"max_uncompressed_size": size + 49000}).rows[49].cells[0], "a string as the result of 50 formulas");
+        assertEq("max_uncompressed_size", assertRefused("limit", shared, NOTHING, {"max_uncompressed_size": size
+            + 48999}, "a string as the result of 50 formulas beyond the limit").limit, "limit");
+
+        # how well a part is compressed does not matter: 10000 equal rows of 20 cells
+        rows = strmul("<row>" + strmul("<c><v>12.5</v></c>", 20) + "</row>", 10001);
+        binary equal = xlsxRows(rows);
+        assertGt(100, rows.size() / equal.size(), "xlsx: the rows are compressed more than 100 times");
+        hash<StrictSheetGrid> g = read(equal);
+        assertEq((10000, 20, 12.5), (g.row_count, g.column_count, g.rows[10000].cells[19].value), "xlsx: equal rows");
+        rows = strmul(odsRow(strmul(odsNum("12.5"), 20)), 10001);
+        equal = ods(rows);
+        assertGt(100, rows.size() / equal.size(), "ods: the rows are compressed more than 100 times");
+        g = read(equal);
+        assertEq((10000, 20, 12.5), (g.row_count, g.column_count, g.rows[10000].cells[19].value), "ods: equal rows");
+
+        assertEq("archive_entries", assertRefused("limit", xlsxRows("", {"extra": map {"p" + $1 + ".txt": ""},
+            xrange(1, 10000)}), NOTHING, NOTHING, "too many parts").limit, "limit");
+    }
+
+    # returns the size of all parts of an archive together
+    private int unpackedSize(binary data) {
+        ZipInputStream zip(new ByteArrayInputStream(data));
+        on_exit zip.close();
+        int rv = 0;
+        while (zip.getNextEntry()) {
+            rv += zip.readAllBytes().size();
+        }
+        return rv;
+    }
+
+    testRepeats() {
+        string text = strmul("0123456789", 100);
+        binary o = ods(odsRow(odsText(text, "table:number-columns-repeated=\"10\""),
+            "table:number-rows-repeated=\"5\""));
+        int size = unpackedSize(o);
+        hash<StrictSheetGrid> g = read(o, NOTHING, {"max_uncompressed_size": size + 49000});
+        assertEq((4, 10, text), (g.row_count, g.column_count, g.rows[4].cells[9].value), "repeats at the limit");
+        assertEq("max_uncompressed_size", assertRefused("limit", o, NOTHING, {"max_uncompressed_size": size + 48999},
+            "repeats beyond the limit").limit, "limit");
+        # each count alone is allowed, and the text is refused before it is built
+        assertEq("max_uncompressed_size", assertRefused("limit", ods(odsRow(odsText(text,
+            "table:number-columns-repeated=\"100\""), "table:number-rows-repeated=\"10000\"")), NOTHING, NOTHING,
+            "1 GB of text").limit, "limit");
+        assertEq("max_uncompressed_size", assertRefused("limit",
+            ods(odsRow(odsText("<text:s text:c=\"2147483647\"/>"))), NOTHING, NOTHING, "2 GiB of spaces").limit,
+            "limit");
+        # what is given back counts, wherever the file has it: the attribute, the text, and the text of an error
+        text = strmul("x", 10240);
+        hash<auto> kinds = {
+            "attribute": "office:value-type=\"string\" office:string-value=\"" + text + "\"%s/>",
+            "text": "office:value-type=\"string\"%s><text:p>" + text + "</text:p></table:table-cell>",
+            "no type": "%s><text:p>" + text + "</text:p></table:table-cell>",
+            "error": "office:value-type=\"string\" office:string-value=\"\" calcext:value-type=\"error\"%s><text:p>"
+                + text + "</text:p></table:table-cell>",
+            "result": "table:formula=\"of:=[.A9]\" office:value-type=\"string\" office:string-value=\"" + text
+                + "\"%s/>",
+        };
+        foreach hash<auto> i in (kinds.pairIterator()) {
+            o = ods(odsRow("<table:table-cell " + sprintf(i.value, " table:number-columns-repeated=\"5\""),
+                "table:number-rows-repeated=\"4\""));
+            size = unpackedSize(o) + 19 * 10240;
+            hash<auto> cell = read(o, NOTHING, {"max_uncompressed_size": size}).rows[3].cells[4];
+            assertEq(text, cell.value ?? cell.cached_value ?? cell.text, i.key + ": at the limit");
+            assertEq("max_uncompressed_size", assertRefused("limit", o, NOTHING, {"max_uncompressed_size": size - 1},
+                i.key + ": beyond the limit").limit, i.key + ": limit");
+            # 10 GB
+            assertRefused("limit", ods(odsRow("<table:table-cell " + sprintf(i.value,
+                " table:number-columns-repeated=\"100\""), "table:number-rows-repeated=\"10000\"")), NOTHING, NOTHING,
+                i.key + ": far beyond the limit");
+        }
+        # too many rows or columns are named as such, whatever the size
+        foreach hash<auto> i in ({"max_rows": (1, 10002), "max_columns": (101, 1)}.pairIterator()) {
+            o = ods(odsRow(odsText(text, sprintf("table:number-columns-repeated=\"%d\"", i.value[0])),
+                sprintf("table:number-rows-repeated=\"%d\"", i.value[1])));
+            assertEq(i.key, assertRefused("limit", o, NOTHING, {"max_uncompressed_size": unpackedSize(o) + 20000},
+                i.key).limit, i.key);
+        }
+        assertThrows("SPREADSHEET-FORMAT-ERROR", \read(), ods(odsRow(odsText("a<text:s text:c=\"-1\"/>b"))),
+            "a negative number of spaces");
+        assertEq({"value": "ab"}, column(read(ods(odsRow(odsText("a<text:s text:c=\"0\"/>b"))))).firstValue(),
+            "no spaces");
+        # repeats without a value
+        assertEq(2, read(ods(odsRow(odsNum("1")) + odsRow("<table:table-cell "
+            "table:number-columns-repeated=\"16384\"/>", "table:number-rows-repeated=\"1\"") + odsRow(odsNum("1"))))
+            .row_count, "blank repeats");
+        foreach string count in ("0", "-1", "x", "99999999999") {
+            assertThrows("SPREADSHEET-FORMAT-ERROR", \read(), ods(odsRow(odsNum("1",
+                "table:number-columns-repeated=\"" + count + "\""))), "a count of " + count);
+        }
+    }
+
+    testMaxCells() {
+        # the header row does not count, and neither do empty cells
+        hash<string, binary> books = {
+            "xlsx": xlsxRows("<row><c><v>1</v></c><c><v>1</v></c></row><row><c><v>1</v></c><c t=\"e\"><v>#N/A</v></c>"
+                "<c s=\"1\"/><c t=\"str\"><v></v></c></row><row><c><f>A1</f><v>1</v></c></row>"),
+            "ods": ods(odsRow(odsNum("1") + odsNum("1")) + odsRow(odsNum("1") + odsNum("1", "table:formula=\"of:=1\"")
+                + "<table:table-cell table:number-columns-repeated=\"16000\"/>") + odsRow(odsNum("1"))),
+        };
+        foreach hash<auto> i in (books.pairIterator()) {
+            assertEq(2, read(i.value, NOTHING, {"max_cells": 3}).row_count, i.key + ": at the limit");
+            assertEq({"reason": "limit", "limit": "max_cells", "max": 2}, assertRefused("limit", i.value, NOTHING,
+                {"max_cells": 2}, i.key), i.key + ": argument");
+        }
+        # each repeat counts, before the rows are built; the largest worksheet is within the limit
+        binary full = ods(odsRow(odsNum("1", "table:number-columns-repeated=\"100\""),
+            "table:number-rows-repeated=\"10001\""));
+        assertEq("max_cells", assertRefused("limit", full, NOTHING, {"max_cells": 999999}, "repeats").limit, "repeats");
+        assertEq((10000, 100), (map $1, (read(full).row_count, read(full).column_count)), "the largest worksheet");
+        # only cells in chosen columns count
+        assertEq(2, SpreadsheetProfileDataProvider::readStrictSheetGrid(books.ods, NOTHING, {"max_cells": 2}, False,
+            (0,)).row_count, "chosen");
+        assertThrows("SPREADSHEET-STRICT-ERROR", "max_cells", sub () {
+            SpreadsheetProfileDataProvider::readStrictSheetGrid(books.ods, NOTHING, {"max_cells": 1}, False, (0,));
+        });
+    }
+
+    # returns a worksheet read with a choice of columns
+    private hash<StrictSheetGrid> choose(binary data, list<auto> columns, *hash<auto> limits, bool formats = False) {
+        return SpreadsheetProfileDataProvider::readStrictSheetGrid(data, NOTHING, limits, formats, columns);
+    }
+
+    # returns the exception's argument
+    private hash<auto> assertChosenRefused(binary data, list<auto> columns, string label) {
+        try {
+            choose(data, columns);
+        } catch (hash<ExceptionInfo> ex) {
+            assertEq("SPREADSHEET-STRICT-ERROR", ex.err, label);
+            return ex.arg;
+        }
+        fail(label + " is not refused");
+        return {};
+    }
+
+    testColumns() {
+        # three rows with 512 columns: the value is the position, 1000 more for each row
+        string xrows;
+        string orows;
+        for (int r = 0; r < 3; ++r) {
+            xrows += "<row>" + (map sprintf("<c><v>%d</v></c>", r * 1000 + $1), xrange(0, 512)).join("") + "</row>";
+            orows += odsRow((map odsNum((r * 1000 + $1).toString()), xrange(0, 512)).join(""));
+        }
+        foreach hash<auto> i in ({"xlsx": xlsxRows(xrows), "ods": ods(orows)}.pairIterator()) {
+            assertEq("max_columns", assertRefused("limit", i.value, NOTHING, NOTHING, i.key + ": all").limit, i.key);
+            hash<StrictSheetGrid> grid = choose(i.value, (511, {"first": 3, "last": 5}, 0));
+            assertEq((512, 2), (grid.column_count, grid.row_count), i.key);
+            assertEq({"row": 0, "cells": (map ("col": $1, "value": $1.toFloat()),
+                (0, 3, 4, 5, 511))}, grid.rows[0],
+                i.key + ": header row");
+            assertEq((0, 3, 4, 5, 511), (map $1.col, grid.rows[2].cells), i.key + ": positions");
+            assertEq((2000.0, 2003.0, 2004.0, 2005.0, 2511.0), (map $1.value, grid.rows[2].cells), i.key + ": values");
+            # as many columns as can be read
+            assertEq(100, choose(i.value, ({"first": 400, "last": 499},)).rows[1].cells.size(), i.key + ": 100");
+            assertEq(500, choose(i.value, ({"first": 400, "last": 499},)).column_count, i.key + ": count");
+            # what the formats tell is that of the same cell
+            hash<auto> cell = choose(i.value, (7, 511), NOTHING, True).rows[1].cells[1];
+            assertEq((511, 1511.0, "1511"), (cell.col, cell.value, cell.number_text), i.key + ": formats");
+            assertEq("plain", cell.number_format, i.key + ": kind of the format");
+        }
+
+        # a gap in the chosen columns; rows with other columns only are there, without cells
+        binary gaps = xlsxRows("<row><c><v>1</v></c><c r=\"C1\"><v>3</v></c></row><row><c><v>1</v></c></row>"
+            "<row r=\"4\"><c r=\"C4\"><v>3</v></c></row><row r=\"6\"><c><v>1</v></c></row><row><c s=\"1\"/></row>");
+        hash<StrictSheetGrid> grid = choose(gaps, (1, 2));
+        assertEq(({"row": 0, "cells": ({"col": 2, "value": 3.0},)}, {"row": 1, "cells": ()},
+            {"row": 3, "cells": ({"col": 2, "value": 3.0},)}, {"row": 5, "cells": ()}), grid.rows);
+        assertEq((5, 3), (grid.row_count, grid.column_count));
+        grid = choose(xlsxRows("<row><c><v>1</v></c></row>"), (1,));
+        assertEq((0, 0, ({"row": 0, "cells": ()},)), (grid.row_count, grid.column_count, grid.rows),
+            "no cell in the chosen columns");
+        # the rows are those of the grid of all columns and of the layout, in both formats
+        binary ogaps = ods(odsRow(odsNum("1") + "<table:table-cell/>" + odsNum("3")) + odsRow(odsNum("1"))
+            + odsRow("<table:table-cell/>") + odsRow("<table:table-cell table:number-columns-repeated=\"2\"/>"
+            + odsNum("3")) + odsRow("<table:table-cell/>") + odsRow(odsNum("1")));
+        foreach binary data in (gaps, ogaps) {
+            hash<StrictSheetGrid> all = read(data);
+            foreach int col in (0, 1, 2) {
+                grid = choose(data, (col,));
+                assertEq((map $1.row, all.rows), (map $1.row, grid.rows), all.format + ": rows");
+                assertEq(all.row_count, grid.row_count, all.format + ": number of rows");
+                list<auto> cells = ();
+                foreach hash<auto> row in (all.rows) {
+                    push cells, (select row.cells, $1.col == col);
+                }
+                assertEq(cells, (map $1.cells, grid.rows), all.format + ": cells");
+            }
+            assertEq(all.row_count + 1, SpreadsheetProfileDataProvider::readSheetLayout(data).row_count);
+        }
+        # an array formula in another column whose results are empty: its rows count as far as its range and the rows go
+        foreach hash<auto> i in ({"3": 3, "9": 6}.pairIterator()) {
+            binary arrays = ods(odsRow(odsNum("1")) + odsRow("<table:table-cell/>" + odsText("a",
+                "table:formula=\"of:=1\" table:number-matrix-columns-spanned=\"1\" "
+                "table:number-matrix-rows-spanned=\"" + i.key + "\""))
+                + odsRow("<table:table-cell/>" + odsText(""), "table:number-rows-repeated=\"5\""));
+            hash<StrictSheetGrid> all = read(arrays);
+            grid = choose(arrays, (0,));
+            assertEq((i.value, i.value), (all.row_count, grid.row_count), "array of rows: " + i.key);
+            assertEq((map $1.row, all.rows), (map $1.row, grid.rows), "array of rows: " + i.key);
+        }
+        # they count for the limit of rows, also if a repeated row has only other columns
+        foreach hash<auto> i in ({
+            "xlsx": xlsxRows("<row r=\"10001\"><c><v>1</v></c></row>"),
+            "ods": ods(odsRow(odsNum("1"), "table:number-rows-repeated=\"10001\"")),
+        }.pairIterator()) {
+            assertEq(10000, choose(i.value, (1,)).row_count, i.key);
+        }
+        foreach hash<auto> i in ({
+            "xlsx": xlsxRows("<row r=\"10002\"><c><v>1</v></c></row>"),
+            "ods": ods(odsRow(odsNum("1"), "table:number-rows-repeated=\"10002\"")),
+        }.pairIterator()) {
+            assertEq("max_rows", assertChosenRefused(i.value, (1,), i.key).limit, i.key);
+        }
+
+        # an invalid cell in another column is not looked at; formulas there give cells of chosen columns
+        hash<string, binary> invalid = {
+            "xlsx": xlsxRows("<row><c><v>x</v></c><c><v>2</v></c><c t=\"s\"><v>99</v></c></row><row><c><f t=\"array\" "
+                "ref=\"A2:B2\">C1:D1</f><v>1</v></c><c><v>2</v></c></row>"),
+            "ods": ods(odsRow(odsNum("x") + odsNum("2") + odsNum("y")) + odsRow(odsNum("1", "table:formula=\"of:=1\" "
+                "table:number-matrix-columns-spanned=\"2\" table:number-matrix-rows-spanned=\"1\"") + odsNum("2"))),
+        };
+        foreach hash<auto> i in (invalid.pairIterator()) {
+            assertThrows("SPREADSHEET-FORMAT-ERROR", \choose(), (i.value, (0, 1)), i.key + ": invalid");
+            assertEq(({"col": 1, "value": 2.0}, {"col": 1, "error": "formula", "cached_value": 2.0}),
+                (map $1.cells[0], choose(i.value, (1,)).rows), i.key);
+        }
+
+        # more than 512 columns, also if the cell is not chosen; a cell with only a format is no cell
+        foreach hash<auto> i in ({
+            "xlsx": xlsxRows("<row><c><v>1</v></c><c r=\"SS1\"><v>1</v></c></row>"),
+            "xlsx text": xlsxRows("<row><c><v>1</v></c><c r=\"SS1\" t=\"inlineStr\"><is><t>a</t></is></c></row>"),
+            "ods": ods(odsRow(odsNum("1") + odsNum("1", "table:number-columns-repeated=\"512\""))),
+            "ods other": ods(odsRow(odsNum("1") + "<table:table-cell table:number-columns-repeated=\"511\"/>"
+                + odsNum("1"))),
+            "ods without text": ods(odsRow(odsNum("1") + "<table:table-cell table:number-columns-repeated=\"511\"/>"
+                "<table:table-cell office:value-type=\"float\" office:value=\"1\"/>")),
+        }.pairIterator()) {
+            try {
+                choose(i.value, (0,));
+                fail(i.key + " is not refused");
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq({"reason": "limit", "limit": "max_columns", "max": 512}, ex.arg, i.key);
+            }
+        }
+        assertEq(1, choose(xlsxRows("<row><c><v>1</v></c><c r=\"SS1\" s=\"1\"/></row>"), (0,)).column_count);
+        assertEq(1, choose(ods(odsRow(odsNum("1") + "<table:table-cell table:number-columns-repeated=\"16383\"/>")),
+            (0,)).column_count);
+
+        # hidden columns and merged ranges of the chosen columns, these with their corners
+        string cells = "<row>" + strmul("<c><v>1</v></c>", 8) + "</row>";
+        binary marked = xlsx("<cols><col min=\"2\" max=\"4\" hidden=\"1\"/></cols><sheetData>" + cells + cells
+            + "</sheetData><mergeCells><mergeCell ref=\"A1:C1\"/><mergeCell ref=\"D1:E1\"/><mergeCell ref=\"G1:H1\"/>"
+            "</mergeCells>");
+        grid = choose(marked, (2, 5, 6));
+        assertEq((2,), grid.hidden_columns);
+        assertEq((<TabularCellRange>{"first_row": 0, "last_row": 0, "first_col": 0, "last_col": 2},
+            <TabularCellRange>{"first_row": 0, "last_row": 0, "first_col": 6, "last_col": 7}), grid.merged);
+
+        # a text that several cells have counts for the chosen ones only
+        string text = strmul("a", 100000);
+        binary repeated = ods(odsRow(odsText(text, "table:number-columns-repeated=\"500\"")));
+        int size = unpackedSize(repeated);
+        assertEq(2, choose(repeated, (3, 4), {"max_uncompressed_size": size + 100000}).rows[0].cells.size());
+        try {
+            choose(repeated, (3, 4), {"max_uncompressed_size": size + 99999});
+            fail("the copy does not count");
+        } catch (hash<ExceptionInfo> ex) {
+            assertEq("max_uncompressed_size", ex.arg.limit);
+        }
+    }
+
+    # merged ranges whose content is in a column that is not chosen, and hidden columns after the last cell that is
+    testColumnsBesideContent() {
+        # returns the corners of the merged ranges
+        code corners = list<auto> sub (list<hash<TabularCellRange>> merged) {
+            return map ($1.first_row, $1.last_row, $1.first_col, $1.last_col), merged;
+        };
+        string b1 = "<c r=\"B1\"><v>1</v></c>";
+        binary x = xlsx("<cols><col min=\"3\" max=\"4\" hidden=\"1\"/><col min=\"6\" max=\"9\" hidden=\"1\"/></cols>"
+            "<sheetData><row r=\"1\"><c><v>1</v></c>" + b1 + "</row><row r=\"2\"><c><v>1</v></c><c><v>1</v></c></row>"
+            "<row r=\"4\"><c r=\"B4\"><v>1</v></c><c r=\"F4\"><v>1</v></c></row></sheetData><mergeCells>"
+            "<mergeCell ref=\"B1:C1\"/><mergeCell ref=\"B2:C2\"/><mergeCell ref=\"B4:C4\"/><mergeCell ref=\"D4:E4\"/>"
+            "<mergeCell ref=\"B5:C5\"/></mergeCells>");
+        hash<StrictSheetGrid> grid = choose(x, (0, 2));
+        assertEq(((0, 0, 1, 2), (1, 1, 1, 2), (3, 3, 1, 2)), corners(grid.merged), "content in B, C chosen");
+        assertEq((2,), grid.hidden_columns, "a blank hidden column that is chosen");
+        assertEq((3, 1), (grid.row_count, grid.column_count), "the rows of all columns");
+        assertEq((), choose(x, (0,)).merged, "no chosen column is in a range");
+        assertEq((3, 5), choose(x, (0, 3, 5, 6)).hidden_columns, "up to the last cell of the worksheet");
+
+        # the same in .ods, also with ranges that are repeated in rows and columns
+        string pair = "<table:table-cell office:value-type=\"float\" office:value=\"1\" "
+            "table:number-columns-spanned=\"2\"/><table:covered-table-cell/>";
+        binary o = ods(odsRow(odsNum("1") + pair) + odsRow(odsNum("1") + pair) + odsRow("<table:table-cell/>" + pair,
+            "table:number-rows-repeated=\"2\""));
+        assertEq(((0, 0, 1, 2), (1, 1, 1, 2), (2, 2, 1, 2), (3, 3, 1, 2)), corners(choose(o, (0, 2)).merged), "ods");
+        assertEq((), choose(o, (0,)).merged, "ods: no chosen column is in a range");
+        o = ods(odsRow("<table:table-cell office:value-type=\"float\" office:value=\"1\" "
+            "table:number-rows-spanned=\"2\" table:number-columns-repeated=\"4\"/>")
+            + odsRow("<table:covered-table-cell table:number-columns-repeated=\"4\"/>"));
+        assertEq(((0, 1, 1, 1), (0, 1, 3, 3)), corners(choose(o, (1, 3)).merged), "ods: repeated in columns");
+        # an empty string in another column is no content, so a range that starts there is beside the cells
+        assertEq((), choose(xlsx("<sheetData><row><c><v>1</v></c><c r=\"E1\" t=\"str\"><v></v></c></row></sheetData>"
+            "<mergeCells><mergeCell ref=\"E1:F1\"/></mergeCells>"), (0, 5)).merged, "an empty string");
+        # ranges of two rows, repeated in ten columns: they touch the chosen column only after the last cell
+        string two_rows = odsRow("<table:table-cell table:number-rows-spanned=\"2\" "
+            "table:number-columns-repeated=\"10\"/>")
+            + odsRow("<table:covered-table-cell table:number-columns-repeated=\"10\"/>");
+        hash<StrictSheetGrid> last = choose(ods(strmul(two_rows, 1001) + odsRow("<table:table-cell "
+            "table:number-columns-repeated=\"2\"/>" + odsNum("1", "table:number-columns-spanned=\"2\"")
+            + "<table:covered-table-cell/>")), (3,));
+        assertEq((((2002, 2002, 2, 3),), False), (corners(last.merged), last.more_merged), "ods: after the last cell");
+        # a chosen column that is blank in all rows
+        assertEq(((0, 0, 1, 2), (1, 1, 1, 2)), corners(choose(ods(odsRow("<table:table-cell/>" + pair,
+            "table:number-rows-repeated=\"2\"")), (2,)).merged), "ods: only a chosen column without content");
+    }
+
+    # hidden ranges with positions that no program writes
+    testInvalidHiddenColumns() {
+        code hidden = list<auto> sub (string cols) {
+            binary x = xlsx("<cols>" + cols + "</cols><sheetData><row><c r=\"H1\"><v>1</v></c></row></sheetData>");
+            list<auto> rv = map ($1.first, $1.last), SpreadsheetProfileDataProvider::readSheetLayout(x).hidden_columns;
+            # the grid says the same
+            list<int> positions = ();
+            foreach auto r in (rv) {
+                for (int i = r[0]; i <= r[1]; ++i) {
+                    push positions, i;
+                }
+            }
+            assertEq(positions, read(x).hidden_columns, cols);
+            return rv;
+        };
+        assertEq((), hidden("<col min=\"5\" max=\"2\" hidden=\"1\"/>"), "reversed");
+        assertEq(((0, 2),), hidden("<col min=\"0\" max=\"3\" hidden=\"1\"/>"), "before the first column");
+        assertEq((), hidden("<col min=\"-5\" max=\"0\" hidden=\"1\"/>"), "all before the first column");
+        assertEq(((2, 7),), hidden("<col min=\"3\" max=\"9223372036854775807\" hidden=\"1\"/><col min=\"5\" max=\"6\" "
+            "hidden=\"1\"/>"), "the largest number");
+        assertEq((), hidden("<col min=\"9\" max=\"12\" hidden=\"1\"/>"), "after the last cell");
+        assertEq(((1, 1), (4, 5)), hidden("<col min=\"5\" max=\"6\" hidden=\"1\"/>"
+            "<col min=\"7\" max=\"3\" hidden=\"1\"/><col min=\"2\" max=\"2\" hidden=\"1\"/>"),
+            "a reversed one between others");
+    }
+
+    # empty results of an array formula in repeated rows end with the last row of a worksheet
+    testLayoutFormulaRows() {
+        code layout = hash<StrictSheetLayout> sub (int rows, int filled) {
+            return SpreadsheetProfileDataProvider::readSheetLayout(ods(odsRow(odsText("", "table:formula=\"of:=1\" "
+                "table:number-matrix-columns-spanned=\"1\" table:number-matrix-rows-spanned=\"" + filled + "\""))
+                + odsRow(odsText(""), "table:number-rows-repeated=\"" + rows + "\"")));
+        };
+        assertEq(1048576, layout(1048575, 1048576).row_count);
+        assertEq(1048576, layout(2000000, 1048576).row_count, "the formula ends in the last row");
+        try {
+            layout(1048576, 1048577);
+            fail("a row too many is not refused");
+        } catch (hash<ExceptionInfo> ex) {
+            assertEq({"reason": "limit", "limit": "max_rows", "max": 1048576}, ex.arg);
+        }
+    }
+
+    # the columns that are not chosen and have content after the header row
+    testOtherColumns() {
+        # returns the ranges as lists of the first and the last position
+        code others = list<auto> sub (binary data, list<auto> columns, *hash<auto> limits) {
+            return map ($1.first, $1.last), choose(data, columns, limits).other_columns;
+        };
+        string xhead = "<row r=\"1\"><c><v>1</v></c><c r=\"C1\"><v>3</v></c></row>";
+        string ohead = odsRow(odsNum("1") + "<table:table-cell/>" + odsNum("3"));
+
+        # one cell in the column without a heading: is it content?
+        hash<string, list<auto>> xlsx_cells = {
+            "zero": ("<c r=\"B2\"><v>0</v></c>", True),
+            "false": ("<c r=\"B2\" t=\"b\"><v>0</v></c>", True),
+            "error": ("<c r=\"B2\" t=\"e\"><v>#N/A</v></c>", True),
+            "text": ("<c r=\"B2\" t=\"inlineStr\"><is><t>a</t></is></c>", True),
+            "invalid": ("<c r=\"B2\" t=\"s\"><v>99</v></c>", True),
+            "formula": ("<c r=\"B2\"><f>1+1</f><v>2</v></c>", True),
+            "formula with an empty result": ("<c r=\"B2\" t=\"str\"><f>\"\"</f><v></v></c>", True),
+            "formula without a result": ("<c r=\"B2\"><f>1+1</f></c>", True),
+            "array formula with an empty result":
+                ("<c r=\"A2\" t=\"str\"><f t=\"array\" ref=\"A2:B2\">C1:D1</f><v></v></c><c r=\"B2\" t=\"str\">"
+                "<v></v></c>", True),
+            "style": ("<c r=\"B2\" s=\"1\"/>", False),
+            "empty string": ("<c r=\"B2\" t=\"str\"><v></v></c>", False),
+            "empty inline string": ("<c r=\"B2\" t=\"inlineStr\"><is><t></t></is></c>", False),
+        };
+        foreach hash<auto> i in (xlsx_cells.pairIterator()) {
+            binary x = xlsxRows(xhead + "<row r=\"2\">" + i.value[0] + "</row>");
+            assertEq(i.value[1] ? ((1, 1),) : (), others(x, (0, 2)), "xlsx " + i.key);
+            if (i.key == "invalid") {
+                assertThrows("SPREADSHEET-FORMAT-ERROR", \choose(), (x, (0, 1, 2)), "xlsx chosen: " + i.key);
+            } else {
+                assertEq((), others(x, (0, 1, 2)), "xlsx chosen: " + i.key);
+            }
+        }
+        # after the last column that can be chosen as well
+        assertEq((), others(xlsxRows(xhead + "<row r=\"2\"><c r=\"SS2\" t=\"str\"><v></v></c></row>"), (0, 2)),
+            "xlsx: an empty string after column 512");
+        # a shared string can be empty
+        binary shared = xlsxRows(xhead + "<row r=\"2\"><c r=\"B2\" t=\"s\"><v>0</v></c><c r=\"D2\" t=\"s\"><v>1</v></c>"
+            "</row>", {"strings": "<si><t></t></si><si><t>a</t></si>"});
+        assertEq(((3, 3),), others(shared, (0, 2)), "shared strings");
+
+        string blank = "<table:table-cell/>";
+        hash<string, list<auto>> ods_cells = {
+            "zero": (blank + odsNum("0"), True),
+            "false": (blank + "<table:table-cell office:value-type=\"boolean\" office:boolean-value=\"false\"/>", True),
+            "error": (blank + "<table:table-cell office:value-type=\"string\" office:string-value=\"\" "
+                "calcext:value-type=\"error\"><text:p>#N/A</text:p></table:table-cell>", True),
+            "text": (blank + odsText("a"), True),
+            "text without a type": (blank + "<table:table-cell><text:p>a</text:p></table:table-cell>", True),
+            "invalid": (blank + odsNum("x"), True),
+            "formula": (blank + odsNum("2", "table:formula=\"of:=1+1\""), True),
+            "formula with an empty result": (blank + odsText("", "table:formula=\"of:=&quot;&quot;\""), True),
+            "array formula with an empty result": (odsText("", "table:formula=\"of:=1\" "
+                "table:number-matrix-columns-spanned=\"2\" table:number-matrix-rows-spanned=\"1\"")
+                + odsText(""), True),
+            "style": (blank + "<table:table-cell table:style-name=\"ce1\"/>", False),
+            "empty string": (blank + odsText(""), False),
+            "void": (blank + "<table:table-cell office:value-type=\"void\"/>", False),
+        };
+        foreach hash<auto> i in (ods_cells.pairIterator()) {
+            binary x = ods(ohead + odsRow(i.value[0]));
+            assertEq(i.value[1] ? ((1, 1),) : (), others(x, (0, 2)), "ods " + i.key);
+        }
+
+        # cells that are repeated in columns, in part chosen, and in rows: the header row does not count
+        binary o = ods(odsRow(odsNum("1", "table:number-columns-repeated=\"20\"")) + odsRow(odsNum("1",
+            "table:number-columns-repeated=\"10\"")));
+        assertEq(((0, 2), (4, 6), (8, 9)), others(o, (3, 7, 15)));
+        assertEq(((0, 9),), others(o, (15,)), "none of them chosen");
+        o = ods(odsRow(odsNum("1", "table:number-columns-repeated=\"4\""), "table:number-rows-repeated=\"3\""));
+        assertEq(((1, 3),), others(o, (0,)), "repeated rows");
+        assertEq(((1, 3),), others(o, (0,), {"header_row": 1}), "one row after the header row");
+        assertEq((), others(o, (0,), {"header_row": 2}), "only the header row");
+        assertEq((), others(o, (0,), {"header_row": 5}), "no row");
+        # an empty string in repeated rows, of which the formula gives only the header row
+        o = ods(odsRow(odsNum("1") + odsText("", "table:formula=\"of:=1\" table:number-matrix-columns-spanned=\"2\" "
+            "table:number-matrix-rows-spanned=\"1\"") + odsText("")) + odsRow(odsNum("1") + blank + odsText("")));
+        assertEq((), others(o, (0,)), "the range of the formula ends in the header row");
+
+        # .xlsx: rows before and in the header row do not count, a hidden row and one far below do
+        binary x = xlsxRows("<row r=\"1\"><c r=\"H1\"><v>1</v></c></row>"
+            "<row r=\"2\"><c><v>1</v></c><c><v>1</v></c></row>"
+            "<row r=\"3\" hidden=\"1\"><c r=\"E3\"><v>1</v></c></row><row r=\"9000\"><c r=\"F9000\"><v>1</v></c>"
+            "<c r=\"SR9000\"><v>1</v></c></row>");
+        assertEq(((4, 5), (511, 511)), others(x, (0,), {"header_row": 1}));
+        # they do not count for the limit of cells
+        assertEq(((4, 5), (511, 511)), others(x, (0,), {"header_row": 1, "max_cells": 1}));
+
+        # as many cells as allowed: the header row and the other columns do not count; the layout counts all columns,
+        # but not the rows that have only a format
+        x = xlsxRows("<row><c><v>1</v></c><c><v>1</v></c></row><row><c><v>1</v></c><c><v>1</v></c></row><row>"
+            "<c><v>1</v></c></row><row><c/><c><v>1</v></c></row><row><c s=\"1\"/><c s=\"1\"/></row>");
+        assertEq(3, choose(x, (0,), {"max_cells": 2}).row_count);
+        assertThrows("SPREADSHEET-STRICT-ERROR", \choose(), (x, (0,), {"max_cells": 1}));
+        assertEq((4, 2), (SpreadsheetProfileDataProvider::readSheetLayout(x).row_count,
+            SpreadsheetProfileDataProvider::readSheetLayout(x).column_count));
+
+        # after column 512, also a formula without a result refuses the workbook; an empty string does not
+        foreach hash<auto> i in ({
+            "xlsx": xlsxRows("<row><c><v>1</v></c></row><row><c r=\"SS2\"><f>1+1</f></c></row>"),
+            "ods": ods(odsRow(odsNum("1") + "<table:table-cell table:number-columns-repeated=\"511\"/>"
+                "<table:table-cell table:formula=\"of:=1\"/>")),
+        }.pairIterator()) {
+            try {
+                choose(i.value, (0,));
+                fail(i.key + " is not refused");
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq({"reason": "limit", "limit": "max_columns", "max": 512}, ex.arg, i.key);
+            }
+        }
+        assertEq((), others(ods(odsRow(odsNum("1") + odsText("", "table:number-columns-repeated=\"16383\""))), (0,)));
+
+        # without a choice, no column is left out
+        assertNothing(read(xlsxRows(xhead)).other_columns);
+        assertEq(<StrictSheetRange>{"first": 1, "last": 1}, choose(xlsxRows(xhead + "<row><c/><c><v>0</v></c></row>"),
+            (0, 2)).other_columns[0], "type");
+    }
+
+    testInvalidColumns() {
+        binary x = xlsxRows("<row><c><v>1</v></c></row>");
+        # the errors of the choice itself, and not of the reader that gets it
+        string desc = "a column must be|a range of columns|is given twice|columns can be chosen";
+        foreach list<auto> columns in ((), (-1,), (512,), ("0",), (1.0,), (NOTHING,), (1, 1),
+            ({"first": 1, "last": 3}, 2), ({"first": 3, "last": 1},), ({"first": 3, "last": 1}, 5), ({"first": 0},),
+            ({"first": 1, "last": 3}, {"first": 2, "last": 4}),
+            ({"last": 0},),
+            ({"first": 0, "last": 512},),
+            ({"first": 0, "last": 100},), ({"first": 0, "last": 1, "step": 1},), ({"first": -1, "last": 1},),
+            ({"first": 0, "last": 9223372036854775807},), ({"first": 0, "last": 98}, 200, 201), ((0, 1),)) {
+            assertThrows("SPREADSHEET-OPTION-ERROR", desc, \choose(), (x, columns), sprintf("%y", columns));
+        }
+        # a lower limit of columns counts for the choice
+        assertThrows("SPREADSHEET-OPTION-ERROR", desc, \choose(), (x, (0, 1), {"max_columns": 1}), "max_columns");
+        assertEq(1, choose(x, (400,) + 0, {"max_columns": 2}).column_count);
+        assertEq(1, choose(x, ({"first": 0, "last": 0},)).column_count, "a range of one");
+    }
+
+    private hash<StrictSheetHeadings> headings(binary data, *hash<auto> limits) {
+        return SpreadsheetProfileDataProvider::readSheetHeadings(data, NOTHING, limits);
+    }
+
+    # returns the argument of a refusal of the headings
+    private auto headingsRefused(binary data, *hash<auto> limits) {
+        try {
+            headings(data, limits);
+        } catch (hash<ExceptionInfo> ex) {
+            assertEq("SPREADSHEET-STRICT-ERROR", ex.err);
+            return ex.arg;
+        }
+    }
+
+    # the headings keep only the shared strings of the header row, and the layout keeps none
+    testSharedStrings() {
+        hash<auto> opts = {"strings": "<si><t>before</t></si><si><t></t></si><si><r><t>two </t></r><r><t>runs</t></r>"
+            "</si><si><t>data</t></si><si><t>last_x000A_</t></si>"};
+        code cell = string sub (string ref, auto i) {
+            return sprintf("<c r=\"%s\" t=\"s\"><v>%s</v></c>", ref, i.toString());
+        };
+        # the header row has the strings in another order, one of them twice, and an empty one
+        string xml = "<row r=\"2\">" + cell("A2", 0) + "</row><row r=\"4\">" + cell("A4", 4) + cell("B4", 2)
+            + cell("C4", 1) + cell("D4", " 4 ") + "<c r=\"E4\"><v>1</v></c></row><row r=\"5\">" + cell("F5", 3)
+            + cell("G5", 1) + "</row>";
+        binary x = xlsxRows(xml, opts);
+        assertEq(({"col": 0, "value": "last\n"}, {"col": 1, "value": "two runs"}, {"col": 3, "value": "last\n"},
+            {"col": 4, "value": 1.0}), headings(x, {"header_row": 3}).cells, "headings");
+        assertEq(({"col": 0, "value": "before"},), headings(x, {"header_row": 1}).cells, "another row");
+        foreach int row in (0, 2, 4000) {
+            assertEq((), headings(x, {"header_row": row}).cells, "no row " + row);
+        }
+        # rows without a position
+        assertEq(({"col": 0, "value": "data"},), headings(xlsxRows("<row/><row>" + cell("A2", 3) + "</row>", opts),
+            {"header_row": 1}).cells, "rows without a position");
+        # an empty string is no content
+        hash<StrictSheetLayout> l = layout(x);
+        assertEq((5, 6), (l.row_count, l.column_count), "layout");
+
+        # a string that the workbook does not have
+        foreach auto i in (5, -1, "x", "", 2147483648) {
+            binary bad = xlsxRows("<row>" + cell("A1", i) + "</row>", opts);
+            if (i === "") {
+                assertEq((), headings(bad).cells, "no index");
+                assertEq(0, layout(bad).row_count, "no index");
+                continue;
+            }
+            assertThrows("SPREADSHEET-FORMAT-ERROR", "does not have", \headings(), bad, "headings: " + i);
+            assertThrows("SPREADSHEET-FORMAT-ERROR", "does not have", \layout(), bad, "layout: " + i);
+        }
+        # the largest index there can be is refused in the same way, without memory for it
+        binary largest = xlsxRows("<row>" + cell("A1", 2147483646) + "</row>", opts);
+        assertThrows("SPREADSHEET-FORMAT-ERROR", "does not have", \headings(), largest, "headings: largest index");
+        assertThrows("SPREADSHEET-FORMAT-ERROR", "does not have", \layout(), largest, "layout: largest index");
+        # an element of an extension that has the name of a row is no row
+        binary other_row = xlsx("<sheetViews><sheetView workbookViewId=\"0\"><extLst><ext uri=\"x\">"
+            "<row r=\"1\"/></ext></extLst></sheetView></sheetViews><sheetData><row r=\"1\">" + cell("A1", 0)
+            + cell("B1", 3) + "</row></sheetData>", opts);
+        assertEq(({"col": 0, "value": "before"}, {"col": 1, "value": "data"}), headings(other_row).cells, "extension");
+        assertEq((1, 2), (layout(other_row).row_count, layout(other_row).column_count), "extension: layout");
+        # it does not move the rows without a number either
+        binary moved = xlsx("<sheetViews><sheetView workbookViewId=\"0\"><extLst><ext uri=\"x\"><row/></ext></extLst>"
+            "</sheetView></sheetViews><sheetData><row><c t=\"s\"><v>3</v></c></row><row><c t=\"s\"><v>0</v></c></row>"
+            "</sheetData>", opts);
+        assertEq(({"col": 0, "value": "before"},), headings(moved, {"header_row": 1}).cells, "extension: second row");
+        # only the shared strings of the header row are looked at twice: an invalid cell in it is refused as ever
+        assertThrows("SPREADSHEET-FORMAT-ERROR", "row 0, column 1", \headings(),
+            xlsxRows("<row>" + cell("A1", 0) + "<c><v>x</v></c></row>", opts));
+        # only the header row matters for the headings
+        assertEq(1, headings(xlsxRows("<row>" + cell("A1", 0) + "</row><row>" + cell("A2", 99) + "</row>", opts))
+            .cells.size());
+    }
+
+    testHeadings() {
+        # names stay as they are, errors are told, and other rows are not looked at
+        hash<string, binary> books = {
+            "xlsx": xlsxRows("<row><c><v>x</v></c></row><row r=\"3\"><c t=\"str\"><v> A </v></c><c r=\"C3\" "
+                "t=\"str\"><v> A </v></c><c><f>A1</f><v>5</v></c></row><row r=\"4\"><c><v>y</v></c></row>"),
+            "ods": ods(odsRow(odsNum("x")) + odsRow("<table:table-cell/>") + odsRow("<table:table-cell "
+                "office:value-type=\"string\" office:string-value=\" A \"/><table:table-cell/><table:table-cell "
+                "office:value-type=\"string\" office:string-value=\" A \"/>" + odsNum("5",
+                "table:formula=\"of:=1\"")) + odsRow(odsNum("y"))),
+        };
+        foreach hash<auto> i in (books.pairIterator()) {
+            assertEq(<StrictSheetHeadings>{"format": i.key, "name": "Data", "row": 2, "column_count": 4, "cells": (
+                {"col": 0, "value": " A "}, {"col": 2, "value": " A "}, {"col": 3, "error": "formula",
+                    "cached_value": 5.0})}, headings(i.value, {"header_row": 2}), i.key);
+            assertThrows("SPREADSHEET-FORMAT-ERROR", \headings(), (i.value, {"header_row": 3}), i.key
+                + ": invalid row");
+            hash<StrictSheetHeadings> h = headings(i.value, {"header_row": 1});
+            assertEq((1, 0, ()), (h.row, h.column_count, h.cells), i.key + ": blank row");
+            assertEq(0, headings(i.value, {"header_row": 100}).column_count, i.key + ": after the last row");
+        }
+        # a row that is repeated is read once, and a formula of a row before gives its cells
+        assertEq(1, headings(ods(odsRow(odsNum("1"), "table:number-rows-repeated=\"1000000\"")), {"header_row": 9})
+            .cells.size());
+        assertEq(({"col": 0, "value": "a"},), headings(ods(odsRow(odsText("a"),
+            "table:number-rows-repeated=\"1000000\"")), {"header_row": 9}).cells, "a text counts once");
+        assertEq("formula", headings(xlsxRows("<row><c><f t=\"array\" ref=\"A1:A2\">B1:B2</f><v>1</v></c></row><row><c>"
+            "<v>2</v></c></row>"), {"header_row": 1}).cells[0].error);
+
+        # 512 columns
+        assertEq(512, headings(xlsxRows("<row>" + strmul("<c><v>1</v></c>", 512) + "</row>")).column_count);
+        assertEq({"reason": "limit", "limit": "max_columns", "max": 512},
+            headingsRefused(xlsxRows("<row>" + strmul("<c><v>1</v></c>", 513) + "</row>")));
+        assertEq({"reason": "limit", "limit": "max_columns", "max": 2},
+            headingsRefused(xlsxRows("<row>" + strmul("<c><v>1</v></c>", 3) + "</row>"), {"max_columns": 2}));
+
+        # 64 KiB in UTF-8, not characters: ž has two bytes, € three
+        string text = strmul("ž", 16384) + strmul("a", 32768);
+        foreach string format in ("xlsx", "ods") {
+            code book = binary sub (string t) {
+                return format == "xlsx" ? xlsxRows("<row><c t=\"str\"><v>" + t + "</v></c><c><v>1</v></c></row>")
+                    : ods(odsRow(odsText(t) + odsNum("1")));
+            };
+            assertEq(2, headings(book(text)).cells.size(), format + ": 64 KiB");
+            assertEq({"reason": "limit", "limit": "max_heading_size", "max": 65536}, headingsRefused(book(text + "a")),
+                format + ": one byte more");
+            assertEq(NOTHING, headingsRefused(book("€"), {"max_heading_size": 3}), format + ": three bytes");
+            assertEq("max_heading_size", headingsRefused(book("€"), {"max_heading_size": 2}).limit, format);
+        }
+        # the texts of all cells together, also of errors and results
+        binary several = xlsxRows("<row><c t=\"str\"><v>ab</v></c><c t=\"e\"><v>#N/A</v></c><c t=\"str\"><f>A1</f>"
+            "<v>abc</v></c></row>");
+        assertEq(NOTHING, headingsRefused(several, {"max_heading_size": 9}));
+        assertEq("max_heading_size", headingsRefused(several, {"max_heading_size": 8}).limit);
+
+        foreach hash<auto> limits in ({"max_rows": 1}, {"max_cells": 1}, {"max_columns": 513},
+            {"max_heading_size": 65537}, {"max_heading_size": 0}, {"header_row": -1}) {
+            assertThrows("SPREADSHEET-OPTION-ERROR", \headings(), (several, limits), sprintf("%y", limits));
+        }
+    }
+
+    private hash<StrictSheetLayout> layout(binary data, *hash<auto> limits) {
+        return SpreadsheetProfileDataProvider::readSheetLayout(data, NOTHING, limits);
+    }
+
+    testLayout() {
+        # rows 2, 3 and 5 and columns 2 to 4 are hidden; the last cell with a value is E6; formats count nowhere
+        string xrows = "<row><c><v>1</v></c></row><row hidden=\"1\"/><row hidden=\"1\"/><row r=\"5\" hidden=\"1\"/>"
+            "<row><c r=\"E6\"><v>1</v></c><c s=\"1\"/></row><row r=\"8\"><c s=\"1\"/></row><row r=\"9\" hidden=\"1\"/>";
+        string hidden = odsRow("<table:table-cell/>", "table:visibility=\"collapse\"");
+        hash<string, binary> books = {
+            "xlsx": xlsx("<cols><col min=\"2\" max=\"3\" hidden=\"1\"/><col min=\"4\" max=\"4\" hidden=\"1\"/>"
+                "<col min=\"9\" max=\"9\" hidden=\"1\"/></cols><sheetData>" + xrows + "</sheetData><mergeCells>"
+                "<mergeCell ref=\"C3:D4\"/><mergeCell ref=\"D1:Z1\"/><mergeCell ref=\"A1:B9\"/>"
+                "<mergeCell ref=\"F1:G1\"/><mergeCell ref=\"A7:B7\"/></mergeCells>"),
+            "ods": ods("<table:table-column/><table:table-column table:visibility=\"collapse\" "
+                "table:number-columns-repeated=\"2\"/><table:table-column table:visibility=\"filter\"/>"
+                "<table:table-column table:number-columns-repeated=\"4\"/><table:table-column "
+                "table:visibility=\"collapse\"/>"
+                + odsRow(odsNum("1", "table:number-rows-spanned=\"9\" table:number-columns-spanned=\"2\"")
+                    + "<table:covered-table-cell table:number-columns-repeated=\"2\"/><table:table-cell "
+                    "table:number-columns-spanned=\"23\"/><table:covered-table-cell/><table:table-cell "
+                    "table:number-columns-spanned=\"2\"/>")
+                + odsRow("<table:table-cell/>", "table:visibility=\"collapse\"")
+                + odsRow("<table:table-cell table:number-columns-repeated=\"2\"/><table:table-cell "
+                    "table:number-rows-spanned=\"2\" table:number-columns-spanned=\"2\"/>",
+                    "table:visibility=\"filter\"")
+                + odsRow("<table:table-cell/>") + hidden
+                + odsRow("<table:table-cell table:number-columns-repeated=\"4\"/>" + odsNum("1"))
+                + odsRow("<table:table-cell table:number-columns-spanned=\"2\"/>") + odsRow("<table:table-cell/>")
+                + hidden),
+        };
+        foreach hash<auto> i in (books.pairIterator()) {
+            assertEq(<StrictSheetLayout>{
+                "format": i.key, "name": "Data", "row_count": 6, "column_count": 5,
+                "hidden_rows": (<StrictSheetRange>{"first": 1, "last": 2}, <StrictSheetRange>{"first": 4, "last": 4}),
+                "more_hidden_rows": False,
+                "hidden_columns": (<StrictSheetRange>{"first": 1, "last": 3},),
+                "more_hidden_columns": False,
+                "merged": (
+                    <TabularCellRange>{"first_row": 0, "last_row": 8, "first_col": 0, "last_col": 1},
+                    <TabularCellRange>{"first_row": 0, "last_row": 0, "first_col": 3, "last_col": 25},
+                    <TabularCellRange>{"first_row": 2, "last_row": 3, "first_col": 2, "last_col": 3},
+                ),
+                "more_merged": False,
+            }, layout(i.value), i.key);
+        }
+
+        # the bounds are those of the file formats
+        hash<StrictSheetLayout> l = layout(xlsxRows("<row r=\"1048576\"><c r=\"XFD1048576\"><v>1</v></c></row>"));
+        assertEq((1048576, 16384), (l.row_count, l.column_count), "xlsx");
+        string last = "table:number-rows-repeated=\"1048576\"";
+        l = layout(ods(odsRow(odsNum("1", "table:number-columns-repeated=\"16384\""), last)));
+        assertEq((1048576, 16384), (l.row_count, l.column_count), "ods");
+        foreach list<string> i in (("max_rows", odsNum("1"), "1048577"), ("max_columns",
+            odsNum("1", "table:number-columns-repeated=\"16385\""), "1")) {
+            try {
+                layout(ods(odsRow(i[1], "table:number-rows-repeated=\"" + i[2] + "\"")));
+                fail(i[0] + " is not refused");
+            } catch (hash<ExceptionInfo> ex) {
+                assertEq({"reason": "limit", "limit": i[0], "max": i[0] == "max_rows" ? 1048576 : 16384}, ex.arg);
+            }
+        }
+        # blank worksheets, with hidden rows and merged ranges that no cell touches
+        l = layout(xlsx("<sheetData><row hidden=\"1\"/></sheetData><mergeCells>"
+            "<mergeCell ref=\"A1:B1\"/></mergeCells>"));
+        assertEq((0, 0, (), (), ()), (l.row_count, l.column_count, l.hidden_rows, l.hidden_columns, l.merged), "blank");
+
+        # the same counts as the reader of the cells: errors, formulas with an empty result, and empty texts
+        foreach hash<auto> i in ({
+            "xlsx error": xlsxRows("<row><c><v>1</v></c></row><row><c r=\"B2\" t=\"e\"><v>#N/A</v></c></row>"),
+            "xlsx formula": xlsxRows("<row><c r=\"C1\" t=\"str\"><f>A1</f><v></v></c><c t=\"str\"><v></v></c></row>"),
+            "xlsx array": xlsxRows("<row><c t=\"str\"><f t=\"array\" ref=\"A1:C1\">D1:F1</f><v>a</v></c><c t=\"str\">"
+                "<v></v></c><c t=\"str\"><v></v></c><c t=\"str\"><v></v></c></row>"),
+            "ods empty": ods(odsRow(odsNum("1") + "<table:table-cell office:value-type=\"string\"/>")),
+            "ods array": ods(odsRow(odsText("a", "table:formula=\"of:=1\" table:number-matrix-columns-spanned=\"3\" "
+                "table:number-matrix-rows-spanned=\"2\"") + "<table:table-cell office:value-type=\"string\" "
+                "table:number-columns-repeated=\"9\"/>") + odsRow("<table:table-cell office:value-type=\"string\" "
+                "table:number-columns-repeated=\"9\"/>", "table:number-rows-repeated=\"5\"")),
+            "ods arrays of four rows and of two": ods(odsRow((map odsText("a", "table:formula=\"of:=1\" "
+                "table:number-matrix-columns-spanned=\"1\" table:number-matrix-rows-spanned=\"" + $1 + "\""), (4, 2))
+                .join("")) + odsRow("<table:table-cell office:value-type=\"string\" "
+                "table:number-columns-repeated=\"2\"/>", "table:number-rows-repeated=\"5\"")),
+        }.pairIterator()) {
+            hash<StrictSheetGrid> grid = read(i.value);
+            l = layout(i.value);
+            assertEq((grid.row_count + 1, grid.column_count), (l.row_count, l.column_count), i.key);
+        }
+
+        # the same refusals as the other functions
+        assertThrows("SPREADSHEET-FORMAT-ERROR", \layout(), xlsxRows("<row><c><v>x</v></c></row>"), "an invalid cell");
+        assertThrows("SPREADSHEET-STRICT-ERROR", "sheet_not_found|no worksheet", sub () {
+            SpreadsheetProfileDataProvider::readSheetLayout(books.xlsx, "Other");
+        });
+        assertThrows("SPREADSHEET-STRICT-ERROR", "max_size", \layout(), (books.xlsx, {"max_size": 10}));
+        foreach string limit in ("max_rows", "max_columns", "max_cells", "header_row", "max_heading_size") {
+            assertThrows("SPREADSHEET-OPTION-ERROR", \layout(), (books.xlsx, {limit: 1}), limit);
+        }
+    }
+
+    testLayoutRanges() {
+        # each second row is hidden, and has a merged range
+        code rows = binary sub (int count) {
+            string xml = (map sprintf("<row r=\"%d\"%s><c><v>1</v></c></row>", $1 + 1, $1 % 2 ? " hidden=\"1\"" : ""),
+                xrange(0, count * 2 + 1)).join("");
+            # not in the order of the positions
+            string ranges = (map sprintf("<mergeCell ref=\"A%d:B%d\"/>", $1 * 2, $1 * 2), xrange(count, 0)).join("");
+            return xlsx("<sheetData>" + xml + "</sheetData><mergeCells>" + ranges + "</mergeCells>");
+        };
+        hash<StrictSheetLayout> l = layout(rows(1000));
+        assertEq((1000, False, 1000, False), (l.hidden_rows.size(), l.more_hidden_rows, l.merged.size(),
+            l.more_merged));
+        l = layout(rows(1001));
+        assertEq((1000, True, 1000, True), (l.hidden_rows.size(), l.more_hidden_rows, l.merged.size(), l.more_merged));
+        assertEq(<StrictSheetRange>{"first": 1999, "last": 1999}, l.hidden_rows[999], "the first ones");
+        assertEq((1, 1999), (l.merged[0].first_row, l.merged[999].first_row), "the first ones in order");
+
+        # hidden columns
+        string cols = (map sprintf("<col min=\"%d\" max=\"%d\" hidden=\"1\"/>", $1 * 2, $1 * 2),
+            xrange(1, 1002)).join("");
+        l = layout(xlsx("<cols>" + cols + "</cols><sheetData><row><c r=\"XFD1\"><v>1</v></c></row></sheetData>"));
+        assertEq((1000, True, 1), (l.hidden_columns.size(), l.more_hidden_columns, l.hidden_columns[0].first));
+
+        # columns that are not in order, one within others, and hidden columns after the last cell
+        l = layout(xlsx("<cols><col min=\"7\" max=\"20\" hidden=\"1\"/><col min=\"2\" max=\"4\" hidden=\"1\"/>"
+            "<col min=\"3\" max=\"3\" hidden=\"1\"/></cols><sheetData><row><c r=\"H1\"><v>1</v></c></row>"
+            "</sheetData>"));
+        assertEq((<StrictSheetRange>{"first": 1, "last": 3}, <StrictSheetRange>{"first": 6, "last": 7}),
+            l.hidden_columns);
+
+        # repeats of merged ranges: two in each of a million rows, in the order of the positions
+        string cell = odsNum("1", "table:number-columns-spanned=\"2\"") + "<table:covered-table-cell/>";
+        l = layout(ods(odsRow(cell + cell, "table:number-rows-repeated=\"1000000\"")));
+        assertEq((1000000, 1000, True), (l.row_count, l.merged.size(), l.more_merged));
+        assertEq(((0, 0), (0, 2), (1, 0), (499, 2)), (map ($1.first_row, $1.first_col), (l.merged[0], l.merged[1],
+            l.merged[2], l.merged[999])));
+        # rows that are hidden together are one range
+        l = layout(ods(odsRow(odsNum("1"), "table:number-rows-repeated=\"500000\" table:visibility=\"collapse\"")
+            + odsRow(odsNum("1"), "table:number-rows-repeated=\"500000\" table:visibility=\"filter\"")));
+        assertEq((<StrictSheetRange>{"first": 0, "last": 999999},), l.hidden_rows);
+    }
+
+    testOptions() {
+        binary x = xlsxRows("<row><c><v>1</v></c></row>");
+        foreach hash<auto> limits in (
+            {"max_size": 32 * 1024 * 1024 + 1}, {"max_uncompressed_size": 128 * 1024 * 1024 + 1}, {"max_rows": 10001},
+            {"max_cells": 0}, {"max_cells": 1000001}, {"max_heading_size": 10},
+            {"max_columns": 101}, {"max_size": 0}, {"max_uncompressed_size": 0}, {"max_rows": 0}, {"max_columns": -1},
+            {"header_row": -1}, {"header_row": 1048576}, {"max_rows": "10"}, {"max_rows": 1.5}, {"max_row": 1},
+        ) {
+            assertThrows("SPREADSHEET-OPTION-ERROR", \read(), (x, NOTHING, limits), sprintf("%y", limits));
+        }
+        assertEq(0, read(x, NOTHING, {"max_size": 32 * 1024 * 1024, "max_uncompressed_size": 128 * 1024 * 1024,
+            "max_rows": 10000, "max_columns": 100, "max_cells": 1000000, "header_row": 0}).row_count,
+            "the largest limits");
+        assertEq(0, read(x, NOTHING, {"max_rows": NOTHING}).row_count, "a limit without a value is the default");
+
+        # a lower ceiling of the host counts
+        hash<SpreadsheetLimitInfo> old = SpreadsheetLimitCeilings::get();
+        on_exit SpreadsheetLimitCeilings::set(old);
+        SpreadsheetLimitCeilings::set(cast<hash<SpreadsheetLimitInfo>>(old + {"max_rows": 1}));
+        assertThrows("SPREADSHEET-OPTION-ERROR", \read(), (x, NOTHING, {"max_rows": 2}), "beyond the host's ceiling");
+        assertEq(1, assertRefused("limit", xlsxRows("<row r=\"3\"><c><v>1</v></c></row>"), NOTHING, NOTHING,
+            "the host's ceiling").max, "the host's ceiling is the default");
+        int size = unpackedSize(x);
+        # a ceiling between the default and the maximum of the reader
+        int between = 64 * 1024 * 1024;
+        SpreadsheetLimitCeilings::set(cast<hash<SpreadsheetLimitInfo>>(old + {"max_uncompressed_size": between}));
+        assertEq(0, read(x, NOTHING, {"max_uncompressed_size": between}).row_count, "at a ceiling of 64 MiB");
+        assertThrows("SPREADSHEET-OPTION-ERROR", \read(), (x, NOTHING, {"max_uncompressed_size": between + 1}),
+            "beyond a ceiling of 64 MiB");
+        SpreadsheetLimitCeilings::set(cast<hash<SpreadsheetLimitInfo>>(old + {"max_uncompressed_size": size}));
+        assertEq(0, read(x).row_count, "at the host's ceiling of the unpacked size");
+        assertThrows("SPREADSHEET-OPTION-ERROR", \read(), (x, NOTHING, {"max_uncompressed_size": size + 1}),
+            "beyond the host's ceiling of the unpacked size");
+        SpreadsheetLimitCeilings::set(cast<hash<SpreadsheetLimitInfo>>(old + {"max_uncompressed_size": size - 1}));
+        assertEq(size - 1, assertRefused("limit", x, NOTHING, NOTHING, "the host's ceiling of the unpacked size").max,
+            "the host's ceiling of the unpacked size is the default");
+    }
+
+    testDoctype() {
+        string row = "<row><c t=\"s\"><v>0</v></c></row>";
+        string strings = "<si><t>A</t></si>";
+        assertEq({"value": "A"}, column(read(xlsxRows(row, {"strings": strings}))).firstValue(), "without");
+        foreach string part in ("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels",
+            "xl/worksheets/sheet1.xml", "xl/sharedStrings.xml", "xl/styles.xml") {
+            assertThrows("SPREADSHEET-FORMAT-ERROR", \read(), xlsxRows(row, {"strings": strings, "doctype": part}),
+                part);
+        }
+        code content = binary sub (string doctype) {
+            return SpreadsheetTestHelper::createZip({
+                "mimetype": OdsMime,
+                "content.xml": Xml + doctype + "<office:document-content "
+                    "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
+                    "xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" "
+                    "xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\"><office:body><office:spreadsheet>"
+                    "<table:table table:name=\"Data\">" + odsRow(odsText("A")) + "</table:table></office:spreadsheet>"
+                    "</office:body></office:document-content>",
+            });
+        };
+        assertEq({"value": "A"}, column(read(content(""))).firstValue(), "ods: without");
+        assertThrows("SPREADSHEET-FORMAT-ERROR", \read(), content("<!DOCTYPE x>"), "ods: content.xml");
+    }
+
+    # recent Java versions allow 100000 characters written as "&amp;" or "&lt;" in one part by default
+    testEntities() {
+        list<string> texts;
+        list<string> xml;
+        for (int i = 0; i < 1700; ++i) {
+            push texts, i.toString() + strmul("&", 32) + strmul("<", 32);
+            push xml, i.toString() + strmul("&amp;", 32) + strmul("&lt;", 32);
+        }
+        hash<string, binary> books = {
+            "text in the cells": xlsxRows(foldl $1 + $2, (map "<row><c t=\"inlineStr\"><is><t>" + $1
+                + "</t></is></c></row>", xml)),
+            "shared strings": xlsxRows((foldl $1 + $2, (map sprintf("<row><c t=\"s\"><v>%d</v></c></row>", $#), xml)),
+                {"strings": foldl $1 + $2, (map "<si><t>" + $1 + "</t></si>", xml)}),
+            "ods": ods(foldl $1 + $2, (map odsRow(odsText($1)), xml)),
+        };
+        foreach hash<auto> i in (books.pairIterator()) {
+            assertEq(texts, (map $1.cells[0].value, read(i.value).rows), i.key);
+            # the limit of the reader applies
+            assertThrows("SPREADSHEET-STRICT-ERROR", "max_uncompressed_size", \read(),
+                (i.value, NOTHING, {"max_uncompressed_size": 500000}), i.key + ": limit");
+        }
+    }
+
+    testInvalid() {
+        hash<string, binary> data = {
+            "empty data": binary(),
+            "text": binary("a,b\n1,2\n"),
+            "an .xls workbook": SpreadsheetTestHelper::createWorkbook(True),
+            "another archive": SpreadsheetTestHelper::createOtherZip(),
+            "XML that ends early": xlsxRows("<row><c><v>1</v></c>"),
+            "a DOCTYPE": xlsx("", {"styles": "<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/hostname\">]><x>&e;</x>"}),
+            "a number that is none": xlsxRows("<row><c><v>1,5</v></c></row>"),
+            "a boolean that is none": xlsxRows("<row><c t=\"b\"><v>2</v></c></row>"),
+            "a string that is missing": xlsxRows("<row><c t=\"s\"><v>7</v></c></row>"),
+            "a format that is missing": xlsxRows("<row><c s=\"99\"><v>7</v></c></row>"),
+            "a type that is unknown": xlsxRows("<row><c t=\"q\"><v>7</v></c></row>"),
+            "a date that is none": xlsxRows("<row><c t=\"d\"><v>2024-02-30</v></c></row>"),
+            "rows out of order": xlsxRows("<row r=\"2\"/><row r=\"1\"/>"),
+            "a row twice": xlsxRows("<row r=\"1\"/><row r=\"1\"/>"),
+            "a cell twice": xlsxRows("<row><c r=\"A1\"><v>1</v></c><c r=\"A1\"><v>2</v></c></row>"),
+            "a cell of another row": xlsxRows("<row r=\"1\"><c r=\"A2\"><v>1</v></c></row>"),
+            "a reference that is none": xlsxRows("<row r=\"1\"><c r=\"1A\"><v>1</v></c></row>"),
+            "a merged range that is none": xlsx("<sheetData/><mergeCells><mergeCell ref=\"A1:\"/></mergeCells>"),
+            "ods: a number that is none": ods(odsRow(odsNum("1,5"))),
+            "ods: a boolean that is none": ods(odsRow("<table:table-cell office:value-type=\"boolean\" "
+                "office:boolean-value=\"yes\"/>")),
+            "ods: a type without a value": ods(odsRow("<table:table-cell office:value-type=\"float\"/>")),
+            "ods: a type that is unknown": ods(odsRow("<table:table-cell office:value-type=\"q\" "
+                "office:value=\"1\"/>")),
+            "ods: a time that is none": ods(odsRow("<table:table-cell office:value-type=\"time\" "
+                "office:time-value=\"1:00\"/>")),
+        };
+        foreach hash<auto> i in (data.pairIterator()) {
+            assertThrows("SPREADSHEET-FORMAT-ERROR", \read(), i.value, i.key);
+        }
+
+        # the position of a cell that is not valid
+        *hash<auto> arg;
+        try {
+            read(xlsxRows("<row r=\"3\"><c r=\"B3\" t=\"b\"><v>2</v></c></row>"));
+        } catch (hash<ExceptionInfo> ex) {
+            arg = ex.arg;
+        }
+        assertEq({"row": 2, "col": 1}, arg, "position");
+    }
+
+    testNoContent() {
+        string secret = "PAYROLL-4711";
+        foreach hash<auto> i in ({
+            "a number": xlsxRows("<row><c><v>" + secret + "</v></c></row>"),
+            "a boolean": xlsxRows("<row><c t=\"b\"><v>" + secret + "</v></c></row>"),
+            "a string index": xlsxRows("<row><c t=\"s\"><v>" + secret + "</v></c></row>"),
+            "a date": xlsxRows("<row><c t=\"d\"><v>" + secret + "</v></c></row>"),
+            "a reference": xlsxRows("<row r=\"" + secret + "\"/>"),
+            "an entity": xlsxRows("<row><c><v>&" + secret + ";</v></c></row>"),
+            "ods: a number": ods(odsRow(odsNum(secret))),
+            "ods: a date": ods(odsRow("<table:table-cell office:value-type=\"date\" office:date-value=\"" + secret
+                + "\"/>")),
+            "ods: a count": ods(odsRow(odsNum("1", "table:number-columns-repeated=\"" + secret + "\""))),
+        }.pairIterator()) {
+            *hash<ExceptionInfo> err;
+            try {
+                read(i.value);
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex;
+            }
+            assertEq("SPREADSHEET-FORMAT-ERROR", err.err, i.key + ": refused");
+            assertFalse(sprintf("%y %y %y", err.desc, err.arg, err.next).find(secret) >= 0,
+                i.key + ": not in the error");
+        }
+    }
+
+    testSandboxed() {
+        if (get_module_hash().jni.info.uncontrolled_api_enforcement) {
+            testSkip("this jni module enforces qore#7832 step 1 without library-module relief");
+        }
+        SandboxManager mgr();
+        mgr.setFilesystemDefaultPolicy(False);
+        mgr.setNetworkDefaultPolicy(False);
+        Program p(PO_NEW_STYLE | PO_NO_FILESYSTEM | PO_NO_NETWORK | PO_NO_EXTERNAL_PROCESS);
+        p.setSandboxManager(mgr);
+        p.parse("
+%requires SpreadsheetDataProvider
+hash<auto> sub read_sheet(binary data) {
+    return SpreadsheetProfileDataProvider::readStrictSheetGrid(data, 'Data', {'max_size': 5 * 1024 * 1024});
+}
+", "sandboxed-strict-sheet");
+        foreach hash<auto> i in ({
+            "xlsx": xlsxRows("<row><c><v>1</v></c></row>"),
+            "ods": ods(odsRow(odsNum("1"))),
+        }.pairIterator()) {
+            hash<StrictSheetGrid> expected = read(i.value);
+            assertEq(({"row": 0, "cells": ({"col": 0, "value": 1.0},)},), expected.rows, i.key + ": direct");
+            assertEq(expected, p.callFunction("read_sheet", i.value), i.key + ": sandboxed");
+        }
+    }
+}
