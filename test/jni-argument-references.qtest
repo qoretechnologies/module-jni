@@ -1,0 +1,72 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# Java can free the arguments of a call when the call has returned, also on a thread that Java did not start
+# (qore#10443): test/jni-argument-references-child.q makes the calls in a child process with a small Java heap
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+%requires QUnit
+
+%module-cmd(jni) add-relative-classpath ./qore-jni-test.jar
+%module-cmd(jni) import java.lang.System
+%module-cmd(jni) import java.util.ArrayList
+%module-cmd(jni) import org.qore.jni.test.ValueTypeMapping
+
+%exec-class JniArgumentReferencesTest
+
+class JniArgumentReferencesTest inherits QUnit::Test {
+    private {
+        #! the Java heap of the child: less than the 120 MiB that the arguments of one kind of call have
+        const HeapOption = "-Xmx96m";
+    }
+
+    constructor() : Test("jni-argument-references", "1.0", \ARGV) {
+        addTestCase("the arguments of finished calls can be freed", \heapTest());
+        addTestCase("an argument that Java keeps", \keptTest());
+        set_return_value(main());
+    }
+
+    heapTest() {
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "QORE_JNI_JVM_ARGS=%s %s -b --enable-debug%s %s 2>&1", HeapOption, shellQuote(QORE_ARGV[0]),
+            # the child has the execution mode of this process
+            (map " " + shellQuote($1), QORE_ARGV, $1 =~ /^--(exec-mode|jit-ir-threshold|jit-jit-threshold)=/).join(""),
+            shellQuote(get_script_dir() + "jni-argument-references-child.q"));
+        int rc;
+        string out = backquote(cmd, \rc);
+        if (m_options.verbose > 2) {
+            printf("rc %d\n%s\n", rc, out);
+        }
+        assertEq(0, rc, out);
+        assertRegex("(^|\n)end\n", out, "the child ran to its end");
+        list<string> kinds = ("static method", "constructor", "method of an object", "variable arguments", "binary",
+            "jni::invoke()", "array", "map", "list", "Java closure", "field", "static field", "callback",
+            "exception in a method", "exception in a constructor");
+        assertEq((map sprintf("result: %s: ok", $1), kinds), (select out.split("\n"), $1 =~ /^result: /));
+    }
+
+    keptTest() {
+        # an object that Java refers to stays when the call has returned; System.gc() returns when the collection is
+        # complete
+        ArrayList l();
+        for (int i = 0; i < 10; ++i) {
+            l.add("value " + i);
+        }
+        ValueTypeMapping obj();
+        obj.fieldString = "kept";
+        System::gc();
+        assertEq(10, l.size());
+        assertEq("value 0", l.get(0));
+        assertEq("value 9", l.get(9));
+        assertEq("kept", obj.fieldString);
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+}

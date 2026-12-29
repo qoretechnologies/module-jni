@@ -977,30 +977,52 @@ static int save_object(Env& env, const QoreValue& rv, QoreProgram* pgm, Exceptio
     return save_object_thread(env, rv, pgm, xsink);
 }
 
+//! QoreJavaApi.initQore0(): makes the global Java context Program the context of a thread that has none
+/** Java's QoreJavaApi.initQore() calls it when the thread has no class loader context (QoreURLClassLoader.getProgramPtr()
+    throws): a thread that Java started with no context to inherit, or one whose context Java code cleared with the
+    public QoreURLClassLoader.clearCurrentContext() or clearContext().  This happens in a process that Java started
+    (where the module bootstraps the Qore library) and in a process that Qore started alike (qore#9419): in both, the
+    system class loader (Globals::syscl) is a QoreURLClassLoader whose Program is the global Java context Program; it
+    is made the thread's context, and the Program is returned for initQore() to set as the context's Program.
+
+    The global Java context Program is a trusted Program, which no sandbox governs: code that cannot reach it (code
+    that a sandbox governs, a thread that Java started once such code has called Java in the process or once the
+    strict Java thread policy has been set, Java code whose origin is not known once such code has called Java) is
+    refused here with the rule that refuses a class loader of that Program to it
+    (qore_url_classloader_get_context_program_intern(), qore#7023), before the context of the thread is changed, so
+    that such code cannot get the global Java context Program by clearing its own context (qore#9419).  This applies
+    in a process that Java started as well: there, a Java thread is refused once the policy is strict, as Java's calls
+    into Qore through the Program's pointer already were
+
+    @return the global Java context Program, or 0 with a pending Java exception
+*/
 static jlong JNICALL java_api_init_qore(JNIEnv* jenv, jobject obj) try {
-    QoreThreadAttachHelper attach_helper;
     Env env(jenv);
+    QoreThreadAttachHelper attach_helper;
     try {
         attach_helper.attach();
-        assert(Globals::syscl);
-        assert(Globals::bootstrap);
-        // set current classloader
-        env.callVoidMethod(Globals::syscl, Globals::methodQoreURLClassLoaderSetContext, nullptr);
-        // the Program is held while this call uses it; the pointer returned is kept by the Java context
-        // (QoreURLClassLoader), as the pointer of each Program with jni data is
-        JniContextProgramHolder ctx_holder;
-        QoreProgram* pgm = Globals::getJavaContextProgram(ctx_holder);
-        if (!pgm) {
-            // no global context Program exists during the module's shutdown
-            jni_throw_runtime_exception(*env, "the jni module is being shut down; no Program context is "
-                "available");
-            return 0;
-        }
-        return reinterpret_cast<jlong>(pgm);
     } catch (Exception& e) {
         jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
         return 0;
     }
+    // the system class loader exists in a process that Qore started as well as in one that Java started; the latter
+    // (Globals::bootstrap) is not required (qore#9419)
+    assert(Globals::syscl);
+    // the Program is held while this call uses it; the pointer returned is kept by the Java context
+    // (QoreURLClassLoader), as the pointer of each Program with jni data is
+    JniContextProgramHolder ctx_holder;
+    QoreProgram* pgm = Globals::getJavaContextProgram(ctx_holder);
+    if (!pgm) {
+        // no global context Program exists during the module's shutdown
+        jni_throw_runtime_exception(*env, "the jni module is being shut down; no Program context is available");
+        return 0;
+    }
+    // code that cannot reach the global context Program is refused before the thread's context is set to its class
+    // loader; the refusal is raised as a Java exception by JNI_NATIVE_CATCH (qore#9419)
+    jni_check_governed_caller_reaches(pgm);
+    // set the current classloader
+    env.callVoidMethod(Globals::syscl, Globals::methodQoreURLClassLoaderSetContext, nullptr);
+    return reinterpret_cast<jlong>(pgm);
 } JNI_NATIVE_CATCH(jenv, 0)
 
 //! Raises a Qore exception in Java for a native method; no C++ exception is raised other than std::bad_alloc

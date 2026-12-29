@@ -1,0 +1,243 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+%requires jni
+%module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+%module-cmd(jni) import java.lang.Class
+
+%exec-class JniInitQoreHostedTest
+
+#! QoreJavaApi.initQore() in a process that Qore started (qoretechnologies/qore#9419)
+/** Java code can empty the class loader context of its thread with the public
+    QoreURLClassLoader.clearCurrentContext() or QoreURLClassLoader.clearContext(); QoreJavaApi.initQore() then
+    calls its native method, which asserted that Java had started the process and so aborted a debug build of the
+    module in a process that Qore started.  The native method now makes the system class loader, whose Program is the
+    global Java context Program, the context of the thread in either kind of process.
+
+    That Program is trusted, so code that cannot reach it gets an exception instead, with the rule of the class loaders
+    of that Program (qore#7023), and the context of its thread stays empty: a Java thread whose Qore caller is not
+    known, once the strict Java thread policy is set (or once code that a sandbox governs has called Java).  Code that
+    a sandbox restricting I/O governs cannot call Java with a Qore library with the uncontrolled API restriction
+    classes (qore#7832), which refuses the call before any Java code runs; with an older library its call reaches
+    initQore(), which refuses it.  Trusted code under a sandbox that sets only limits is not sandboxed (qore#7041) and
+    gets the global Java context Program.
+
+    The test cases depend on their order: neither the strict Java thread policy, which the last one sets, nor a call
+    of Java by code that a sandbox governs, which the case of such code makes with a Qore library that lets it call
+    Java, can be undone; both restrict Java threads, so the case of Java threads of trusted code runs before them.
+*/
+class JniInitQoreHostedTest inherits QUnit::Test {
+    public {
+        #! the Java class that clears the context of its thread and calls QoreJavaApi.initQore()
+        const ProbeSource = "import org.qore.jni.QoreJavaApi;
+import org.qore.jni.QoreURLClassLoader;
+
+public class InitQoreProbe {
+    //! for code that gets the object from the host
+    public String callRun(String mode) throws Throwable {
+        return run(mode);
+    }
+
+    //! clears the context as \"mode\" says (\"none\", \"current\" or \"context\"), then calls initQore()
+    public static String run(String mode) throws Throwable {
+        long before = QoreURLClassLoader.getProgramPtr();
+        if (mode.equals(\"current\")) {
+            QoreURLClassLoader.clearCurrentContext();
+        } else if (mode.equals(\"context\")) {
+            QoreURLClassLoader.getCurrent().clearContext();
+        } else if (!mode.equals(\"none\")) {
+            throw new IllegalArgumentException(mode);
+        }
+        boolean cleared = QoreURLClassLoader.getCurrent() == null;
+        ClassLoader tccl = Thread.currentThread().getContextClassLoader();
+        try {
+            QoreJavaApi.initQore();
+        } catch (Throwable t) {
+            return \"refused cleared=\" + cleared + \" context=\"
+                + (QoreURLClassLoader.getCurrent() == null ? \"none\" : \"set\") + \" tccl-kept=\"
+                + (Thread.currentThread().getContextClassLoader() == tccl) + \" \" + t.getClass().getName() + \": \"
+                + t.getMessage();
+        }
+        long after = QoreURLClassLoader.getProgramPtr();
+        String path = (String)QoreJavaApi.callFunction(\"get_script_path\");
+        return \"ok cleared=\" + cleared + \" changed=\" + (before != after) + \" tccl=\"
+            + (Thread.currentThread().getContextClassLoader() == QoreURLClassLoader.getCurrent()) + \" global=\"
+            + path.endsWith(\"Qore jni module global Program context\");
+    }
+
+    //! runs run() on a new Java thread, which inherits the context of this one
+    public static String thread(String mode) throws Throwable {
+        final String[] rv = new String[1];
+        Thread t = new Thread(() -> {
+            try {
+                rv[0] = run(mode);
+            } catch (Throwable e) {
+                rv[0] = \"thread exception: \" + e;
+            }
+        });
+        t.start();
+        t.join();
+        return rv[0];
+    }
+}
+";
+
+        #! the code of a child Program, which calls the host's Java object
+        const ChildSource = "%modern
+%requires jni
+
+string sub call_probe(object probe, string mode) {
+    try {
+        return probe.callRun(mode);
+    } catch (hash<ExceptionInfo> ex) {
+        return sprintf(\"%s: %s\", ex.err, ex.desc);
+    }
+}
+";
+
+        #! the result of initQore() for a thread whose context was cleared and is now the global context Program's
+        const Global = "ok cleared=true changed=true tccl=true global=true";
+
+        #! the refusal of the global Java context Program to code that cannot reach it
+        const Refused = "^refused cleared=true context=none tccl-kept=true org.qore.jni.QoreExceptionWrapper: .*cannot call into "
+            "a Qore Program other than the one of the calling code";
+
+        #! the clearing modes
+        const Clears = ("current", "context");
+    }
+
+    private {
+        #! the Java class
+        Class cls;
+
+        #! an object of the Java class, which child Programs get
+        object probe;
+
+        #! if the Qore library refuses jni to code that a sandbox restricting I/O governs (qore#7832)
+        bool eb = hasUncontrolledApiRestrictionClasses();
+    }
+
+    constructor() : QUnit::Test("jni QoreJavaApi.initQore() in a process that Qore started", "1.0") {
+        QoreJavaCompiler compiler(get_class_loader(), NOTHING);
+        on_exit compiler.close();
+        cls = compiler.compile("InitQoreProbe", ProbeSource).cls;
+        probe = cls.getDeclaredConstructor().newInstance();
+
+        addTestCase("a Qore Program", \programTest());
+        addTestCase("a child Program", \childTest());
+        addTestCase("a sandbox that sets limits only", \limitsOnlyTest());
+        # before the cases that restrict Java threads for the rest of the process
+        addTestCase("a Java thread started by trusted code", \javaThreadTest());
+        addTestCase("code that a sandbox restricting I/O governs", \governedTest());
+        # last: the policy cannot be undone
+        addTestCase("a Java thread under the strict Java thread policy", \strictJavaThreadTest());
+        set_return_value(main());
+    }
+
+    programTest() {
+        # a thread with a context keeps it
+        assertEq("ok cleared=false changed=false tccl=true global=false", run("none"));
+        # a cleared context is the global Java context Program's
+        map assertEq(Global, run($1), $1), Clears;
+        # and the thread's context is the Program's again for the next call
+        assertEq("ok cleared=false changed=false tccl=true global=false", run("none"));
+    }
+
+    childTest() {
+        Program p = getChild();
+        map assertEq(Global, p.callFunction("call_probe", probe, $1), $1), Clears;
+    }
+
+    limitsOnlyTest() {
+        # trusted code under a sandbox that restricts no I/O and allows uncontrolled APIs is not sandboxed (qore#7041)
+        SandboxManager mgr();
+        mgr.setFilesystemDefaultPolicy(True);
+        mgr.setNetworkDefaultPolicy(True);
+        # a network bind policy restricts the network unless it is set (qore#9158), where the library has it
+        if (mgr.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(mgr, "setNetworkBindDefaultPolicy", True);
+        }
+        mgr.setUncontrolledApiPolicy(True);
+        mgr.setMaxThreads(100);
+        Program p = getChild(mgr);
+        map assertEq(Global, p.callFunction("call_probe", probe, $1), $1), Clears;
+    }
+
+    governedTest() {
+        # a sandbox that restricts the filesystem and the network, and one that refuses uncontrolled APIs
+        SandboxManager io();
+        io.setUncontrolledApiPolicy(True);
+        SandboxManager uncontrolled();
+        uncontrolled.setFilesystemDefaultPolicy(True);
+        uncontrolled.setNetworkDefaultPolicy(True);
+        if (uncontrolled.hasCallableMethod("setNetworkBindDefaultPolicy")) {
+            call_object_method(uncontrolled, "setNetworkBindDefaultPolicy", True);
+        }
+        foreach hash<auto> i in ({"io": io, "uncontrolled": uncontrolled}.pairIterator()) {
+            Program p = getChild(i.value);
+            foreach string mode in (Clears) {
+                string rv = p.callFunction("call_probe", probe, mode);
+                string label = sprintf("%s: %s", i.key, mode);
+                if (eb) {
+                    # the library refuses the call of the Java method before any Java code runs (qore#7832)
+                    assertRegex("^INVALID-FUNCTION-ACCESS: .*uncontrolled API method '.*InitQoreProbe::callRun",
+                        rv, label);
+                } else {
+                    assertRegex(Refused, rv, label);
+                }
+            }
+        }
+    }
+
+    javaThreadTest() {
+        # with no code that a sandbox governs having called Java, a Java thread of trusted code gets the Program
+        map assertEq(Global, thread($1), $1), Clears;
+    }
+
+    strictJavaThreadTest() {
+        Program t(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        t.loadModule("jni");
+        t.issueModuleCmd("jni", "set-java-thread-policy strict");
+        # a Java thread whose Qore caller is not known reaches no Program, and does not get the global context Program
+        # by clearing its context: its context stays empty
+        map assertRegex(Refused, thread($1), $1), Clears;
+        # a thread of Qore code that no sandbox governs still gets it
+        map assertEq(Global, run($1), $1), Clears;
+    }
+
+    #! calls InitQoreProbe.run() on this thread
+    private string run(string mode) {
+        return cls.getMethod("run", Class::forName("java.lang.String")).invoke(NOTHING, mode);
+    }
+
+    #! calls InitQoreProbe.thread(), which calls run() on a new Java thread
+    private string thread(string mode) {
+        return cls.getMethod("thread", Class::forName("java.lang.String")).invoke(NOTHING, mode);
+    }
+
+    #! returns a child Program, which the sandbox given governs
+    private static Program getChild(*SandboxManager mgr) {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.parse(ChildSource, "child");
+        if (mgr) {
+            p.setSandboxManager(mgr);
+        }
+        return p;
+    }
+
+    #! returns true if the Qore library has the uncontrolled API restriction classes (qore#7832)
+    private static bool hasUncontrolledApiRestrictionClasses() {
+        foreach hash<auto> opt in (get_qore_option_list()) {
+            if (opt.constant == "HAVE_UNCONTROLLED_API_RESTRICTION_CLASSES") {
+                return opt.value;
+            }
+        }
+        return False;
+    }
+}

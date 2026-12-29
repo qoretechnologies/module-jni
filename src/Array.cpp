@@ -220,8 +220,10 @@ void Array::set(jarray array, Type elementType, jclass elementClass, int64 index
         case Type::Reference:
         default:
             assert(elementType == Type::Reference);
-            env.setObjectArrayElement((jobjectArray)array, index, QoreToJava::toObject(env, value, elementClass,
-                jpc));
+            // the array holds the object; the local reference is released here, as a thread that Java did not start
+            // has no Java frame whose end would release it
+            env.setObjectArrayElement((jobjectArray)array, index,
+                LocalReference<jobject>(QoreToJava::toObject(env, value, elementClass, jpc)));
     }
 }
 
