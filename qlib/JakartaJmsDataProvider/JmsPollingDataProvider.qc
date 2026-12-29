@@ -106,7 +106,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         #! The time in milliseconds to wait after a receive error before receiving again
         const ReceiveErrorDelayMs = 1000;
 
-        #! How long a deletion that was cancelled waits for the receive thread after it closed the resources, in ms
+        #! How long a deletion with an expired limit waits for the receive thread after it closed the resources, in ms
         const DestructorWaitMs = 1000;
     }
 
@@ -187,9 +187,10 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         if (owner != self.uniqueHash()) {
             return;
         }
-        # if a cancellation or an expired limit ends the wait for the receive thread, that thread cannot close the
-        # resources of an object that no longer exists: they are closed here, which also ends a receive call.  The
-        # thread is then given a moment to end; an observer that it is in cannot hold up the deletion longer
+        # if an expired limit ends the wait for the receive thread, that thread cannot close the resources of an object
+        # that no longer exists: they are closed here, which also ends a receive call.  The thread is then given a
+        # moment to end; an observer that it is in cannot hold up the deletion longer.  A cancellation cannot end the
+        # wait, as Qore defers it while a destructor of trusted code runs
         on_error defer_thread_cancel(sub () {
             closeResources();
             loop_counter.waitForZero(DestructorWaitMs);
