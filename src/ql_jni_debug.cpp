@@ -1808,6 +1808,66 @@ static QoreValue f_dbg_jni_object_program_id(const QoreListNode* args, RuntimeCo
     return pgm ? static_cast<int64>(pgm->getProgramId()) : static_cast<int64>(-1);
 }
 
+// the Program that dbg_jni_record_program() recorded, with a dependency reference, which keeps its memory only
+static std::mutex recorded_program_lock;
+static QoreProgram* recorded_program = nullptr;
+
+//! Records a Program as the record of a call does, with its memory kept but not the Program itself, or, with nothing,
+//! releases the recorded one
+static QoreValue f_dbg_jni_record_program(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    QoreProgram* pgm = nullptr;
+    if (const QoreObject* obj = get_param_value(args, 0).get<const QoreObject>()) {
+        ReferenceHolder<QoreProgram> p(static_cast<QoreProgram*>(obj->getReferencedPrivateData(CID_PROGRAM, xsink)),
+            xsink);
+        if (!p) {
+            return QoreValue();
+        }
+        p->depRef();
+        pgm = *p;
+    }
+    {
+        std::lock_guard<std::mutex> guard(recorded_program_lock);
+        std::swap(pgm, recorded_program);
+    }
+    if (pgm) {
+        pgm->depDeref();
+    }
+    return QoreValue();
+}
+
+//! Returns true if the Program of dbg_jni_record_program() is taken for a sandboxed one, as the Program of a record of
+//! code that runs or of another record
+static QoreValue f_dbg_jni_recorded_program_sandboxed(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    std::lock_guard<std::mutex> guard(recorded_program_lock);
+    if (!recorded_program) {
+        xsink->raiseException("JNI-TEST-ERROR", "no Program has been recorded");
+        return QoreValue();
+    }
+    return jni::dbg_jni_check_recorded_program(recorded_program, get_param_value(args, 0).getAsBool());
+}
+
+//! Returns true if the owner that a Java closure would get in a call of the current Program is recorded as code that
+//! runs; the owner is used after the call has ended
+static QoreValue f_dbg_jni_owner_runs(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    QoreProgram* pgm = ::getProgram();
+    jni::JniJavaCallerScope caller(pgm, false, true);
+    jni::JniJavaCallerRecord owner = jni::jni_java_caller_owner();
+    if (!pgm || owner.pgm != pgm) {
+        xsink->raiseException("JNI-TEST-ERROR", "the owner is not the current Program");
+        return QoreValue();
+    }
+    return owner.running;
+}
+
+//! Returns true if the Program has jni data
+static QoreValue f_dbg_jni_has_program_data(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
+    const QoreObject* obj = get_param_value(args, 0).get<const QoreObject>();
+    ReferenceHolder<QoreProgram> pgm(static_cast<QoreProgram*>(obj->getReferencedPrivateData(CID_PROGRAM, xsink)),
+        xsink);
+    return pgm ? QoreValue(jni::JniExternalProgramData::hasProgramData(*pgm)) : QoreValue();
+}
+
 //! Returns true once code that a sandbox governs has called Java in the process, or with the strict policy of Java
 //! threads (qore#7081)
 static QoreValue f_dbg_jni_java_thread_policy_strict(const QoreListNode* args, RuntimeConfig& rtcfg,
@@ -2125,6 +2185,13 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         bigIntTypeInfo, 1, codeTypeInfo, QoreValue(), "code");
     ns.addBuiltinVariant("dbg_jni_object_program_id", f_dbg_jni_object_program_id, QCF_NO_FLAGS, QDOM_DEFAULT,
         bigIntTypeInfo, 1, objectTypeInfo, QoreValue(), "obj");
+    ns.addBuiltinVariant("dbg_jni_record_program", f_dbg_jni_record_program, QCF_NO_FLAGS, QDOM_DEFAULT,
+        nothingTypeInfo, 1, QC_PROGRAM->getOrNothingTypeInfo(), QoreValue(), "pgm");
+    ns.addBuiltinVariant("dbg_jni_recorded_program_sandboxed", f_dbg_jni_recorded_program_sandboxed, QCF_NO_FLAGS,
+        QDOM_DEFAULT, boolTypeInfo, 1, boolTypeInfo, QoreValue(), "running");
+    ns.addBuiltinVariant("dbg_jni_owner_runs", f_dbg_jni_owner_runs, QCF_NO_FLAGS, QDOM_DEFAULT, boolTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_has_program_data", f_dbg_jni_has_program_data, QCF_NO_FLAGS, QDOM_DEFAULT,
+        boolTypeInfo, 1, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm");
     ns.addBuiltinVariant("dbg_jni_java_thread_policy_strict", f_dbg_jni_java_thread_policy_strict, QCF_NO_FLAGS,
         QDOM_DEFAULT, boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_wait_child_status", f_dbg_jni_wait_child_status, QCF_NO_FLAGS, QDOM_DEFAULT,

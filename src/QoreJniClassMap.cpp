@@ -8275,7 +8275,8 @@ static QoreValue exec_java_method(const QoreMethod& meth, BaseMethod* m, QoreObj
             return QoreValue();
         }
     }
-    JniJavaCallerScope caller(caller_pgm, deny);
+    // the Program of the object's origin is not known to run code on the thread
+    JniJavaCallerScope caller(caller_pgm, deny, site.running && caller_pgm == site.pgm);
     // holds the global context Program, if it is the Program of the call (qore#6829)
     JniContextProgramHolder ctx_holder;
     try {
@@ -8891,10 +8892,11 @@ std::atomic<bool> jni_governed_java_used{false};
 thread_local int jni_java_thread_depth = 0;
 }
 
-JniJavaCallerScope::JniJavaCallerScope(QoreProgram* pgm, bool deny) : prev(jni_java_caller) {
+JniJavaCallerScope::JniJavaCallerScope(QoreProgram* pgm, bool deny, bool running) : prev(jni_java_caller) {
     jni_java_caller.set = true;
     jni_java_caller.deny = deny;
     jni_java_caller.pgm = deny ? nullptr : pgm;
+    jni_java_caller.running = running && jni_java_caller.pgm;
     // the first call into Java by code that a sandbox governs: from then on, a Java thread whose Qore caller is not
     // known can have been handed work by such code (see jni_governed_caller_reaches()); a failure to resolve the
     // sandbox counts as such a call
@@ -8915,7 +8917,8 @@ JniJavaCallerScope::JniJavaCallerScope(ClearTag) : prev(jni_java_caller), prev_s
     jni_java_caller = JniJavaCallerRecord();
 }
 
-JniJavaCallerScope::JniJavaCallerScope(const JniJavaCallerRecord& rec) : JniJavaCallerScope(rec.pgm, rec.deny) {
+JniJavaCallerScope::JniJavaCallerScope(const JniJavaCallerRecord& rec)
+        : JniJavaCallerScope(rec.pgm, rec.deny, rec.running) {
 }
 
 JniJavaCallerScope::~JniJavaCallerScope() {
@@ -8926,11 +8929,11 @@ JniJavaCallerScope::~JniJavaCallerScope() {
 }
 
 JniJavaCallerRecord jni_java_caller_owner() {
-    if (jni_java_caller.set) {
-        return jni_java_caller;
-    }
-    if (jni_java_supplier.set) {
-        return jni_java_supplier;
+    if (jni_java_caller.set || jni_java_supplier.set) {
+        JniJavaCallerRecord rv = jni_java_caller.set ? jni_java_caller : jni_java_supplier;
+        // the owner is used after the call has ended
+        rv.running = false;
+        return rv;
     }
     // no Qore code is known to have supplied the value (ex: Java code on a thread that Java started)
     JniJavaCallerRecord rv;
@@ -8988,6 +8991,8 @@ static JniJavaCallerRecord jni_calling_code_record(QoreProgram* pgm) {
     rv.set = true;
     rv.pgm = jni_calling_code_program(pgm, known);
     rv.deny = !known;
+    // the Program that library code serves is not taken for the one whose code runs
+    rv.running = known && rv.pgm && rv.pgm == pgm;
     return rv;
 }
 
@@ -9017,27 +9022,12 @@ QoreProgram* JniJavaCallerScope::callSiteFrame() {
     return frame ? frame->getProgram() : nullptr;
 }
 
-//! Returns true if the Program pointer \a ptr that Java gave names a sandboxed Program
+//! Returns true if the Program \a p, whose memory the caller keeps, is sandboxed
 /** A Program is sandboxed if its own sandbox restricts (jni_sandbox_restricts_io()), or if the sandbox of the code
     that created or changed it does (a Program that a tenant created), which only a Qore library with
-    qore_program_get_creator_sandbox() tells (qore#7023, qore#7028).  A pointer that names no Program with jni data (a
-    Program that has been deleted) counts as sandboxed: the code of its classes is not known to be trusted
+    qore_program_get_creator_sandbox() tells (qore#7023, qore#7028)
 */
-static bool jni_program_ptr_sandboxed(jlong ptr) {
-    // Java does not run in a child process created with fork(); fails closed
-    if (Jvm::isForkedChild()) {
-        return true;
-    }
-    QoreProgram* p = reinterpret_cast<QoreProgram*>(ptr);
-    {
-        JniProgramDataRegistry& reg = jni_pgm_data();
-        std::lock_guard<std::mutex> guard(reg.lock);
-        if (reg.pgms.find(p) == reg.pgms.end()) {
-            return true;
-        }
-        p->depRef();
-    }
-    ON_BLOCK_EXIT([p] () { p->depDeref(); });
+static bool jni_program_sandboxed(QoreProgram* p) {
     QoreSandboxManagerHelper own(p);
     if (own && jni_sandbox_restricts_io(own.get())) {
         return true;
@@ -9057,6 +9047,58 @@ static bool jni_program_ptr_sandboxed(jlong ptr) {
     return false;
 #endif
 }
+
+//! Returns true if the Program pointer \a ptr that Java gave names a sandboxed Program (see jni_program_sandboxed())
+/** The pointer can name a Program that has been deleted, so it is used only if it is found among the Programs with jni
+    data.  A pointer that is not found counts as sandboxed: the code of its classes is not known to be trusted
+*/
+static bool jni_program_ptr_sandboxed(jlong ptr) {
+    // Java does not run in a child process created with fork(); fails closed
+    if (Jvm::isForkedChild()) {
+        return true;
+    }
+    QoreProgram* p = reinterpret_cast<QoreProgram*>(ptr);
+    {
+        JniProgramDataRegistry& reg = jni_pgm_data();
+        std::lock_guard<std::mutex> guard(reg.lock);
+        if (reg.pgms.find(p) == reg.pgms.end()) {
+            return true;
+        }
+        p->depRef();
+    }
+    ON_BLOCK_EXIT([p] () { p->depDeref(); });
+    return jni_program_sandboxed(p);
+}
+
+//! Returns true if the Program of the record \a rec is sandboxed, or if that is not known (see jni_program_sandboxed())
+/** The Program of a record of code that runs (JniJavaCallerRecord::running) does not need jni data: a Program that never
+    used the jni module itself can call the methods of the Java objects of other Programs, and is as trusted as its
+    sandbox and that of its creator say, which it keeps as long as its code runs.  Without jni data, a Program that no
+    code of the thread is known to run, such as the owner of a Java closure, counts as sandboxed, as it can have been
+    deleted, and so does one that has no references any more.  With a Qore library that does not tell the sandbox of the
+    creator, every Program without jni data counts as sandboxed; with one that does, no such sandbox means that code
+    that no sandbox governed created the Program
+*/
+static bool jni_recorded_program_sandboxed(const JniJavaCallerRecord& rec) {
+#ifdef _QORE_HAS_PROGRAM_CREATOR_SANDBOX
+    // Java does not run in a child process created with fork(); fails closed
+    if (rec.running && !Jvm::isForkedChild()
+        && QoreProgram::resolveProgramId(rec.pgm->getProgramId()) == rec.pgm) {
+        return jni_program_sandboxed(rec.pgm);
+    }
+#endif
+    return jni_program_ptr_sandboxed(reinterpret_cast<jlong>(rec.pgm));
+}
+
+#ifdef DEBUG
+bool dbg_jni_check_recorded_program(QoreProgram* pgm, bool running) {
+    JniJavaCallerRecord rec;
+    rec.set = true;
+    rec.pgm = pgm;
+    rec.running = running;
+    return jni_recorded_program_sandboxed(rec);
+}
+#endif
 
 //! The pointer that QoreJavaApi.getStackProgramPtrs() adds when the code that made the call is not known (qore#7081)
 static constexpr jlong JNI_UNKNOWN_ORIGIN_PTR = -2;
@@ -9182,7 +9224,7 @@ bool jni_governed_caller_reaches_intern(const QoreProgram* pgm) {
     // Java in the process, before which no such record can have been made
     if (jni_java_caller.set && jni_java_caller.pgm && pgm != jni_java_caller.pgm
         && jni_governed_java_used.load(std::memory_order_acquire)
-        && jni_program_ptr_sandboxed(reinterpret_cast<jlong>(jni_java_caller.pgm))) {
+        && jni_recorded_program_sandboxed(jni_java_caller)) {
         return false;
     }
     // Qore code that no sandbox governs, and a thread of Qore with no recorded call, reach any Program
