@@ -706,6 +706,8 @@ set(SPREADSHEET_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/SpreadsheetReader.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/SpreadsheetTestHelper.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/SpreadsheetWriter.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/FormatCode.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/StrictSheetReader.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/XlsSink.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/XlsSource.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/spreadsheet/XlsxSink.java

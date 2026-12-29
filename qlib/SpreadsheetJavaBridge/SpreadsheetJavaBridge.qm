@@ -46,9 +46,10 @@
 %module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetLimits
 %module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetReader
 %module-cmd(jni) import org.qore.dataprovider.spreadsheet.SpreadsheetWriter
+%module-cmd(jni) import org.qore.dataprovider.spreadsheet.StrictSheetReader
 
 module SpreadsheetJavaBridge {
-    version = "1.1";
+    version = "1.2";
     desc = "user module providing the fixed Java operations of the SpreadsheetDataProvider module";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -112,6 +113,14 @@ public const MaxSizeCeiling = 256 * 1024 * 1024;
 public const MaxUncompressedSizeCeiling = 1024 * 1024 * 1024;
 #! The most columns of a row
 public const MaxColumns = 16384;
+#! The default and the maximum of the \c max_size limit of a strict read: 32 MiB
+public const StrictMaxSize = 32 * 1024 * 1024;
+#! The default and the maximum of the \c max_uncompressed_size limit of a strict read: 32 MiB for all parts together
+public const StrictMaxUncompressedSize = 32 * 1024 * 1024;
+#! The default and the maximum of the \c max_rows limit of a strict read
+public const StrictMaxRows = 10000;
+#! The default and the maximum of the \c max_columns limit of a strict read
+public const StrictMaxColumns = 100;
 #! The functional domains that the capability of every operation declares (qore#8486)
 /** Only \c EXTERNAL_PROCESS: the restriction class of a restricted or sandboxed caller that the runtime of the Java
     classes does not enforce, and that the operations, which start no process, need relieved; never
@@ -135,6 +144,7 @@ public final class SpreadsheetJavaBridge {
         static code cap_open_worksheet = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runOpenWorksheet());
         static code cap_next = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runNext());
         static code cap_grid = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runGrid());
+        static code cap_strict_sheet = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runStrictSheet());
         static code cap_close_reader = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runCloseReader());
         static code cap_open_writer = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runOpenWriter());
         static code cap_add_worksheet = SpreadsheetJavaBridge::capability(\SpreadsheetJavaBridge::runAddWorksheet());
@@ -190,6 +200,20 @@ public final class SpreadsheetJavaBridge {
     #! Returns the raw grid of every worksheet of a reader's spreadsheet, up to \a max_rows rows of each
     static hash<auto> grid(string handle, int max_rows) {
         return call_function(cap_grid, handle, max_rows);
+    }
+
+    #! Reads one worksheet of an \c .xlsx or \c .ods spreadsheet for a program that processes its values
+    /** @param data the spreadsheet
+        @param sheet the name of the worksheet, or no value for the only visible one
+        @param limits \c max_size, \c max_uncompressed_size, \c max_rows, \c max_columns and \c header_row, or no
+        value for the default of each, which is also its maximum
+
+        @return the worksheet; each of its \c rows has \c row and \c values, the values by column, where a hash is a
+        cell with an \c error
+    */
+    static hash<auto> strictSheet(binary data, *string sheet, *hash<auto> limits) {
+        SpreadsheetJavaBridge::checkData(limits);
+        return call_function(cap_strict_sheet, data, sheet, SpreadsheetJavaBridge::getStrictLimits(limits));
     }
 
     #! Closes a reader
@@ -293,6 +317,37 @@ public final class SpreadsheetJavaBridge {
         throw "SPREADSHEET-OPTION-ERROR", sprintf("a value of type %y cannot be given to a spreadsheet operation; "
             "only strings, numbers, booleans, dates, binary data, and lists and hashes of them are accepted",
             v.type());
+    }
+
+    # returns the limits of strictSheet() with the defaults, which are also the maximums: a limit can only be lowered; a
+    # lower ceiling of the host counts
+    /*  @throw SPREADSHEET-OPTION-ERROR a limit is unknown or not valid
+    */
+    private:internal static hash<auto> getStrictLimits(*hash<auto> limits) {
+        hash<auto> c = SpreadsheetJavaBridge::getLimitCeilings();
+        hash<string, int> rv = {
+            "max_size": min(StrictMaxSize, c.max_size),
+            "max_uncompressed_size": min(StrictMaxUncompressedSize, c.max_uncompressed_size),
+            "max_rows": min(StrictMaxRows, c.max_rows),
+            "max_columns": StrictMaxColumns,
+            "header_row": 0,
+        };
+        foreach hash<auto> i in (limits.pairIterator()) {
+            if (!exists rv{i.key}) {
+                throw "SPREADSHEET-OPTION-ERROR", sprintf("unknown limit %y; expecting one of %y", i.key, keys rv);
+            }
+            if (!exists i.value) {
+                continue;
+            }
+            int lowest = i.key == "header_row" ? 0 : 1;
+            int highest = i.key == "header_row" ? MaxRowsLimit - 1 : rv{i.key};
+            if (i.value.typeCode() != NT_INT || i.value < lowest || i.value > highest) {
+                throw "SPREADSHEET-OPTION-ERROR", sprintf("limit %y must be an integer between %d and %d; got %y",
+                    i.key, lowest, highest, i.value);
+            }
+            rv{i.key} = i.value;
+        }
+        return rv;
     }
 
     # returns True if a value is plain data: strings, numbers, booleans, dates, binary, and lists and hashes of them
@@ -420,6 +475,17 @@ public final class SpreadsheetJavaBridge {
         try {
             SpreadsheetReader r = SpreadsheetJavaBridge::reader(handle);
             return SpreadsheetJavaBridge::plain(r.next(count) ?? ());
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        SpreadsheetJavaBridge::raise(err);
+    }
+
+    private:internal static hash<auto> runStrictSheet(binary data, *string sheet, hash<auto> limits) {
+        hash<ExceptionInfo> err;
+        try {
+            return SpreadsheetJavaBridge::plain(StrictSheetReader::read(data, sheet, limits.max_size,
+                limits.max_uncompressed_size, limits.max_rows, limits.max_columns, limits.header_row));
         } catch (hash<ExceptionInfo> ex) {
             err = ex;
         }

@@ -50,6 +50,8 @@ final class SpreadsheetBridge {
                 return SpreadsheetJavaBridge::SpreadsheetJavaBridge::next(handle, args.count);
             case "grid":
                 return SpreadsheetJavaBridge::SpreadsheetJavaBridge::grid(handle, args.max_rows);
+            case "strict-sheet":
+                return SpreadsheetJavaBridge::SpreadsheetJavaBridge::strictSheet(args.data, args.sheet, args.limits);
             case "close-reader":
                 SpreadsheetJavaBridge::SpreadsheetJavaBridge::closeReader(handle);
                 return;
