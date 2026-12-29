@@ -1,0 +1,52 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%modern
+%requires QUnit
+%requires FsUtil
+%requires Util
+%exec-class MigrateImportsTest
+
+class MigrateImportsTest inherits QUnit::Test {
+    constructor() : Test("qjava-migrate-imports", "1.0", \ARGV) {
+        addTestCase("mixed imports and fully qualified names", \migrate());
+        set_return_value(main());
+    }
+
+    private static string shellQuote(string arg) {
+        return "'" + replace(arg, "'", "'\\''") + "'";
+    }
+
+    migrate() {
+        TmpDir tmp("jni-migrate-");
+        string path = tmp.path + "/Example.java";
+        string src = "import qore.SqlUtil.AbstractTable;\nimport qore.Python.json.encoder.JSONEncoder;\n"
+            "import qore.Qore.*;\nclass Example { qore.Python.m.C c; pythonmod.m.C d; }\n";
+        File f();
+        f.open2(path, O_CREAT | O_WRONLY | O_TRUNC);
+        f.write(src);
+        f.close();
+        string cmd = shellQuote(QORE_ARGV[0]) + " " + shellQuote(get_script_dir() + "/../bin/qjava-migrate-imports");
+        int rc;
+        string out = backquote(cmd + " --keep=SqlUtil,Python -n " + shellQuote(path), \rc);
+        assertEq(0, rc);
+        assertTrue(out.find("0 names changed") >= 0);
+        out = backquote(cmd + " --keep=Python -i " + shellQuote(path), \rc);
+        assertEq(0, rc);
+        assertEq(replace(src, "qore.SqlUtil.", "qoremod.SqlUtil."), File::readTextFile(path));
+        assertTrue(out.find("1 file rewritten, 1 name changed") >= 0);
+        f.open2(path, O_WRONLY | O_TRUNC);
+        f.write(src);
+        f.close();
+        out = backquote(cmd + " -i -v " + shellQuote(path), \rc);
+        assertEq(0, rc);
+        assertEq("import qoremod.SqlUtil.AbstractTable;\nimport pythonmod.json.encoder.JSONEncoder;\n"
+            "import qore.Qore.*;\nclass Example { pythonmod.m.C c; pythonmod.m.C d; }\n", File::readTextFile(path));
+        assertTrue(out.find("qore.Python.* -> pythonmod.*") >= 0);
+        assertTrue(out.find("3 rewrites") >= 0);
+        assertTrue(out.find("1 file rewritten, 3 names changed") >= 0);
+        assertTrue(backquote(cmd + " -n " + shellQuote(path)).find("0 names changed") >= 0);
+    }
+}

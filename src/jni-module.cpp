@@ -2084,6 +2084,9 @@ QoreClass* jni_class_handler(QoreNamespace* ns, const char* cname) {
             cp.c_str());
         return nullptr;
     }
+    // the parse that calls the handler takes no exception from it: a request that is pending is raised by the next
+    // check that is made after the lookup
+    QoreCancelDeferralHelper cancel_deferral;
     try {
         Env env;
         QoreClass* qc = qjcm.findCreateQoreClass(env, cp.c_str(), pgm);

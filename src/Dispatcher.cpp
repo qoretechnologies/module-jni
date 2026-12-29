@@ -140,6 +140,8 @@ static jclass jni_boxed_return_class(Env& env, jclass rtype) {
 }
 
 jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jobjectArray jargs) {
+    // declared first: a Java exception is raised after everything below has been released
+    JniJavaExceptionHolder java_ex(*env);
     // attaches a Java thread to Qore for the call, and detaches it at the end only if it was attached here: a
     // callback on a Java thread can make a Java call that calls back into Qore on the same thread, and the inner
     // callback must leave the thread attached for the outer one.  Hold the shutdown gate across the attach so that
@@ -169,7 +171,10 @@ jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jo
     printd(LogLevel, "QoreCodeDispatcher::dispatch(), this: %p pgm: %p\n", this, pgm);
 
     ExceptionSink xsink;
+    JniJavaExceptionTaker java_ex_context(java_ex);
     try {
+        // raised before the handlers below run
+        JniJavaExceptionHolder call_ex(*env);
         // Our dependency reference keeps the Program metadata alive. The context
         // helper below checks whether the Program still permits execution.
         // callback->getProgram() is unsafe: it can return a dangling pointer
@@ -181,6 +186,7 @@ jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jo
         // so that the entry is left first
         JniContextProgramHolder ctx_holder;
         std::optional<JniProgramEntryHelper> pctx;
+        JniJavaExceptionTaker java_ex_entry(call_ex);
         JniExternalProgramData* jpc = nullptr;
         // a Program with no jni data, also one that has been deleted, whose jni data has been destroyed: the callback
         // is made in the Program that the context falls back to, and the Program is not entered; the registry is
@@ -229,9 +235,11 @@ jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jo
         }
 
         ReferenceHolder<QoreListNode> args(new QoreListNode(autoTypeInfo), &xsink);
+        JniJavaExceptionTaker java_ex_args(call_ex);
         args->push(new QoreObject(QC_METHOD, pgm, new QoreJniPrivateData(method)), &xsink);
         if (jargs) {
             ReferenceHolder<> val(&xsink);
+            JniJavaExceptionTaker java_ex_val(call_ex);
             Array::getList(val, env, jargs, env.getObjectClass(jargs), pgm);
             args->push(val.release(), &xsink);
         }
@@ -245,6 +253,7 @@ jobject QoreCodeDispatcher::dispatch(Env& env, jobject proxy, jobject method, jo
         }
 
         ValueHolder qv(callback->execValue(*args, &xsink), &xsink);
+        JniJavaExceptionTaker java_ex_rv(call_ex);
         if (xsink) {
             QoreToJava::wrapException(env, xsink);
             return nullptr;

@@ -1216,6 +1216,72 @@ static jobject JNICALL my_native(JNIEnv* jenv, jclass cls) try {
     }
 
 namespace jni {
+//! Raises a Java exception when a native method, or a block of it, is left: after everything that the method holds
+/** The release of what a native method holds (ex: the arguments of a call, the entry of a Program, the attachment of
+    the thread) can run Qore code, such as a destructor, and that code can call Java only if no Java exception is
+    pending: its first Java call would otherwise take the exception, which would then never reach the caller.
+
+    An object of this class is declared before what is released; JniJavaExceptionTaker objects declared after it take
+    the exception that is pending when the release starts.
+*/
+class JniJavaExceptionHolder {
+public:
+    DLLLOCAL explicit JniJavaExceptionHolder(JNIEnv* jenv) noexcept : jenv(jenv) {
+    }
+
+    DLLLOCAL ~JniJavaExceptionHolder() {
+        if (!throwable) {
+            return;
+        }
+        // the exception of the method is raised, not one that its release left pending
+        if (jenv->ExceptionCheck()) {
+            jenv->ExceptionClear();
+        }
+        jenv->Throw(throwable);
+        jenv->DeleteLocalRef(throwable);
+    }
+
+    //! Takes the pending Java exception, if there is one; the first exception taken is kept
+    DLLLOCAL void take() noexcept {
+        jthrowable pending = jenv->ExceptionOccurred();
+        if (!pending) {
+            return;
+        }
+        jenv->ExceptionClear();
+        if (throwable) {
+            jenv->DeleteLocalRef(pending);
+        } else {
+            throwable = pending;
+        }
+    }
+
+    JniJavaExceptionHolder(const JniJavaExceptionHolder&) = delete;
+    JniJavaExceptionHolder& operator=(const JniJavaExceptionHolder&) = delete;
+
+private:
+    JNIEnv* jenv;
+    jthrowable throwable = nullptr;
+};
+
+//! Gives a pending Java exception to a JniJavaExceptionHolder before the objects declared before it are released
+/** Declared after each object whose release can run Qore code
+*/
+class JniJavaExceptionTaker {
+public:
+    DLLLOCAL explicit JniJavaExceptionTaker(JniJavaExceptionHolder& holder) noexcept : holder(holder) {
+    }
+
+    DLLLOCAL ~JniJavaExceptionTaker() {
+        holder.take();
+    }
+
+    JniJavaExceptionTaker(const JniJavaExceptionTaker&) = delete;
+    JniJavaExceptionTaker& operator=(const JniJavaExceptionTaker&) = delete;
+
+private:
+    JniJavaExceptionHolder& holder;
+};
+
 //! Ends the use of the native handle of a Qore object or closure that its qoreJniEnterHandle() began (qore#6864)
 /** The exit method is called when the helper is destroyed, also while a C++ exception unwinds with a Java exception
     pending, which is kept.
