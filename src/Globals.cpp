@@ -2878,7 +2878,7 @@ static bool ns_has_foreign_members(const QoreNamespace& ns, const char* mod) {
 }
 
 static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jenv, jobject class_loader, jlong ptr,
-        jstring qname, jstring module, jboolean python, jboolean kotlin, jobject arraylist) try {
+        jstring qname, jstring module, jboolean python, jboolean kotlin, jboolean submodules, jobject arraylist) try {
     // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
     JniConstantScopeSuspend constant_scope_suspend;
     Env env(jenv);
@@ -3083,6 +3083,28 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
                 }
             }
 
+            // A re-exported Python class has a single wrapper, in its defining module. Collect the names
+            // already imported below this package for compiler diagnostics without loading more modules.
+            if (python && module && submodules) {
+                size_t offset = ns->getPath(true).size() + 2;
+                QoreNamespaceConstIterator child(*ns);
+                while (child.next()) {
+                    if (*child == ns) {
+                        continue;
+                    }
+                    QoreString path(child->getPath(true).substr(offset).c_str());
+                    path.replaceAll("::", ".");
+                    QoreNamespaceClassIterator classes(child.get());
+                    while (classes.next()) {
+                        QoreStringMaker name("pythonmod.%s.%s.%s", lang_path.c_str(), path.c_str(),
+                            classes.get().getName());
+                        LocalReference<jstring> bin_name = env.newString(name.c_str());
+                        jvalue arg;
+                        arg.l = bin_name;
+                        env.callBooleanMethod(arraylist, Globals::methodArrayListAdd, &arg);
+                    }
+                }
+            }
             QoreNamespaceClassIterator i(*ns);
             while (i.next()) {
                 const QoreClass& qc = i.get();
@@ -4290,7 +4312,7 @@ static JNINativeMethod qoreURLClassLoaderNativeMethods[] = {
     },
     {
         const_cast<char*>("getClassesInNamespace0"),
-        const_cast<char*>("(JLjava/lang/String;Ljava/lang/String;ZZLjava/util/ArrayList;)V"),
+        const_cast<char*>("(JLjava/lang/String;Ljava/lang/String;ZZZLjava/util/ArrayList;)V"),
         reinterpret_cast<void*>(qore_url_classloader_get_classes_in_namespace),
     },
     {
