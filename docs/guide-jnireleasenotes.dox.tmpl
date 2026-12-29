@@ -130,6 +130,12 @@
       \c LinkageError ("attempted duplicate class definition") for the Java class of a %Qore or %Python
       class that the parent had loaded
       (<a href="https://github.com/qoretechnologies/qore/issues/10383">issue 10383</a>)
+    - Fixed: a module could fail with an \c IllegalAccessError or another \c LinkageError after another module had added
+      the same Java library to the shared classpath, as it got some classes of the library from there (ex: a mail was
+      not read after \c CamelDataProvider had been loaded).  A Program that has a library before it is added to the
+      shared classpath now keeps it; a library that is on the shared classpath first is used from there, as before
+      (see @ref jni_class_loader_order)
+      (<a href="https://github.com/qoretechnologies/qore/issues/10412">issue 10412</a>)
     - Fixed: a Java class of a %Python module (<tt>pythonmod.</tt><i>module</i><tt>.</tt><i>path</i>) is now found
       when Java code that uses it runs in a JVM with @ref org.qore.jni.QoreURLClassLoader "QoreURLClassLoader" (see
       @ref jni_dynamic_import_in_java); the %Python module was imported only when its package was listed, as by the

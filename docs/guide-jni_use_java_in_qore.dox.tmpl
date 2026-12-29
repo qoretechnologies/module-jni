@@ -1436,6 +1436,40 @@ System::out.println("testing...");
     another Java class is being created has the type \c auto for it, unless its %Qore class already exists or is the
     class being created.
 
+    @subsection jni_class_loader_order Libraries on Several Classpaths
+
+    A Java library can be on the classpath of a @ref Qore::Program "Program" (\c add-classpath,
+    \c add-relative-classpath) and also on the one that every Program shares (\c global-add-classpath,
+    \c global-add-relative-classpath), for example if two modules bring the same library.  The Program then uses the
+    one that was added first:
+    - if the Program had the library first, it keeps it, also for classes that it has not used yet and for the
+      resources of the library.  Other Programs without a library of their own use the shared one.
+    - if the shared classpath had it first, the Program uses the shared one.  Objects of the library can then be
+      passed between the Programs.
+
+    So the version of a library that a module uses can depend on the order in which modules are loaded, but each one
+    gets all classes of the library from the same place.  The same applies to a child Program and the classpath of
+    its parent.  The classes of the JVM and of the jni module always come first.
+
+    A Program that keeps its own library has other classes than the Programs with the shared one, although the names
+    are the same: a method of the one does not accept an object of the other (see @ref jni_same_name_classes).  If a
+    Program exchanges objects of a library with a module that shares it, load the module before the library is added:
+    @code{.py}
+%requires jni
+# the module adds its libraries to the shared classpath
+%requires CamelDataProvider
+# already there: the shared library is used
+%module-cmd(jni) add-relative-classpath jar/jakarta.activation-api-2.1.4.jar
+    @endcode
+
+    This also applies to a JDBC driver and to the services of a library (\c java.util.ServiceLoader): the driver
+    that a Program had first is used for the connections of this Program.
+
+    A library that finds others when it is used (ex: \c slf4j-api, which looks for a logging implementation) should be
+    added together with them: with only \c slf4j-api on the classpath of a Program, an implementation that is added to
+    the shared classpath later is not used, or using it is an error (ex: \c java.util.ServiceConfigurationError), as it
+    works with the shared copy of \c slf4j-api.
+
     @section jni_exceptions Java Exceptions in Qore
 
     If a @ref org.qore.jni.QoreException exception is thrown, then it is mapped directly to a Qore exception.

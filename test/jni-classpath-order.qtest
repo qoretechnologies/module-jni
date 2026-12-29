@@ -1,0 +1,517 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+%requires QUnit
+%requires FsUtil
+%requires Util
+
+%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) import org.qore.jni.QoreURLClassLoader
+%module-cmd(jni) import org.qore.jni.test.ClassOrderProbe
+%module-cmd(jni) import org.qore.jni.test.ClasspathLookupProbe
+%module-cmd(jni) import java.util.concurrent.atomic.AtomicReference
+
+%exec-class JniClasspathOrderTest
+
+#! Which class loader gives a class that is on its own classpath and on that of a parent (qore#10412)
+/** A class loader that had a library before its parents keeps it; otherwise the parent comes first.  Each library is a
+    package of its own with several versions, so that a result tells which entry a class or resource is from.
+*/
+class JniClasspathOrderTest inherits QUnit::Test {
+    private {
+        TmpDir tmp("jni-classpath-order");
+        #! the number of libraries made
+        int libs = 0;
+        #! the Programs of class loaders in use
+        list<Program> programs();
+    }
+
+    private:internal {
+        #! what ClassOrderProbe::all() gives for the versions 1 and 2
+        const V1 = "1 1 1 1";
+        const V2 = "2 2 2 2";
+        const Missing = "ClassNotFoundException ClassNotFoundException missing NullPointerException";
+
+        #! the code of a Program with a class loader of its own below the shared one
+        const ProgramSource = "%requires jni
+%module-cmd(jni) import java.lang.Class
+object sub own_loader() {
+    return get_class_loader();
+}
+string sub connect(string pkg) {
+    Class::forName(pkg + '.LibDriver', True, get_class_loader());
+    try {
+        Datasource ds('jdbc:user/pass@ignored{url=' + pkg + '}');
+        ds.open();
+        return 'open';
+    } catch (hash<ExceptionInfo> ex) {
+        return (ex.desc =~ x/(connected with [0-9])/)[0] ?? ex.err + ': ' + ex.desc;
+    }
+}
+Program sub child(string src) {
+    Program p(PO_NEW_STYLE);
+    p.parse(src, 'child');
+    return p;
+}
+";
+    }
+
+    constructor() : Test("jni order of class loaders", "1.0", \ARGV) {
+        addTestCase("the own library is earlier", \ownFirstTest());
+        addTestCase("the parent's library is earlier", \parentFirstTest());
+        addTestCase("a library on one classpath only", \oneTest());
+        addTestCase("jars, wildcards and manifests", \entryTest());
+        addTestCase("several entries with the same class", \severalEntriesTest());
+        addTestCase("three class loaders", \chainTest());
+        addTestCase("child class loaders", \childLoaderTest());
+        addTestCase("objects between two class loaders", \objectTest());
+        addTestCase("threads that load while an entry is added", \threadTest());
+        addTestCase("a lookup that overlaps an addition", \overlapTest());
+        addTestCase("Programs and the classpath that they share", \programTest());
+        addTestCase("a JDBC driver and a service", \serviceTest());
+        addTestCase("entries of restricted code", \restrictedTest());
+        addTestCase("classes of the JVM and of the module", \excludedTest());
+        set_return_value(main());
+    }
+
+    #! returns the package of a new library with the given versions; each one is in the directory dir(pkg, version)
+    private string library(int versions = 2, string prefix = "") {
+        string pkg = sprintf("%sorderlib%d", prefix, ++libs);
+        map ClassOrderProbe::writeLibrary(dir(pkg, $1 + 1), pkg, string($1 + 1)), xrange(versions);
+        return pkg;
+    }
+
+    private string dir(string pkg, int version) {
+        return sprintf("%s/%s-%d", tmp.path, pkg, version);
+    }
+
+    #! returns a new class loader with the given parent
+    private QoreURLClassLoader loader(*QoreURLClassLoader parent) {
+        return new QoreURLClassLoader("order-test", parent ?? get_class_loader());
+    }
+
+    ownFirstTest() {
+        # the case of the issue: some classes are in use when the parent gets the library
+        string pkg = library();
+        QoreURLClassLoader shared = loader();
+        QoreURLClassLoader own = loader(shared);
+        own.addPath(dir(pkg, 1));
+        assertEq("1", ClassOrderProbe::get(own, pkg, "version"));
+        shared.addPath(dir(pkg, 2));
+        assertEq(V1, ClassOrderProbe::all(own, pkg), "used before");
+        assertEq("1,2", ClassOrderProbe::get(own, pkg, "resources"), "used before");
+        assertEq(V2, ClassOrderProbe::all(shared, pkg), "the parent");
+
+        # no class was in use, and the parent has loaded its own version
+        pkg = library();
+        own = loader(shared);
+        own.addPath(dir(pkg, 1));
+        shared.addPath(dir(pkg, 2));
+        assertEq(V2, ClassOrderProbe::all(shared, pkg), "the parent");
+        assertEq(V1, ClassOrderProbe::all(own, pkg), "not used before");
+
+        # the same entry again does not make it a later one
+        own.addPath(dir(pkg, 1));
+        assertEq(V1, ClassOrderProbe::all(own, pkg), "added again");
+    }
+
+    parentFirstTest() {
+        string pkg = library();
+        QoreURLClassLoader shared = loader();
+        QoreURLClassLoader own = loader(shared);
+        shared.addPath(dir(pkg, 2));
+        own.addPath(dir(pkg, 1));
+        # an entry without the library that the parent gets later changes nothing
+        mkdir(tmp.path + "/empty");
+        shared.addPath(tmp.path + "/empty");
+        assertEq(V2, ClassOrderProbe::all(own, pkg));
+        assertEq("2,1", ClassOrderProbe::get(own, pkg, "resources"));
+        # nor does the own entry added again, or the parent's entry added again
+        own.addPath(dir(pkg, 1));
+        shared.addPath(dir(pkg, 2));
+        assertEq(V2, ClassOrderProbe::all(own, pkg), "added again");
+    }
+
+    oneTest() {
+        string pkg = library(1);
+        QoreURLClassLoader shared = loader();
+        QoreURLClassLoader own = loader(shared);
+        assertEq(Missing, ClassOrderProbe::all(own, pkg));
+        own.addPath(dir(pkg, 1));
+        shared.addPath(tmp.path);
+        assertEq(V1, ClassOrderProbe::all(own, pkg), "own");
+        assertEq(Missing, ClassOrderProbe::all(shared, pkg), "own");
+
+        pkg = library(1);
+        own.addPath(tmp.path);
+        shared.addPath(dir(pkg, 1));
+        assertEq(V1, ClassOrderProbe::all(own, pkg), "parent");
+    }
+
+    entryTest() {
+        # returns a classpath for a version of a library
+        hash<string, code<string(string, int)>> kinds = {
+            "directory": string sub (string pkg, int v) {
+                return dir(pkg, v);
+            },
+            "jar": string sub (string pkg, int v) {
+                string jar = dir(pkg, v) + ".jar";
+                ClasspathLookupProbe::writeJar(dir(pkg, v), jar, "");
+                return jar;
+            },
+            "wildcard": string sub (string pkg, int v) {
+                string d = dir(pkg, v) + ".d";
+                mkdir(d);
+                ClasspathLookupProbe::writeJar(dir(pkg, v), d + "/lib.jar", "");
+                return d + "/*";
+            },
+            "manifest jar": string sub (string pkg, int v) {
+                string d = dir(pkg, v) + ".m";
+                mkdir(d);
+                mkdir(d + "/none");
+                ClasspathLookupProbe::writeJar(dir(pkg, v), d + "/lib.jar", "");
+                ClasspathLookupProbe::writeJar(d + "/none", d + "/main.jar", "lib.jar");
+                return d + "/main.jar";
+            },
+            "manifest directory": string sub (string pkg, int v) {
+                string d = dir(pkg, v) + ".n";
+                mkdir(d);
+                ClasspathLookupProbe::writeJar(d, d + ".jar", basename(dir(pkg, v)) + "/");
+                return d + ".jar";
+            },
+        };
+        foreach string own_kind in (keys kinds) {
+            foreach string shared_kind in (keys kinds) {
+                foreach bool own_first in ((True, False)) {
+                    string label = sprintf("%s, parent: %s, %s first", own_kind, shared_kind,
+                        own_first ? "own" : "parent");
+                    string pkg = library();
+                    QoreURLClassLoader shared = loader();
+                    QoreURLClassLoader own = loader(shared);
+                    string own_path = kinds{own_kind}(pkg, 1);
+                    string shared_path = kinds{shared_kind}(pkg, 2);
+                    if (own_first) {
+                        own.addPath(own_path);
+                        shared.addPath(shared_path);
+                    } else {
+                        shared.addPath(shared_path);
+                        own.addPath(own_path);
+                    }
+                    assertEq(own_first ? V1 : V2, ClassOrderProbe::all(own, pkg), label);
+                }
+            }
+        }
+
+        # a jar that the manifest of an earlier entry names is from that entry, also if it is added itself later
+        string pkg = library();
+        QoreURLClassLoader shared = loader();
+        QoreURLClassLoader own = loader(shared);
+        string main = kinds."manifest jar"(pkg, 1);
+        own.addPath(main);
+        shared.addPath(dir(pkg, 2));
+        own.addPath(dirname(main) + "/lib.jar");
+        assertEq(V1, ClassOrderProbe::all(own, pkg), "manifest, then the jar");
+    }
+
+    severalEntriesTest() {
+        # the first entry of the class loader gives its class, so only that entry counts
+        string pkg = library(3);
+        QoreURLClassLoader shared = loader();
+        QoreURLClassLoader own = loader(shared);
+        own.addPath(dir(pkg, 1));
+        shared.addPath(dir(pkg, 2));
+        own.addPath(dir(pkg, 3));
+        assertEq(V1, ClassOrderProbe::all(own, pkg), "own, parent, own");
+
+        pkg = library(3);
+        shared.addPath(dir(pkg, 1));
+        own.addPath(dir(pkg, 2));
+        shared.addPath(dir(pkg, 3));
+        assertEq(V1, ClassOrderProbe::all(own, pkg), "parent, own, parent");
+    }
+
+    chainTest() {
+        # the versions are in the order of the additions; each row: which loader gets which one, and what each gives
+        foreach hash<auto> i in ((
+            {"add": ("child", "parent", "top"), "child": V1, "parent": V2, "top": "3 3 3 3"},
+            {"add": ("child", "top", "parent"), "child": V1, "parent": V2, "top": V2},
+            {"add": ("parent", "child", "top"), "child": V1, "parent": V1, "top": "3 3 3 3"},
+            {"add": ("parent", "top", "child"), "child": V1, "parent": V1, "top": V2},
+            {"add": ("top", "parent", "child"), "child": V1, "parent": V1, "top": V1},
+            {"add": ("top", "child", "parent"), "child": V1, "parent": V1, "top": V1},
+        )) {
+            foreach string first in (("child", "parent", "top")) {
+                string pkg = library(3);
+                hash<string, QoreURLClassLoader> l = {"top": loader()};
+                l.parent = loader(l.top);
+                l.child = loader(l.parent);
+                map l{$1}.addPath(dir(pkg, $# + 1)), i.add;
+                string label = i.add.join(", ") + ", used first: " + first;
+                # which one is used first does not matter
+                ClassOrderProbe::all(l{first}, pkg);
+                map assertEq(i{$1}, ClassOrderProbe::all(l{$1}, pkg), label + ": " + $1), ("child", "parent", "top");
+            }
+        }
+
+        # two class loaders with the library and one shared later: each one keeps its version
+        string pkg = library(3);
+        QoreURLClassLoader shared = loader();
+        QoreURLClassLoader a = loader(shared);
+        QoreURLClassLoader b = loader(shared);
+        QoreURLClassLoader c = loader(shared);
+        a.addPath(dir(pkg, 1));
+        b.addPath(dir(pkg, 2));
+        assertEq(("1", "2"), (ClassOrderProbe::get(a, pkg, "version"), ClassOrderProbe::get(b, pkg, "version")));
+        shared.addPath(dir(pkg, 3));
+        assertEq((V1, V2, "3 3 3 3"), (map ClassOrderProbe::all($1, pkg), (a, b, c)), "two class loaders");
+    }
+
+    childLoaderTest() {
+        # a child class loader gets the class of its parent, also if the shared one has been loaded
+        string pkg = library();
+        QoreURLClassLoader shared = loader();
+        QoreURLClassLoader own = loader(shared);
+        own.addPath(dir(pkg, 1));
+        shared.addPath(dir(pkg, 2));
+        assertEq(V2, ClassOrderProbe::all(shared, pkg));
+        assertEq(V1, ClassOrderProbe::all(ClasspathLookupProbe::derived(own), pkg), "a compiler's class loader");
+        assertEq(V1, ClassOrderProbe::all(loader(own), pkg), "a child");
+
+        pkg = library();
+        own.addPath(dir(pkg, 1));
+        shared.addPath(dir(pkg, 2));
+        assertEq(V2, ClassOrderProbe::all(shared, pkg));
+        assertEq(V1, ClassOrderProbe::all(ClassOrderProbe::plainChild(own), pkg), "not a QoreURLClassLoader");
+    }
+
+    objectTest() {
+        # the shared library first: objects can be passed, as before
+        string pkg = library();
+        QoreURLClassLoader shared = loader();
+        QoreURLClassLoader a = loader(shared);
+        QoreURLClassLoader b = loader(shared);
+        shared.addPath(dir(pkg, 1));
+        a.addPath(dir(pkg, 2));
+        assertEq("1", ClassOrderProbe::pass(a, b, pkg), "shared first");
+        assertEq("1", ClassOrderProbe::pass(b, a, pkg), "shared first");
+
+        # documented: a class loader that keeps its library has classes of its own
+        pkg = library();
+        a.addPath(dir(pkg, 1));
+        shared.addPath(dir(pkg, 2));
+        assertEq("ClassCastException", ClassOrderProbe::pass(a, b, pkg), "own first");
+    }
+
+    overlapTest() {
+        # the parent gets the library after the lookup has seen no reason to take the own one, and before the parent is
+        # asked: the parent's answer is not used
+        hash<string, string> expected = {
+            "version": "1 1",
+            "child": "1 1",
+            "resource": "1 1",
+            "stream": "1 1",
+            "resources": "1,2 1",
+            "loaded": "none 1",
+        };
+        foreach string state in ("whole", "running", "unfinished") {
+            foreach hash<auto> i in (expected.pairIterator()) {
+                foreach bool grandparent in (False, True) {
+                    string pkg = library();
+                    QoreURLClassLoader shared = loader();
+                    QoreURLClassLoader own = loader(grandparent ? loader(shared) : shared);
+                    own.addPath(dir(pkg, 1));
+                    assertEq(i.value, ClassOrderProbe::getWhileAdding(own, shared, dir(pkg, 2), pkg, i.key, state),
+                        sprintf("%s: %s addition, %s", i.key, state,
+                            grandparent ? "the parent's parent" : "the parent"));
+                }
+            }
+        }
+    }
+
+    threadTest() {
+        for (int i = 0; i < 20; ++i) {
+            string pkg = library();
+            QoreURLClassLoader shared = loader();
+            QoreURLClassLoader own = loader(shared);
+            own.addPath(dir(pkg, 1));
+            assertEq("ownownownown", ClassOrderProbe::loadWhileAdding(own, shared, dir(pkg, 2), pkg), "run " + i);
+        }
+    }
+
+    #! returns a new Program and its class loader; \a policy is set after the class loader has been taken
+    private hash<auto> program(*SandboxManager policy) {
+        Program p(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        p.parse(ProgramSource, "order");
+        programs += p;
+        # wrapped again by the host's classes, as those of a restricted Program are refused to the host
+        object loader = (new AtomicReference(p.callFunction("own_loader"))).get();
+        if (policy) {
+            p.setSandboxManager(policy);
+        }
+        return {"p": p, "loader": loader};
+    }
+
+    private share(string path) {
+        program().p.issueModuleCmd("jni", "global-add-classpath " + path);
+    }
+
+    programTest() {
+        string pkg = library();
+        hash<auto> own = program();
+        own.p.issueModuleCmd("jni", "add-classpath " + dir(pkg, 1));
+        assertEq("1", ClassOrderProbe::get(own.loader, pkg, "version"));
+        share(dir(pkg, 2));
+        hash<auto> later = program();
+        later.p.issueModuleCmd("jni", "add-classpath " + dir(pkg, 1));
+        assertEq(V1, ClassOrderProbe::all(own.loader, pkg), "the library before");
+        assertEq(V2, ClassOrderProbe::all(later.loader, pkg), "the shared one before");
+        assertEq(V2, ClassOrderProbe::all(program().loader, pkg), "no library of its own");
+
+        # a child Program whose parent has the library, or gets it later
+        Program child = own.p.callFunction("child", ProgramSource);
+        programs += child;
+        assertEq(V1, ClassOrderProbe::all(child.callFunction("own_loader"), pkg), "child of the first");
+        pkg = library();
+        child.issueModuleCmd("jni", "add-classpath " + dir(pkg, 1));
+        own.p.issueModuleCmd("jni", "add-classpath " + dir(pkg, 2));
+        assertEq(V1, ClassOrderProbe::all(child.callFunction("own_loader"), pkg), "child first");
+        assertEq(V2, ClassOrderProbe::all(own.loader, pkg), "child first: parent");
+    }
+
+    serviceTest() {
+        # the driver of the Program's own classpath, not used before the same one is shared and registered
+        string pkg = library();
+        hash<auto> own = program();
+        own.p.issueModuleCmd("jni", "add-classpath " + dir(pkg, 1));
+        share(dir(pkg, 2));
+        hash<auto> other = program();
+        assertEq("connected with 2", other.p.callFunction("connect", pkg), "driver: shared");
+        assertEq("connected with 1", own.p.callFunction("connect", pkg), "driver: own");
+        assertEq("connected with 2", other.p.callFunction("connect", pkg), "driver: shared again");
+
+        # the providers of both versions are named; both names give the provider of the own version
+        assertEq("1", ClassOrderProbe::get(own.loader, pkg, "service"), "service: own");
+        assertEq("2", ClassOrderProbe::get(other.loader, pkg, "service"), "service: shared");
+    }
+
+    #! returns a sandbox that can read everything below the test's directory but one library directory, if given
+    private SandboxManager getPolicy(*string denied) {
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(False);
+        sm.addFilesystemAllowedPath(tmp.path, QSEC_READ);
+        if (denied) {
+            sm.addFilesystemDeniedPath(denied);
+        }
+        return sm;
+    }
+
+    restrictedTest() {
+        # code with a sandbox adds an entry: the shared library is used as soon as there is one
+        string pkg = library(3);
+        hash<auto> r = program(getPolicy());
+        r.p.issueModuleCmd("jni", "add-classpath " + dir(pkg, 1));
+        share(dir(pkg, 2));
+        assertEq(V2, ClassOrderProbe::all(r.loader, pkg), "restricted");
+        assertEq("2,1", ClassOrderProbe::get(r.loader, pkg, "resources"), "restricted");
+
+        # the same entry that other code adds later counts from then on
+        pkg = library();
+        r = program(getPolicy());
+        r.p.issueModuleCmd("jni", "add-classpath " + dir(pkg, 1));
+        r.loader.addPath(dir(pkg, 1));
+        share(dir(pkg, 2));
+        assertEq(V1, ClassOrderProbe::all(r.loader, pkg), "added again before the shared one");
+        pkg = library();
+        r.p.issueModuleCmd("jni", "add-classpath " + dir(pkg, 1));
+        share(dir(pkg, 2));
+        r.loader.addPath(dir(pkg, 1));
+        assertEq(V2, ClassOrderProbe::all(r.loader, pkg), "added again after the shared one");
+
+        # the entry that gives the class counts, not a later one of other code
+        pkg = library(3);
+        r.p.issueModuleCmd("jni", "add-classpath " + dir(pkg, 1));
+        r.loader.addPath(dir(pkg, 3));
+        share(dir(pkg, 2));
+        assertEq(V2, ClassOrderProbe::all(r.loader, pkg), "restricted before the host's");
+
+        # nor does the jar that the manifest of a restricted entry names
+        pkg = library();
+        string d = dir(pkg, 1) + ".m";
+        mkdir(d);
+        ClasspathLookupProbe::writeJar(d, d + ".jar", basename(dir(pkg, 1)) + "/");
+        r.p.issueModuleCmd("jni", "add-classpath " + d + ".jar");
+        share(dir(pkg, 2));
+        assertEq(V2, ClassOrderProbe::all(r.loader, pkg), "restricted: manifest");
+
+        # a sandbox that restricts only the network
+        SandboxManager net();
+        net.setUncontrolledApiPolicy(True);
+        net.setFilesystemDefaultPolicy(True);
+        net.setNetworkDefaultPolicy(False);
+        pkg = library();
+        r = program(net);
+        r.p.issueModuleCmd("jni", "add-classpath " + dir(pkg, 1));
+        share(dir(pkg, 2));
+        assertEq(V2, ClassOrderProbe::all(r.loader, pkg), "restricted: network");
+
+        # a file that the policy denies counts as absent: the entry of other code after it gives the class
+        pkg = library(3);
+        r = program(getPolicy(dir(pkg, 1) + "/" + pkg));
+        r.p.issueModuleCmd("jni", "add-classpath " + dir(pkg, 1));
+        r.loader.addPath(dir(pkg, 3));
+        share(dir(pkg, 2));
+        assertEq("3 3 3 3", ClassOrderProbe::all(r.loader, pkg), "denied");
+
+        # the same in the parent of a class loader: its own library is earlier than the only other one that can be read
+        pkg = library(3);
+        r = program(getPolicy(dir(pkg, 1) + "/" + pkg));
+        r.p.issueModuleCmd("jni", "add-classpath " + dir(pkg, 1));
+        QoreURLClassLoader child = loader(r.loader);
+        child.addPath(dir(pkg, 3));
+        share(dir(pkg, 2));
+        assertEq("3 3 3 3", ClassOrderProbe::all(child, pkg), "denied in the parent");
+        assertEq(V2, ClassOrderProbe::all(r.loader, pkg), "the parent itself");
+    }
+
+    excludedTest() {
+        # a class of the JVM always comes from the JVM, also if an entry has a file of the name
+        QoreURLClassLoader shared = loader();
+        QoreURLClassLoader own = loader(shared);
+        list<string> dirs = map tmp.path + "/jvm" + $1, (1, 2);
+        foreach string d in (dirs) {
+            mkdir(d);
+            foreach string p in (("java/util", "javax/sql", "org/w3c/dom", "org/qore/jni")) {
+                mkdir(d + "/" + p, 0755, True);
+            }
+            foreach string f in (("java/util/List", "javax/sql/DataSource", "org/w3c/dom/Node",
+                "org/qore/jni/QoreObject")) {
+                File file();
+                file.open2(d + "/" + f + ".class", O_CREAT | O_WRONLY | O_TRUNC);
+                file.write("not a class");
+                file.close();
+            }
+        }
+        own.addPath(dirs[0]);
+        shared.addPath(dirs[1]);
+        map assertEq("found", ClasspathLookupProbe::lookup(own, "loadClass", $1), $1),
+            ("java.util.List", "javax.sql.DataSource", "org.w3c.dom.Node", "org.qore.jni.QoreObject");
+
+        # libraries have packages in javax. as well: the order in time applies to them
+        string pkg = library(2, "javax.");
+        own.addPath(dir(pkg, 1));
+        shared.addPath(dir(pkg, 2));
+        assertEq(V1, ClassOrderProbe::all(own, pkg), "a library in javax.");
+        assertEq(V2, ClassOrderProbe::all(shared, pkg), "a library in javax., the parent");
+        pkg = library(2, "javax.");
+        shared.addPath(dir(pkg, 2));
+        own.addPath(dir(pkg, 1));
+        assertEq(V2, ClassOrderProbe::all(own, pkg), "a library in javax. that the parent had first");
+    }
+}

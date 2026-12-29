@@ -1155,7 +1155,8 @@ generate_java(org/qore/jni/QoreInvocationHandler.java)
 generate_java(org/qore/jni/NativeCleanup.java $Ref)
 generate_java(org/qore/jni/BooleanWrapper.java)
 generate_java(org/qore/jni/ClassModInfo.java)
-generate_java(org/qore/jni/QoreURLClassLoader.java 1 2 $ResolvedClasspath $ProgramDeletedException)
+generate_java(org/qore/jni/QoreURLClassLoader.java 1 2 $ResolvedClasspath $ProgramDeletedException
+    $ClasspathEntry)
 generate_java(org/qore/jni/QoreRelativeTime.java)
 generate_java(org/qore/jni/JdbcColumnarBatch.java)
 generate_java(org/qore/jni/QoreClosureMarker.java)
@@ -1527,6 +1528,7 @@ set(JAVA_TEST_JAR_SRC
     test/java/src/org/qore/jni/test/ClassLoaderAccessProbe.java
     test/java/src/org/qore/jni/test/KotlinCompileExitProbe.java
     test/java/src/org/qore/jni/test/ClasspathLookupProbe.java
+    test/java/src/org/qore/jni/test/ClassOrderProbe.java
     test/java/src/qore/JniClassLoaderAccessFixture.java
     test/java/src/org/qore/jni/test/GeneratedBindings.java
     test/java/src/org/qore/jni/test/CachedProgramPtrProbe.java

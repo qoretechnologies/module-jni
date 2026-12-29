@@ -52,6 +52,7 @@ import java.util.StringTokenizer;
 import java.util.HashSet;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Enumeration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -189,6 +190,77 @@ public class QoreURLClassLoader extends URLClassLoader {
 
     //! the transparent entries of the class loader, also before it has a guard; guarded by this object
     private final HashSet<String> transparentPaths = new HashSet<String>();
+
+    //! gives the entries of all classpaths their order in time; an entry added later has a higher number
+    private static final AtomicLong entryClock = new AtomicLong();
+
+    //! An entry of the class loader's own classpath, with the time it was added
+    private static final class ClasspathEntry {
+        //! the time of an entry that no code without restrictions has added
+        static final long NEVER = Long.MAX_VALUE;
+
+        //! the file or directory, or null for a URL that names no local file
+        final File file;
+        final String url;
+        //! when the entry was added, by any code
+        final long added;
+        //! when code that no sandbox restricts added the entry first, or NEVER
+        volatile long trusted;
+        //! the paths of the entry and of what its manifest names, once they are needed
+        private java.util.Set<String> reached;
+
+        ClasspathEntry(File file, String url, long added, boolean grant) {
+            this.file = file;
+            this.url = url;
+            this.added = added;
+            trusted = grant ? added : NEVER;
+        }
+
+        //! Returns true if a URL that the class loader found for \a name is from this entry, also by its manifest
+        /** @param found_url the URL as a string
+            @param found the local file of the URL, for a class file in a jar the jar, or null if there is none
+            @param jar true if \a found is a jar
+        */
+        boolean has(String found_url, File found, boolean jar, String name) {
+            if (file == null) {
+                return found_url.startsWith(url);
+            }
+            if (found == null) {
+                return false;
+            }
+            if (isAt(file, found, jar, name)) {
+                return true;
+            }
+            for (String path : getReached()) {
+                if (isAt(new File(path), found, jar, name)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean isAt(File entry, File found, boolean jar, String name) {
+            return jar ? entry.equals(found) : QoreClasspathGuard.isBaseOf(entry, name, found);
+        }
+
+        private synchronized java.util.Set<String> getReached() {
+            if (reached == null) {
+                reached = reachableRoots(java.util.List.of(file));
+            }
+            return reached;
+        }
+    }
+
+    //! the entries of the class loader's own classpath by path or URL, in their order; guarded by this object
+    private final LinkedHashMap<String, ClasspathEntry> entries = new LinkedHashMap<String, ClasspathEntry>();
+    //! when code that no sandbox restricts added the first entry; written with the monitor of this object held
+    private volatile long first_trusted = ClasspathEntry.NEVER;
+    //! when the last entry was added; written with the monitor of this object held
+    private volatile long last_added = 0;
+    //! how many additions of a URL have begun; written with the monitor of this object held
+    private volatile long additions_begun = 0;
+    //! how many of them have ended; written with the monitor of this object held
+    private volatile long additions_ended = 0;
 
     //! true if the JDK's class loader, which reads the setting when it starts, follows entries that are not files
     private static final boolean CLASS_PATH_URL_CHECK_DISABLED = isClassPathUrlCheckDisabled();
@@ -532,8 +604,26 @@ public class QoreURLClassLoader extends URLClassLoader {
             if (kind == ENTRY_TRANSPARENT && path != null && isNewEntry(path)) {
                 noteTransparent(path);
             }
-            entryStep("before-add");
-            super.addURL(url);
+            // a lookup of a child class loader that overlaps the addition is made again (see getParentAdditions())
+            ++additions_begun;
+            try {
+                // before the URL is added, so that no lookup finds a file in an entry without its time
+                String key = path == null ? url.toString() : path;
+                boolean is_new = noteEntry(key, file, url, kind == ENTRY_GRANT);
+                boolean added = false;
+                try {
+                    entryStep("before-add");
+                    super.addURL(url);
+                    added = true;
+                    entryStep("url-added");
+                } finally {
+                    if (!added && is_new) {
+                        entries.remove(key);
+                    }
+                }
+            } finally {
+                ++additions_ended;
+            }
             entryStep("after-add");
             if (kind == ENTRY_GRANT && path != null) {
                 noteTrustedPath(path);
@@ -631,6 +721,214 @@ public class QoreURLClassLoader extends URLClassLoader {
         }
     }
 
+    //! Records when an entry is added; must be called with the monitor of this object held
+    /** An entry keeps the time when it was added first.  If only code that a sandbox restricts has added it so far, the
+        time when other code adds it counts for the order of class loaders (see isOwnEntryEarlier()).
+
+        @return true if the class loader did not have the entry
+    */
+    private boolean noteEntry(String key, File file, URL url, boolean grant) {
+        assert Thread.holdsLock(this);
+        ClasspathEntry entry = entries.get(key);
+        if (entry != null) {
+            if (grant) {
+                noteTrustedEntry(entry);
+            }
+            return false;
+        }
+        long now = entryClock.incrementAndGet();
+        entries.put(key, new ClasspathEntry(file, url.toString(), now, grant));
+        last_added = now;
+        if (grant && first_trusted == ClasspathEntry.NEVER) {
+            first_trusted = now;
+        }
+        return true;
+    }
+
+    //! Records that code that no sandbox restricts added an existing entry; the monitor of this object must be held
+    private void noteTrustedEntry(ClasspathEntry entry) {
+        assert Thread.holdsLock(this);
+        if (entry.trusted == ClasspathEntry.NEVER) {
+            entry.trusted = entryClock.incrementAndGet();
+            if (first_trusted == ClasspathEntry.NEVER) {
+                first_trusted = entry.trusted;
+            }
+        }
+    }
+
+    //! Returns the entry of this class loader's own classpath that a URL found for \a name is from, or null
+    /** The entries are searched in their order, as the class loader does: a jar that the manifest of an earlier entry
+        names is from that entry, also if it is an entry itself.
+    */
+    private ClasspathEntry getEntryOf(URL found, String name) {
+        String url = found.toString();
+        String spec = url;
+        boolean jar = spec.startsWith("jar:");
+        if (jar) {
+            int sep = spec.lastIndexOf("!/");
+            if (sep < 0) {
+                return null;
+            }
+            spec = spec.substring(4, sep);
+        }
+        File file = spec.startsWith("file:") ? QoreClasspathGuard.localFile(spec) : null;
+        ArrayList<ClasspathEntry> list;
+        synchronized (this) {
+            list = new ArrayList<ClasspathEntry>(entries.values());
+        }
+        // not under the monitor: the manifests of jars are read
+        for (ClasspathEntry entry : list) {
+            if (entry.has(url, file, jar, name)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    //! Returns true if this class loader's own classpath gives a class or resource although a parent has it as well
+    /** That is so if the own entry was added before each entry of the parents that has the file.  Otherwise the parent
+        comes first, as usual.  So a class loader that has a library keeps it when the same library is added to the
+        classpath of a parent later (ex: to the one that every Program shares), and does not get some of its classes
+        from there, which the JVM refuses in many cases, as a package of two class loaders is two packages (qore#10412).
+
+        An entry that only code with a sandbox added does not count: the parent comes first, as usual.  A file that
+        the policy of its entry denies counts as absent.  A class loader of the JVM always comes first.
+
+        The answer does not change while both entries exist, so all classes of a library are from the same entry.
+
+        @param name the name of the resource
+    */
+    private boolean isOwnEntryEarlier(String name) {
+        // the usual case: no parent has got an entry since this class loader got its first one
+        boolean possible = false;
+        for (ClassLoader cl = getParent(); cl instanceof QoreURLClassLoader; cl = cl.getParent()) {
+            if (first_trusted < ((QoreURLClassLoader)cl).last_added) {
+                possible = true;
+                break;
+            }
+        }
+        if (!possible) {
+            return false;
+        }
+        try {
+            ClasspathEntry own = getFirstEntry(name);
+            if (own == null || own.trusted == ClasspathEntry.NEVER) {
+                return false;
+            }
+            boolean found = false;
+            ClassLoader cl = getParent();
+            for (; cl instanceof QoreURLClassLoader; cl = cl.getParent()) {
+                QoreURLClassLoader parent = (QoreURLClassLoader)cl;
+                URL url = parent.getFirstOwnResource(name);
+                if (url == null) {
+                    continue;
+                }
+                // a file whose entry is not known counts as earlier: the parent comes first, as usual
+                ClasspathEntry entry = parent.getEntryOf(url, name);
+                if (entry == null || entry.added < own.trusted) {
+                    return false;
+                }
+                found = true;
+            }
+            return found && (cl == null ? ClassLoader.getPlatformClassLoader() : cl).getResource(name) == null;
+        } catch (IOException e) {
+            // the usual order
+            return false;
+        }
+    }
+
+    //! Returns the number of additions that the parents have begun, or -1 if one of them has not ended
+    /** To be called before isOwnEntryEarlier() is asked, for hasNewParentEntry()
+    */
+    private long getParentAdditions() {
+        long rv = 0;
+        boolean running = false;
+        for (ClassLoader cl = getParent(); cl instanceof QoreURLClassLoader; cl = cl.getParent()) {
+            QoreURLClassLoader parent = (QoreURLClassLoader)cl;
+            // in this order: equal numbers mean that no addition was running when the first one was read
+            long ended = parent.additions_ended;
+            long begun = parent.additions_begun;
+            running |= ended != begun;
+            rv += begun;
+        }
+        return running ? -1 : rv;
+    }
+
+    //! Returns true if a parent could get an entry since getParentAdditions() returned the given value
+    /** What a parent gives can then be from an entry that isOwnEntryEarlier() did not see, although the own one is
+        earlier: it is asked again before the result is used, so that no thread gets a class of the later entry.  An
+        addition that was running then counts as well: its entry was not found, and its URL can have been added since.
+    */
+    private boolean hasNewParentEntry(long additions) {
+        if (additions >= 0 && getParentAdditions() == additions) {
+            return false;
+        }
+        entryStep("overlap");
+        return true;
+    }
+
+    //! Returns the entry of this class loader's own classpath that gives a class or resource, or null
+    private ClasspathEntry getFirstEntry(String name) throws IOException {
+        URL url = getFirstOwnResource(name);
+        return url == null ? null : getEntryOf(url, name);
+    }
+
+    //! Returns true if isOwnEntryEarlier() applies to a class
+    /** It does not apply to the classes of the JVM and of the module, nor to those that are made from other languages.
+        It applies to names with \c "javax.": libraries have classes there as well (ex: \c javax.mail), and those of
+        the JVM come first in isOwnEntryEarlier().
+    */
+    private static boolean hasEntryOrder(String bin_name) {
+        return !isReservedName(bin_name) && !isDynamic(bin_name);
+    }
+
+    //! Returns true for the names of classes that are always looked up in the parent class loader first
+    private static boolean isParentName(String bin_name) {
+        return bin_name.startsWith("javax.") || isReservedName(bin_name);
+    }
+
+    //! Returns true for the names that only the JVM and the module have
+    private static boolean isReservedName(String bin_name) {
+        return bin_name.startsWith("java.")
+            || bin_name.startsWith("sun.")
+            || bin_name.startsWith("jdk.")
+            || bin_name.startsWith("org.qore.jni.")
+            || bin_name.startsWith("org.qore.lang.");
+    }
+
+    //! Returns true if this class loader's own classpath gives a class; see isOwnEntryEarlier()
+    private boolean isOwnClassEarlier(String bin_name) {
+        return hasEntryOrder(bin_name) && isOwnEntryEarlier(bin_name.replace('.', '/') + ".class");
+    }
+
+    //! Returns true if this class loader's own classpath gives a resource; see isOwnEntryEarlier()
+    private boolean isOwnResourceEarlier(String name) {
+        return hasEntryOrder(name.replace('/', '.')) && isOwnEntryEarlier(name);
+    }
+
+    //! Returns the class of this class loader's own classpath if its entry is earlier than those of the parents
+    /** The only place that takes a class from the own classpath although a parent has it too; see isOwnEntryEarlier().
+
+        @return the class, or null if the parent class loader is asked first
+    */
+    private Class<?> loadEarlierClass(String bin_name) {
+        if (!isOwnClassEarlier(bin_name)) {
+            return null;
+        }
+        synchronized (getClassLoadingLock(bin_name)) {
+            Class<?> rv = findLoadedClass(bin_name);
+            if (rv != null) {
+                return rv;
+            }
+            try {
+                return findClasspathClass(bin_name);
+            } catch (ClassNotFoundException e) {
+                // the file cannot be read any more, or its policy denies it now
+                return null;
+            }
+        }
+    }
+
     //! Returns true if no URL of the class loader names a path
     private boolean isNewEntry(String path) {
         for (URL u : super.getURLs()) {
@@ -655,6 +953,10 @@ public class QoreURLClassLoader extends URLClassLoader {
 
     //! Records that code that no sandbox restricts added a path: its entry is a grant of the host
     private synchronized void noteTrustedPath(String path) {
+        ClasspathEntry entry = entries.get(path);
+        if (entry != null) {
+            noteTrustedEntry(entry);
+        }
         transparentPaths.remove(path);
         if (guard != null) {
             guard.markTrusted(path);
@@ -789,24 +1091,65 @@ public class QoreURLClassLoader extends URLClassLoader {
         return defineClass(name, bytes, 0, bytes.length, new CodeSource(base, (Certificate[]) null));
     }
 
+    //! Returns a resource; from this class loader's own classpath if its entry is earlier than those of the parents
+    /** So a resource of a library is from the same version as its classes (see isOwnEntryEarlier())
+    */
+    @Override
+    public URL getResource(String name) {
+        long additions = getParentAdditions();
+        URL own = isOwnResourceEarlier(name) ? findResource(name) : null;
+        if (own != null) {
+            return own;
+        }
+        entryStep("parent-lookup");
+        URL rv = super.getResource(name);
+        if (hasNewParentEntry(additions) && isOwnResourceEarlier(name)) {
+            own = findResource(name);
+        }
+        return own != null ? own : rv;
+    }
+
+    //! Returns all resources of a name; those that getResource() prefers are first
+    @Override
+    public Enumeration<URL> getResources(String name) throws IOException {
+        ClassLoader parent = getParent();
+        long additions = getParentAdditions();
+        if (parent == null || !isOwnResourceEarlier(name)) {
+            entryStep("parent-lookup");
+            Enumeration<URL> usual = super.getResources(name);
+            if (parent == null || !hasNewParentEntry(additions) || !isOwnResourceEarlier(name)) {
+                return usual;
+            }
+        }
+        ArrayList<URL> rv = Collections.list(findResources(name));
+        rv.addAll(Collections.list(parent.getResources(name)));
+        return Collections.enumeration(rv);
+    }
+
     //! Returns the first resource of this class loader's own classpath that the policy of its entry allows
     @Override
     public URL findResource(String name) {
+        try {
+            return getFirstOwnResource(name);
+        } catch (IOException e) {
+            // no resource can be returned
+            return null;
+        }
+    }
+
+    //! Returns the first resource of this class loader's own classpath that the policy of its entry allows, or null
+    private URL getFirstOwnResource(String name) throws IOException {
         QoreClasspathGuard g = guard;
         if (g == null) {
             return super.findResource(name);
         }
         URL[] urls = super.getURLs();
-        try {
-            Enumeration<URL> found = super.findResources(name);
-            while (found.hasMoreElements()) {
-                URL url = found.nextElement();
-                if (g.allows(url, name, urls)) {
-                    return url;
-                }
+        Enumeration<URL> found = super.findResources(name);
+        while (found.hasMoreElements()) {
+            URL url = found.nextElement();
+            if (g.allows(url, name, urls)) {
+                return url;
             }
-        } catch (IOException e) {
-            // no resource can be returned
         }
         return null;
     }
@@ -1396,7 +1739,8 @@ public class QoreURLClassLoader extends URLClassLoader {
                     ClassLoader parent = getParent();
                     // a dynamic class of a Program that the calling code cannot reach is not used, as in
                     // checkLoadedClass()
-                    if (parent instanceof QoreURLClassLoader && (!isDynamic(name) || parentProgramReachable())) {
+                    if (parent instanceof QoreURLClassLoader && (!isDynamic(name) || parentProgramReachable())
+                            && !isOwnClassEarlier(name)) {
                         rv = ((QoreURLClassLoader)parent).getLoadedOrPendingClass(name);
                     }
                 }
@@ -1643,6 +1987,17 @@ public class QoreURLClassLoader extends URLClassLoader {
         if (rv != null) {
             return rv;
         }
+        long additions = getParentAdditions();
+        if (isOwnClassEarlier(bin_name)) {
+            return null;
+        }
+        entryStep("parent-lookup");
+        rv = checkParentLoadedClass(bin_name);
+        return rv != null && hasNewParentEntry(additions) && isOwnClassEarlier(bin_name) ? null : rv;
+    }
+
+    //! Returns the class if a parent class loader has loaded it, or null
+    private Class<?> checkParentLoadedClass(String bin_name) {
         ClassLoader parent = getParent();
         // a dynamic class that the parent's Program has is not used for code that cannot reach that Program, as for
         // the lookup of loadClass() (parentProgramReachable(), qore#7015, qore#7023)
@@ -1652,11 +2007,43 @@ public class QoreURLClassLoader extends URLClassLoader {
         return null;
     }
 
+    //! Loads a class for a child class loader that is not a QoreURLClassLoader, which delegates to this method
+    @Override
+    protected Class<?> loadClass(String bin_name, boolean resolve) throws ClassNotFoundException {
+        long additions = getParentAdditions();
+        Class<?> rv = loadEarlierClass(bin_name);
+        if (rv == null) {
+            entryStep("parent-lookup");
+            rv = replaceLaterClass(bin_name, super.loadClass(bin_name, false), additions);
+        }
+        if (resolve) {
+            resolveClass(rv);
+        }
+        return rv;
+    }
+
     // NOTE: loadClass(String, boolean) performs synchronization
     /**
      * Loads classes; returns pending classes injected by the jni module or the compiler
      */
     public Class<?> loadClass(String bin_name) throws ClassNotFoundException {
+        long additions = getParentAdditions();
+        return replaceLaterClass(bin_name, loadClassIntern(bin_name), additions);
+    }
+
+    //! Returns the class to use for one that was looked up since getParentAdditions() returned the given value
+    /** That is the class of the own classpath if its entry is earlier than one that a parent got meanwhile
+    */
+    private Class<?> replaceLaterClass(String bin_name, Class<?> rv, long additions) {
+        if (rv.getClassLoader() == this || !hasNewParentEntry(additions)) {
+            return rv;
+        }
+        Class<?> own = loadEarlierClass(bin_name);
+        return own != null ? own : rv;
+    }
+
+    //! Loads a class; see loadClass()
+    private Class<?> loadClassIntern(String bin_name) throws ClassNotFoundException {
         //System.out.printf("QoreURLClassLoader.loadClass() this: %x '%s' pgm: %x (startup: %s)\n",
         //    hashCode(), bin_name, pgm_ptr, startup);
         QoreURLClassLoader shared_loader = getSharedDynamicClassLoader(bin_name);
@@ -1748,6 +2135,13 @@ public class QoreURLClassLoader extends URLClassLoader {
             }
         }
 
+        // a library that this class loader has had for longer than its parents stays with it
+        rv = loadEarlierClass(bin_name);
+        if (rv != null) {
+            return rv;
+        }
+        entryStep("parent-lookup");
+
         // Only now consider a class already loaded by a parent QoreURLClassLoader.
         //
         // Byte code injected into THIS loader is an explicit statement that this loader must own the
@@ -1764,18 +2158,13 @@ public class QoreURLClassLoader extends URLClassLoader {
         // above, first against the parent chain and then by canonical routing.  Routing alone does not
         // settle them - it acts only when the canonical owner is some other loader - which is why the
         // parent check for those names sits above this rule instead of being folded into it.
-        rv = checkLoadedClass(bin_name);
+        rv = checkParentLoadedClass(bin_name);
         if (rv != null) {
             //System.out.printf("loadClass() %s returning loaded from a parent\n", bin_name);
             return rv;
         }
 
-        if (bin_name.startsWith("java.")
-            || bin_name.startsWith("javax.")
-            || bin_name.startsWith("sun.")
-            || bin_name.startsWith("jdk.")
-            || bin_name.startsWith("org.qore.jni.")
-            || bin_name.startsWith("org.qore.lang.")) {
+        if (isParentName(bin_name)) {
             //return super.loadClass(bin_name);
             rv = super.loadClass(bin_name);
             //System.out.printf("loadClass() %s resolved %s with super: %s\n", bin_name, rv, rv.getClass().getClassLoader());
