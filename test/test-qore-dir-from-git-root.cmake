@@ -262,8 +262,19 @@ if(_run_8)
         run_step("git init" ${_git} init -q "${WORK}/gitroot2/qore")
         run_step("git commit" ${_git} -C "${WORK}/gitroot2/qore" -c user.name=test -c user.email=test@example.invalid
             -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m test)
-        run_step("git rev-parse" ${_git} -C "${WORK}/gitroot2/qore" rev-parse HEAD)
-        string(STRIP "${_out}" _commit)
+        execute_process(COMMAND ${_git} -C "${WORK}/gitroot2/qore" rev-parse HEAD
+            WORKING_DIRECTORY "${WORK}"
+            RESULT_VARIABLE _git_rc
+            OUTPUT_VARIABLE _commit
+            ERROR_VARIABLE _git_err
+            OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(NOT _git_rc EQUAL 0)
+            message(FATAL_ERROR "git rev-parse failed (${_git_rc}):\n${_commit}\n${_git_err}")
+        endif()
+        string(LENGTH "${_commit}" _commit_len)
+        if(NOT (_commit MATCHES "^[0-9a-f]+$" AND (_commit_len EQUAL 40 OR _commit_len EQUAL 64)))
+            message(FATAL_ERROR "git rev-parse returned an unexpected commit hash '${_commit}' (stderr:\n${_git_err})")
+        endif()
         configure("configure with a root in a checkout" named2 "")
         check_output("configure with a root in a checkout"
             "Using Qore: ${WORK}/gitroot2/qore/build/cmake (commit ${_commit}) ")
