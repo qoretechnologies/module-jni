@@ -87,6 +87,8 @@ public final class StrictSheetReader {
     public static final int MAX_RANGES = 1000;
     /** The most names of worksheets in an error */
     public static final int MAX_NAMES = 50;
+    /** The greatest size of all names of worksheets in an error together, in bytes in UTF-8 */
+    public static final int MAX_NAMES_SIZE = 16 * 1024;
 
     private static final Comparator<long[]> MERGED_ORDER = Comparator.<long[]>comparingLong(m -> m[0])
         .thenComparingLong(m -> m[2]).thenComparingLong(m -> m[1]).thenComparingLong(m -> m[3]);
@@ -504,12 +506,14 @@ public final class StrictSheetReader {
     }
 
     /*  An error of the choice of a worksheet: {@code sheet} is the name that was given, if any, and
-        {@code visible_sheets} has up to MAX_NAMES names of visible worksheets in their order;
+        {@code visible_sheets} has up to MAX_NAMES names of visible worksheets in their order, with at most
+        MAX_NAMES_SIZE bytes; a name that does not fit is left out, and shorter ones after it can follow;
         {@code more_visible_sheets} tells if there are others.  A hidden worksheet is never named, except by the caller.
     */
     private static Refused sheetError(String reason, String desc, List<SheetSource.SheetInfo> sheets, String sheet) {
         List<String> names = new ArrayList<String>();
         boolean more = false;
+        int size = 0;
         for (SheetSource.SheetInfo si : sheets) {
             if (si.hidden) {
                 continue;
@@ -518,6 +522,16 @@ public final class StrictSheetReader {
                 more = true;
                 break;
             }
+            // the file gives the names, and neither format limits them here; a text has at least one byte for each
+            // character, so that a long one is not converted
+            int left = MAX_NAMES_SIZE - size;
+            int length = si.name.length() > left ? left + 1
+                : si.name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            if (length > left) {
+                more = true;
+                continue;
+            }
+            size += length;
             names.add(si.name);
         }
         Refused rv = strictError(reason, desc, "visible_sheets", names.toArray(new String[0]), "more_visible_sheets",
