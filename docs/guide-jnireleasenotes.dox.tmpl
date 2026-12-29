@@ -126,6 +126,10 @@
     - Fixed: the \c qjavac compiler imported a %Python package without classes of its own a second time in the %Python
       interpreter of another Program, which fails for a library that can be imported only once in a process
       (<a href="https://github.com/qoretechnologies/qore/issues/10366">issue 10366</a>)
+    - Fixed: a @ref org.qore.jni.QoreURLClassLoader "QoreURLClassLoader" created with a parent class loader got a
+      \c LinkageError ("attempted duplicate class definition") for the Java class of a %Qore or %Python
+      class that the parent had loaded
+      (<a href="https://github.com/qoretechnologies/qore/issues/10383">issue 10383</a>)
     - Fixed: a Java class of a %Python module (<tt>pythonmod.</tt><i>module</i><tt>.</tt><i>path</i>) is now found
       when Java code that uses it runs in a JVM with @ref org.qore.jni.QoreURLClassLoader "QoreURLClassLoader" (see
       @ref jni_dynamic_import_in_java); the %Python module was imported only when its package was listed, as by the

@@ -34,6 +34,7 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
         addTestCase("functions with the names of the methods of java.lang.Object", \objectFunctionNamesTest());
         addTestCase("methods with the names of the methods of java.lang.Object", \objectMethodNamesTest());
         addTestCase("a Python module is imported in one Program only", \singleImportTest());
+        addTestCase("a class loader whose parent has the class", \childLoaderTest());
         set_return_value(main());
     }
 
@@ -71,6 +72,10 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
     }
 
     singleImportTest() {
+        checkPython();
+    }
+
+    childLoaderTest() {
         checkPython();
     }
 %else
@@ -306,6 +311,71 @@ object sub load_class(string name) {
             "out": ("pythonmod.qore_jni_bad.Missing: cannot be imported", "ok"),
             "modules": ("bad",),
         }, h, "a module that cannot be imported");
+    }
+
+    # qore#10383: a class loader made with its public constructor defined a class of its parent again, from the byte
+    # code that the parent kept
+    childLoaderTest() {
+        TmpDir tmp("jni-pythonmod-");
+        writeModule(tmp.path, "qore_jni_loader", "class Item:\n    pass\nclass Other:\n    pass\n");
+        writeModule(tmp.path, "qore_jni_loader_threads", foldl $1 + $2,
+            (map sprintf("class Item%d:\n    pass\n", $1), xrange(10)));
+        *string old_path = getenv("PYTHONPATH");
+        setenv("PYTHONPATH", tmp.path);
+        on_exit if (exists old_path) {
+            setenv("PYTHONPATH", old_path);
+        } else {
+            unsetenv("PYTHONPATH");
+        }
+        Program p(PO_NEW_STYLE);
+        p.parse(LoaderSource + "%module-cmd(jni) import org.qore.jni.QoreURLClassLoader
+class LoaderItem {
+    int get() {
+        return 1;
+    }
+}
+# the Program's class loader gets the byte code of the class, but does not define it
+sub generate(string name) {
+    get_class_loader().generateByteCode(name);
+}
+# loads the class in a chain of new class loaders below the Program's; returns if each one gives the Program's class
+list<bool> sub load_in_children(string name, int depth) {
+    object loader = get_class_loader();
+    object child = loader;
+    list<object> found;
+    for (int i = 0; i < depth; ++i) {
+        child = new QoreURLClassLoader('child', child);
+        found += child.loadClass(name);
+    }
+    object cls = loader.loadClass(name);
+    return map $1.equals(cls), found;
+}
+", "loader");
+        programs += p;
+        # the parent, and the parent of the parent: the class is defined there, or only its byte code is there
+        p.callFunction("load_class", "pythonmod.qore_jni_loader.Item");
+        assertEq((True, True), p.callFunction("load_in_children", "pythonmod.qore_jni_loader.Item", 2), "defined");
+        p.callFunction("load_class", "qore.LoaderItem");
+        assertEq((True, True), p.callFunction("load_in_children", "qore.LoaderItem", 2), "defined: Qore class");
+        p.callFunction("generate", "pythonmod.qore_jni_loader.Other");
+        assertEq((True, True), p.callFunction("load_in_children", "pythonmod.qore_jni_loader.Other", 2), "byte code");
+
+        # several threads with a class loader each: one of them defines the class in the parent
+        map p.callFunction("generate", "pythonmod.qore_jni_loader_threads.Item" + $1), xrange(10);
+        Queue q();
+        Counter start(1);
+        code run = sub () {
+            start.waitForZero();
+            try {
+                q.push(map p.callFunction("load_in_children", "pythonmod.qore_jni_loader_threads.Item" + $1, 1),
+                    xrange(10));
+            } catch (hash<ExceptionInfo> ex) {
+                q.push(ex.err + ": " + ex.desc);
+            }
+        };
+        map background run(), xrange(4);
+        start.dec();
+        map assertEq((map (True,), xrange(10)), q.get(), "thread " + $1), xrange(4);
     }
 %endif
 }
