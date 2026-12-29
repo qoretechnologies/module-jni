@@ -44,7 +44,7 @@
 %module-cmd(jni) import org.qore.dataprovider.ical.IcsWriter
 
 module IcsDataProvider {
-    version = "1.3";
+    version = "1.4";
     desc = "user module providing a data provider API for reading and writing iCalendar (ICS) files";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -240,7 +240,9 @@ module IcsDataProvider {
     time zone with the same name; other names are those of Java or of Windows.  If a calendar defines a time zone more than
     once, the last definition is used.  A calendar with a definition without usable rules is refused, as is one whose
     rules can give more than 500000 dates together, or one whose definition has more than 500 rules; all time zones of
-    Java together have about 30000 changes of the offset.
+    Java together have about 30000 changes of the offset.  A calendar is also refused if the iCal4j library would leave
+    out dates of a definition: if a part has rules with 1000 dates or more, or with more than about 5000 years, months,
+    weeks, or other periods since its start, or if the parts have 10000 dates or more.
 
     @par Sandbox access
     The app requires DataProvider 3.12 or later and declares <tt>external_io</tt> for its Java calls.
@@ -259,6 +261,10 @@ module IcsDataProvider {
 */
 
 /** @page icsdataproviderreleasenotes IcsDataProvider Release Notes
+
+    @section IcsDataProvider_v1_4 IcsDataProvider Module Version 1.4
+    - a calendar that defines a time zone with rules that the iCal4j library would leave out is refused; times in such a
+      time zone could be read with a wrong offset without an error before
 
     @section IcsDataProvider_v1_3 IcsDataProvider Module Version 1.3
     - a @ref IcsDataProvider::IcsWriteDataProvider "IcsWriteDataProvider" writes its file or stream only with
