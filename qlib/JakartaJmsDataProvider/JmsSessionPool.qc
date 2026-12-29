@@ -137,36 +137,46 @@ public class JmsSessionPool {
     }
 
     #! Releases a session back to the pool
-    /** @param session the session to release
+    /** The session is also released if the thread was cancelled or a limit of its sandbox has expired; that is
+        delivered afterwards
+
+        @param session the session to release
     */
     release(Session session) {
-        AutoLock al(m);
-        if (closed) {
-            try {
-                Priv::JavaObjectCloser::close(session);
-            } catch () {
-                # ignore
+        defer_thread_cancel(sub () {
+            AutoLock al(m);
+            if (closed) {
+                try {
+                    Priv::JavaObjectCloser::close(session);
+                } catch () {
+                    # ignore
+                }
+                return;
             }
-            return;
-        }
-        push available, session;
-        cond.signal();
+            push available, session;
+            cond.signal();
+        });
     }
 
     #! Closes all sessions in the pool
+    /** The sessions are also closed if the thread was cancelled or a limit of its sandbox has expired; that is
+        delivered afterwards
+    */
     close() {
-        AutoLock al(m);
-        closed = True;
-        foreach Session session in (available) {
-            try {
-                Priv::JavaObjectCloser::close(session);
-            } catch () {
-                # ignore
+        defer_thread_cancel(sub () {
+            AutoLock al(m);
+            closed = True;
+            foreach Session session in (available) {
+                try {
+                    Priv::JavaObjectCloser::close(session);
+                } catch () {
+                    # ignore
+                }
             }
-        }
-        available = ();
-        created_count = 0;
-        cond.broadcast();
+            available = ();
+            created_count = 0;
+            cond.broadcast();
+        });
     }
 
     #! Returns the number of available sessions

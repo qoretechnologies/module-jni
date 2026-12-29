@@ -548,7 +548,8 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       are before
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
     - the client of a provider is disconnected also when the last reference to the provider ends in code that it was
-      lent to and that a sandbox refuses uncontrolled APIs
+      lent to and that a sandbox refuses uncontrolled APIs, if the time limit of the sandbox has expired, or if the
+      thread was cancelled
 
     @section MqttDataProvider_v2_0 MqttDataProvider v2.0
     - added support for the data provider action catalog API

@@ -105,6 +105,9 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
 
         #! The time in milliseconds to wait after a receive error before receiving again
         const ReceiveErrorDelayMs = 1000;
+
+        #! How long a deletion that was cancelled waits for the receive thread after it closed the resources, in ms
+        const DestructorWaitMs = 1000;
     }
 
     private:internal {
@@ -173,6 +176,13 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
     }
 
     destructor() {
+        # if a cancellation or an expired limit ends the wait for the receive thread, that thread cannot close the
+        # resources of an object that no longer exists: they are closed here, which also ends a receive call.  The
+        # thread is then given a moment to end; an observer that it is in cannot hold up the deletion longer
+        on_error defer_thread_cancel(sub () {
+            closeResources();
+            loop_counter.waitForZero(DestructorWaitMs);
+        });
         stop();
     }
 
@@ -331,10 +341,13 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
 
     #! Stops the receive thread, which closes the resources
     /** Waits for the receive thread to end, unless called from it; idempotent
+
+        The thread is also told to stop if the calling thread was cancelled or a limit of its sandbox has expired; only
+        the wait for it, which can be handling a message in an observer, ends then
     */
     private stop() {
-        Counter cnt;
-        {
+        *Counter cnt;
+        defer_thread_cancel(sub () {
             AutoLock al(m);
             if (!running) {
                 return;
@@ -346,8 +359,10 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
                 return;
             }
             cnt = loop_counter;
+        });
+        if (cnt) {
+            cnt.waitForZero();
         }
-        cnt.waitForZero();
     }
 
     #! Closes the consumer, the session and the connection
@@ -391,13 +406,16 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
     private receiveLoop() {
         Counter cnt = loop_counter;
         on_exit {
+            # last: a deletion that waits for this thread goes on then, so nothing uses this object afterwards
+            on_exit cnt.dec();
+            on_exit defer_thread_cancel(sub () {
+                AutoLock al(m);
+                # the provider can be started again
+                running = False;
+                stopping = False;
+            });
             # a message received but not committed is rolled back by closing the session
-            closeResources();
-            AutoLock al(m);
-            # the provider can be started again
-            running = False;
-            stopping = False;
-            cnt.dec();
+            defer_thread_cancel(\closeResources());
             debug("JMS: Stopped listening");
         }
 

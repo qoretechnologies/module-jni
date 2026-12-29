@@ -1401,27 +1401,41 @@ class MqttSharedClient {
     */
     destructor() {
         *LoggerInterface l;
-        {
-            lck.lock();
-            on_exit lck.unlock();
-            l = logger;
-        }
-        # no reconnect cycle and no reconnect attempt is started after this, and the thread of a cycle ends
-        # (qore#9471)
-        if (reconnector) {
-            try {
-                Priv::JavaObjectCloser::close(reconnector);
-            } catch (hash<ExceptionInfo> ex) {
-                MqttSharedClient::logReleaseError(client, l, "stopping the automatic reconnect of the client", ex);
-            }
-        }
-        # a thread that disconnects the client releases it
         hash<auto> result;
         on_exit if (!result.handed_over) {
+            # a thread that disconnects the client releases it
             delete client;
         }
-        result = Priv::JavaObjectCloser::close(client, l);
-        # the logger is code from outside this module: it is called here, not where the client is closed
+        *hash<ExceptionInfo> reconnect_err;
+        # the client is also closed if the thread was cancelled or a limit of its sandbox has expired, when a lock
+        # cannot be taken otherwise: that is delivered afterwards
+        defer_thread_cancel(sub () {
+            {
+                lck.lock();
+                on_exit lck.unlock();
+                l = logger;
+            }
+            # no reconnect cycle and no reconnect attempt is started after this, and the thread of a cycle ends
+            # (qore#9471)
+            if (reconnector) {
+                try {
+                    Priv::JavaObjectCloser::close(reconnector);
+                } catch (hash<ExceptionInfo> ex) {
+                    reconnect_err = ex;
+                }
+            }
+            try {
+                result = Priv::JavaObjectCloser::close(client, l);
+            } catch (hash<ExceptionInfo> ex) {
+                result = {"err": ex};
+            }
+        });
+        # the logger is code from outside this module: it is called here, not where the client is closed, and a
+        # cancellation or an expired limit ends it as usual
+        if (reconnect_err) {
+            MqttSharedClient::logReleaseError(client, l, "stopping the automatic reconnect of the client",
+                reconnect_err);
+        }
         if (result.thread_err && l) {
             l.error("MQTT: Error disconnecting from %y: the client cannot be disconnected on its callback thread, and "
                 "no thread could be started to disconnect it: %s: %s", result.uri, result.thread_err.err,

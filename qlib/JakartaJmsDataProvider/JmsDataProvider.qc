@@ -271,15 +271,16 @@ public class JmsDataProvider inherits JmsDataProviderBase {
     }
 
     destructor() {
-        if (session_pool) {
-            session_pool.close();
-        }
-        if (jms_conn) {
+        # the connection is closed whatever happens to the sessions, which end with it
+        on_exit if (jms_conn) {
             try {
                 Priv::JavaObjectCloser::close(jms_conn);
             } catch () {
                 # ignore
             }
+        }
+        if (session_pool) {
+            session_pool.close();
         }
     }
 

@@ -29,9 +29,11 @@ namespace Priv {
     - A location belongs to the code that creates the provider: its access is checked then, the directory in force then
       applies to a relative path, and the location is opened with this access, also if the provider was lent to other
       code; see FileLocationHandler::ProviderOutputStream.
-    - Only write() opens the output. A provider that is given up, after an error or with a load that was cancelled,
-      leaves it as it was.
-    - If writing fails, the location is cancelled, so that it does not get a part of the data as complete data.
+    - Only write() writes to the output. A provider that is given up, after an error or with a load that was cancelled,
+      writes nothing. An existing local file is replaced when its output is opened: when write() is called, or when the
+      provider is created if a file system policy confines its creator.
+    - If writing fails, the location is cancelled: a remote location does not get a part of the data as complete data,
+      while a local file keeps the part that was written.
 
     This file is the same in each module that has it.
 */

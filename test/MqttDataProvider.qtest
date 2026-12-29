@@ -222,8 +222,7 @@ public class MqttDataProviderTest inherits QUnit::Test {
 
     #! the client is disconnected if the last reference to the provider ends in code that it was lent to
     closeLentTest() {
-        # the restrictions x with and without a sandbox manager x the ways in which the last reference ends
-        MqttFakeBroker broker(LentClientCloseTest::ParseOptions.size() * 2 * LentClientCloseTest::Ways.size());
+        MqttFakeBroker broker(LentClientCloseTest::countProviders());
         on_exit broker.waitDone();
         bool connected = False;
         int checked = 0;

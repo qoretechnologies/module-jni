@@ -751,9 +751,10 @@ module ExcelDataProvider {
     - <b>Behavior change</b>: if records were created with a provider that is released without \c commit() and
       \c finishCreate(), the release raises \c EXCEL-WRITE-ERROR; before, it wrote the file or stream.  Call \c rollback() to
       give up the records
-    - the location of an output file is checked when the provider is created, with the access and the directory of the code
-      that creates it, and is opened with them when the data are written; if writing fails, the location does not get a
-      part of the data as complete data
+    - the location of an output file is checked when the provider is created, with the access and the directory of the
+      code that creates it, and is opened with them when the data are written; if writing fails, a remote location
+      does not get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps
+      the part that was written
 
     @section ExcelDataProvider_v1_5 ExcelDataProvider v1.5
     - Searches on an @ref ExcelDataProvider::ExcelReadDataProvider without input return no records, while

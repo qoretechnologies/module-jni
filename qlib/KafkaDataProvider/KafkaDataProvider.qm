@@ -181,6 +181,8 @@ module KafkaDataProvider {
       client's thread and connections were kept until the process ended
     - the Kafka client of a producer or consumer data provider is closed also when the last reference to the provider
       ends in a sandboxed %Program that the provider was lent to
+    - fixed a bug where the consumer of a deleted data provider was not closed if the time limit of the sandbox that
+      governs the calling code had expired, or if the thread was cancelled
 
     @section kafkadataprovider_v2_2 KafkaDataProvider v2.2
     - <b>Behavior change</b>: login through an OAuth token service is not supported: the client options

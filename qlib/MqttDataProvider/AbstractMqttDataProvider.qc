@@ -239,23 +239,28 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     private:internal releaseClient() {
         # private:internal: a subclass, which restricted code can declare, cannot release the host's client
         *Priv::MqttSharedClient c;
-        *Priv::MqttHandlerRegistration reg;
-        {
-            cb_lck.lock();
-            on_exit cb_lck.unlock();
-            # not delete, which would destroy the client for the other providers that share it
-            c = remove client;
-            reg = remove mqtt_callback;
-        }
-        if (!c) {
-            return;
-        }
-        # without the lock: the release of the last share disconnects the client, which waits for the broker, and a
-        # handler on the client's callback thread can stop the provider's events (qore#7967)
-        if (reg) {
-            c.unregisterHandler(reg);
-        }
-        c.setReleaseLogger(logger);
+        # the share is also released if the thread was cancelled or a limit of its sandbox has expired, when a lock
+        # cannot be taken otherwise: that is delivered afterwards.  The share itself ends at the end of this method
+        # and not here, as the client's destructor calls the logger, which is code from outside this module
+        defer_thread_cancel(sub () {
+            *Priv::MqttHandlerRegistration reg;
+            {
+                cb_lck.lock();
+                on_exit cb_lck.unlock();
+                # not delete, which would destroy the client for the other providers that share it
+                c = remove client;
+                reg = remove mqtt_callback;
+            }
+            if (!c) {
+                return;
+            }
+            # without the lock: the release of the last share disconnects the client, which waits for the broker, and
+            # a handler on the client's callback thread can stop the provider's events (qore#7967)
+            if (reg) {
+                c.unregisterHandler(reg);
+            }
+            c.setReleaseLogger(logger);
+        });
     }
 
     #! Returns how the payload of a received message is decoded

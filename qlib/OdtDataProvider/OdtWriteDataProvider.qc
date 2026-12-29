@@ -247,8 +247,9 @@ public class OdtWriteDataProvider inherits DataProvider::AbstractDataProvider {
     #! Commits (writes) the ODT file
     /** Call this method when all records were created; without it or
         @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()", nothing is written.  All errors of the
-        output are raised, also those of a transfer in the background; if the call fails, the location does not get a
-        part of the data as complete data.  No more records can be created after the call.
+        output are raised, also those of a transfer in the background; if the call fails, a remote location does not
+        get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps the
+        part that was written.  No more records can be created after the call.
 
         Without an output path and stream, nothing is written.
     */

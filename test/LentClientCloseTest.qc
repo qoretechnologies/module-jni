@@ -10,6 +10,7 @@ class LentClientCloseTest {
         const Src = "our auto o;
 sub take(auto x) { o = x; }
 sub drop() { remove o; }
+sub until_the_time_limit() { object x = remove o; while (True) { int i = 1; ++i; } }
 sub explicit_delete() { delete o; }
 sub use(string method) { call_object_method(o, method); }";
 
@@ -23,7 +24,16 @@ sub use(string method) { call_object_method(o, method); }";
         };
 
         #! How the last reference ends
-        const Ways = ("drop", "explicit_delete", "delete the Program");
+        const Ways = ("drop", "explicit_delete", "delete the Program", LateWay);
+
+        #! The time limit of the sandbox ends the code that has the last reference; only with a sandbox manager
+        const LateWay = "until_the_time_limit";
+    }
+
+    #! Returns the number of providers that check() creates
+    static int countProviders() {
+        # each way with and without a sandbox manager, but the time limit only with one, and the cancelled thread
+        return ParseOptions.size() * (Ways.size() * 2 - 1) + 1;
     }
 
     #! Checks all restrictions, with and without a sandbox manager, and all ways
@@ -38,11 +48,15 @@ sub use(string method) { call_object_method(o, method); }";
         foreach hash<auto> i in (ParseOptions.pairIterator()) {
             foreach string way in (Ways) {
                 foreach bool manager in ((False, True)) {
+                    if (way == LateWay && !manager) {
+                        continue;
+                    }
                     string desc = sprintf("%s: %s%s: %s", label, i.key, manager ? " with a sandbox manager" : "", way);
                     int before = count();
                     Program p(PO_NEW_STYLE | i.value);
+                    SandboxManager sm();
                     if (manager) {
-                        p.setSandboxManager(new SandboxManager());
+                        p.setSandboxManager(sm);
                     }
                     p.parse(Src, "restricted");
                     p.callFunction("take", create());
@@ -57,6 +71,16 @@ sub use(string method) { call_object_method(o, method); }";
                     }
                     if (way == "delete the Program") {
                         delete p;
+                    } else if (way == LateWay) {
+                        # set here, so that it does not apply to the calls above
+                        sm.setWallTimeLimit(300);
+                        string err = "none";
+                        try {
+                            p.callFunction(way);
+                        } catch (hash<ExceptionInfo> ex) {
+                            err = ex.err;
+                        }
+                        t.assertEq("SANDBOX-TIMEOUT", err, desc);
                     } else {
                         try {
                             p.callFunction(way);
@@ -69,5 +93,37 @@ sub use(string method) { call_object_method(o, method); }";
                 }
             }
         }
+        LentClientCloseTest::checkCancelled(t, label, create, count);
+    }
+
+    #! The thread that has the last reference is cancelled, without any restriction
+    private static checkCancelled(QUnit::Test t, string label, code create, code count) {
+        string desc = label + ": a cancelled thread";
+        int before = count();
+        Queue providers();
+        providers.push(create());
+        t.assertEq(before + 1, count(), desc + ": the client is open");
+        Queue started();
+        Queue result();
+        int tid = background sub () {
+            string err = "none";
+            try {
+                sub () {
+                    object o = providers.get();
+                    started.push(True);
+                    while (True) {
+                        int i = 1;
+                        ++i;
+                    }
+                }();
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex.err;
+            }
+            result.push(err);
+        }();
+        started.get(60s);
+        cancel_thread(tid);
+        t.assertEq("THREAD-CANCELLED", result.get(60s), desc);
+        t.assertEq(before, count(), desc + ": the client is closed");
     }
 }

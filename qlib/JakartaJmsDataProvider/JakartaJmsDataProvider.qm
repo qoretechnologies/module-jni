@@ -517,7 +517,8 @@ module JakartaJmsDataProvider {
       members that hold the creator's credentials or live connection state are \c transient as well
       (<a href="https://github.com/qoretechnologies/qore/issues/7944">issue 7944</a>)
     - the connection and the sessions of a provider are closed also when the last reference to the provider ends in
-      code that it was lent to and that a sandbox refuses uncontrolled APIs
+      code that it was lent to and that a sandbox refuses uncontrolled APIs, if the time limit of the sandbox has
+      expired, or if the thread was cancelled
 */
 
 #! contains all public definitions in the JakartaJmsDataProvider module
