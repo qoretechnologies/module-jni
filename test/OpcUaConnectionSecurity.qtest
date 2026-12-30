@@ -36,6 +36,9 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
 
         #! the password of all stores
         const StorePassword = "test-only";
+
+        #! In milliseconds: it only ends a connect that hangs; the first one loads the classes of the client
+        const ConnectTimeout = 300000;
         #! the login, whose password must be in no error
         const Login = {"auth_type": "UsernamePassword", "username": "reader", "password": "test-pw-71"};
         const LoginText = "reader/test-pw-71";
@@ -96,6 +99,7 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
         hash<auto> rv = {
             "ssl.keystore.location": path("client"),
             "ssl.keystore.password": StorePassword,
+            "connect_timeout": ConnectTimeout,
         };
         if (truststore) {
             rv += {
@@ -116,7 +120,11 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
 
     #! Connects, reads a value, and returns the information of the "connected" event
     private hash<auto> connect(object server, hash<auto> opts) {
-        OpcUaDataProvider prov({"url": server.getEndpointUrl(), "monitored_nodes": ()} + opts);
+        OpcUaDataProvider prov({
+            "url": server.getEndpointUrl(),
+            "monitored_nodes": (),
+            "connect_timeout": ConnectTimeout,
+        } + opts);
         SecurityObserver observer();
         prov.registerObserver(observer);
         prov.observersReady();
@@ -128,7 +136,11 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
 
     private accepted(string label, object server, hash<auto> opts, string login = LoginText) {
         try {
-            OpcUaDataProvider prov({"url": server.getEndpointUrl(), "monitored_nodes": ()} + opts);
+            OpcUaDataProvider prov({
+                "url": server.getEndpointUrl(),
+                "monitored_nodes": (),
+                "connect_timeout": ConnectTimeout,
+            } + opts);
             assertEq(42, prov.doRequest({"action": "read-value", "node_id": "ns=2;s=Int32Var"}).value, label);
         } catch (hash<ExceptionInfo> ex) {
             fail(sprintf("%s: %s: %s", label, ex.err, ex.desc));
@@ -140,7 +152,11 @@ public class OpcUaConnectionSecurityTest inherits QUnit::Test {
     private refused(string label, object server, hash<auto> opts, string text, *string err) {
         *hash<ExceptionInfo> ex0;
         try {
-            OpcUaDataProvider prov({"url": server.getEndpointUrl(), "monitored_nodes": ()} + opts);
+            OpcUaDataProvider prov({
+                "url": server.getEndpointUrl(),
+                "monitored_nodes": (),
+                "connect_timeout": ConnectTimeout,
+            } + opts);
             prov.doRequest({"action": "read-value", "node_id": "ns=2;s=Int32Var"});
         } catch (hash<ExceptionInfo> ex) {
             ex0 = ex;
