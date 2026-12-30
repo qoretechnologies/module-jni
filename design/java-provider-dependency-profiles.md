@@ -66,20 +66,25 @@ dependency checksums. The Ubuntu and Alpine CI scripts run these profile tests a
 
 A provider that adds its JARs with `add-relative-classpath` has them in the class path of its own module. The JARs that
 a provider adds with `global-add-relative-classpath` (Camel and Flyway, for example) are in the class path that every
-Program shares. A class that a provider has not used yet is taken from there, if it is there, and not from the provider's
-own JARs; a class that the provider has already loaded from its own JARs stays. Two things follow when a provider has a
-library in its own class path that another provider adds to the shared one:
+Program shares. When a provider has a library in its own class path that another provider adds to the shared one, the
+order in time decides (`QoreURLClassLoader.isOwnEntryEarlier()`, qore#10412):
 
-- the provider can get another version of the library;
-- if the other provider is loaded after the library has been used, some of its classes come from the one class loader and
-  the rest from the other. The JVM treats them as different classes, and fails with a `LinkageError`, also if both JARs
-  are identical.
+- a provider that had the library first keeps it, with all of its classes and resources;
+- if the shared class path had it first, the provider uses the shared one, which can be another version.
 
-So Jackson, which several providers have, is always added with `global-add-relative-classpath`, and in the same version,
-as its artifacts work only with artifacts of the same version. The Maven files take it from `jackson-bom`: update them
-together. An artifact that only one provider has can stay in its own class path. The validator checks both rules. The
-test cases "reports with other Java data providers" and "reports before and after other Java data providers are loaded"
-of `test/JasperReportsDataProvider.qtest` load the providers together, in both orders.
+Each class loader notes the time when an entry is added, so the answer for a library does not change while a process
+runs, whichever class is used first. Before, a class that a provider had not used yet came from the shared class path,
+and the rest from its own: the JVM treats them as different classes, and fails with a `LinkageError`, also if both JARs
+are identical.
+
+`test/jni-library-order.qtest` has the list of the libraries that are on both kinds of class path, with their versions,
+and fails for a new one: check that each provider works with both versions, and enter it there. Providers with a class
+loader each cannot pass objects of the library to each other. So Jackson, which several providers have, is always added
+with `global-add-relative-classpath`, and in the same version, as its artifacts work only with artifacts of the same
+version. The Maven files take it from `jackson-bom`: update them together. An artifact that only one provider has can
+stay in its own class path. The validator checks both rules. The test cases "reports with other Java data providers" and
+"reports before and after other Java data providers are loaded" of `test/JasperReportsDataProvider.qtest` load the
+providers together, in both orders.
 
 ## Dynamic qualification
 

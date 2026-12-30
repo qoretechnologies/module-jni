@@ -918,7 +918,7 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
     // the JVM is started, so that no fork() is missed, and removed
     // when the module is deleted, or here if its initialization fails, as the module is then unloaded
     if (jni::Jvm::registerForkHandler()) {
-        xsink.outOfMemory();
+        jni::jni_raise_no_memory(&xsink, "register its handler for fork()");
         return;
     }
     fork_handler_registered = true;

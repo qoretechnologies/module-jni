@@ -1,0 +1,52 @@
+#!/usr/bin/env qore
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+#
+# Converts a large Java byte array and reads a large object of a database, with and without the memory for it; see
+# test/jni-no-memory.qtest
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../../build"
+%requires jni
+%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) import org.qore.jni.test.JdbcTransactionDriver
+
+#! the memory that the process can still get while it is limited: enough for what it does otherwise, but not for the
+#! value, nor for the last buffer in which a large object is read
+const Margin = 64 * 1024 * 1024;
+
+#! limits the address space of this process; returns False if this cannot be done here
+bool sub limit(string soft) {
+    return !system(sprintf("prlimit --pid %d --as=%s: 2>/dev/null", getpid(), soft));
+}
+
+sub try_both(string label, Datasource ds) {
+    hash<string, code> calls = {
+        "array": binary sub () { return JdbcTransactionDriver::hugeBytes(); },
+        "lob": binary sub () { return ds.selectRow("multi:typed=lobhuge").huge; },
+    };
+    foreach hash<auto> i in (calls.pairIterator()) {
+        code c = i.value;
+        try {
+            binary b = c();
+            printf("%s %s: %d bytes, last %d\n", label, i.key, b.size(), get_byte(b, b.size() - 1));
+        } catch (hash<ExceptionInfo> ex) {
+            printf("%s %s: %s: %s\n", label, i.key, ex.err, ex.desc);
+        }
+        flush();
+    }
+}
+
+Datasource ds("jdbc:@qore-transaction-test:fixture{lob-max-size=1000000000}");
+on_exit ds.rollback();
+JdbcTransactionDriver::makeHugeBytes();
+# everything is loaded
+try_both("before", ds);
+*list<*string> m = ReadOnlyFile::readTextFile("/proc/self/status") =~ x/^VmSize:\s+(\d+) kB/m;
+if (!m || !limit((m[0].toInt() * 1024 + Margin).toString())) {
+    printf("no limit\n");
+    exit(0);
+}
+try_both("limited", ds);
+limit("unlimited");
+try_both("after", ds);
+printf("end\n");
