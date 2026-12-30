@@ -169,10 +169,10 @@
     mapped.
 
     To call an unmapped method, use reflection to get a \c java.lang.Method object and make the call using
-    \c java.lang.Method.invoke() as in the folllowing example:
+    \c java.lang.Method.invoke() as in the following example:
     @code{.py}
     StringBuilder stringBuilder("");
-    Method stringBuilderAppendLong = stringBuilderClass.getMethod("append", Long::TYPE);
+    Method stringBuilderAppendLong = stringBuilder.getClass().getMethod("append", Long::TYPE);
     stringBuilderAppendLong.invoke(stringBuilder, 20);
     printf("%y\n", stringBuilder.toString());
     @endcode
@@ -1235,9 +1235,9 @@ Jni::org::qore::jni::allow_provider_classpath("/opt/jdbc-drivers");
     <b>Java Field to Qore Class Member Mappings</b>
     |!Java|!Qore|!Qore Example
     |<tt><b>static final</b></tt>|%Qore class constants, or static class members (see below)|\
-        @code{.py}MyClass::myField@endcode
-    |<tt><b>static</b></tt> (non-final)|%Qore static class members|@code{.py}obj.myField@endcode
-    |all others|normal %Qore class members|@code{.py}obj.myField@endcode
+        \c MyClass::myField
+    |<tt><b>static</b></tt> (non-final)|%Qore static class members|\c obj.myField
+    |all others|normal %Qore class members|\c obj.myField
 
     For example:
     @code{.py}
