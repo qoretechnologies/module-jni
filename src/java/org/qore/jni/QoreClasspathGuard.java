@@ -234,7 +234,7 @@ final class QoreClasspathGuard {
     }
 
     //! Returns true if \a file is the normalized path of \a name below the directory \a dir
-    private static boolean isBaseOf(File dir, String name, File file) {
+    static boolean isBaseOf(File dir, String name, File file) {
         try {
             return new File(dir, name).toPath().normalize().equals(file.toPath());
         } catch (InvalidPathException e) {

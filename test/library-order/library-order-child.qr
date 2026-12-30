@@ -1,0 +1,59 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# run by test/jni-library-order.qtest: the steps given as arguments are made in their order, each one with one line of
+# output; "load:<module>" loads a module, any other step uses one that has been loaded
+
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../../build"
+%prepend-module-path "${SCRIPT_DIR}/../../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../../build/qlib-qmod"
+
+%requires jni
+
+const Mail = "From: a@example.com\r\nTo: b@example.com\r\nSubject: order\r\nMIME-Version: 1.0\r\n"
+    "Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n"
+    "--b\r\nContent-Type: text/plain\r\n\r\ntext\r\n"
+    "--b\r\nContent-Type: text/xml\r\nContent-Disposition: attachment; filename=\"a.xml\"\r\n\r\n<a/>\r\n--b--\r\n";
+
+const Calendar = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Qore//EN\r\nBEGIN:VEVENT\r\nUID:1\r\n"
+    "DTSTAMP:20260101T000000Z\r\nDTSTART:20260101T000000Z\r\nSUMMARY:order\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+# the code that uses each module, in a Program of its own that has the module
+const Steps = {
+    "mail": "EmailDataProvider:EmlReadDataProvider dp({'data': data});
+hash<auto> rec = (map $1, dp.searchRecords())[0];
+return rec.subject + ' ' + trim(rec.body_text) + ' ' + rec.attachments[0].name;",
+    "tika": "TikaDataProvider:TikaReadDataProvider dp({'data': binary('<html><body>order</body></html>')});
+return trim((map $1, dp.searchRecords())[0].content);",
+    "calendar": "IcsDataProvider:IcsReadDataProvider dp({'data': data});
+return (map $1, dp.searchRecords())[0].summary;",
+    "camel": "CamelDataProvider:CamelDataProvider dp();
+return dp.getChildProviderEx('producer').doRequest({'endpoint': 'seda:order', 'body': 'order'}) ? 'sent' : 'nothing';",
+};
+
+hash<string, bool> programs;
+
+foreach string step in (ARGV) {
+    try {
+        if (step =~ /^load:/) {
+            load_module(step.substr(5));
+            printf("%s: ok\n", step);
+            continue;
+        }
+        *string code = Steps{step};
+        if (!code) {
+            throw "UNKNOWN-STEP", step;
+        }
+        int i = code.find(":");
+        Program p(PO_NEW_STYLE);
+        p.loadModule(code.substr(0, i));
+        p.parse("string sub use(binary data) {\n" + code.substr(i + 1) + "\n}\n", step);
+        printf("%s: %s\n", step, p.callFunction("use", binary(step == "mail" ? Mail : Calendar)));
+    } catch (hash<ExceptionInfo> ex) {
+        printf("%s: %s: %s\n", step, ex.err, ex.desc);
+    }
+}
