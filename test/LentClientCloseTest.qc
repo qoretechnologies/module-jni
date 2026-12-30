@@ -17,25 +17,63 @@ sub use(string method) { call_object_method(o, method); }";
         #! Code that copies the object that it was lent and drops the copy
         /** At the stack limit, the call of copy() itself fails: the copy has the members of the original, but its
             copy() method did not run, and its destructor does
+
+            How much of the stack is left at the last call before the limit depends on the size of the frames, and it
+            can be enough for copy(): on the way back from the limit, the call is repeated below more and more frames,
+            of two sizes, until less is left than copy() needs.  Only failures of copy() itself are counted
         */
         const CopySrc = "our auto o;
 our int calls;
 our int failed;
-sub take(auto x) { o = x; }
-sub copy_and_drop() { auto c = o.copy(); remove c; }
+our bool in_copy;
+sub take(auto x) { o = x; calls = 0; failed = 0; in_copy = False; }
+sub copy_and_drop() { in_copy = True; auto c = o.copy(); in_copy = False; remove c; }
+sub copy_below(int frames, int large) {
+    if (large > 0) {
+        copy_below_large(frames, large - 1);
+    } else if (frames > 0) {
+        copy_below(frames - 1, 0);
+    } else {
+        copy_and_drop();
+    }
+}
+sub copy_below_large(int frames, int large) {
+    try {
+        copy_below(frames, large);
+    } catch (hash<ExceptionInfo> ex) {
+        rethrow;
+    }
+}
+sub copy_until_it_fails(int large) {
+    for (int i = 0; i < 1000; ++i) {
+        in_copy = False;
+        try {
+            copy_below(i, large);
+        } catch (hash<ExceptionInfo> ex) {
+            # a class can refuse copy() with another error
+            if (ex.err == 'STACK-LIMIT-EXCEEDED') {
+                # otherwise, a call before copy() failed
+                if (in_copy) {
+                    ++failed;
+                }
+                return;
+            }
+        }
+    }
+}
 sub copy_at_the_stack_limit() {
     try {
         copy_at_the_stack_limit();
     } catch (hash<ExceptionInfo> ex) {
     }
     # on the way back from the limit
-    if (++calls <= 50) {
+    if (++calls <= 50 && !failed) {
         try {
-            copy_and_drop();
-        } catch (hash<ExceptionInfo> ex) {
-            if (ex.err == 'STACK-LIMIT-EXCEEDED') {
-                ++failed;
+            for (int i = 0; i < 4 && !failed; ++i) {
+                copy_until_it_fails(i);
             }
+        } catch (hash<ExceptionInfo> ex) {
+            # too little is left for these calls here
         }
     }
 }
