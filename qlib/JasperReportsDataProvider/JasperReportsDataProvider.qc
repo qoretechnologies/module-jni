@@ -280,14 +280,33 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         return name;
     }
 
+    private:internal {
+        #! The unique hash of the object that writes the report
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     #! Writes the report to the output path, if one is set and commit() was not called
     /** A provider that created no record is only released: it may have been made to get information, so its template is
         not used, and the output is not changed; call commit() to write a report without records
     */
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         if (created) {
             commit();
         }
+    }
+
+    #! Refused: its report has a single owner
+    /** @throw JASPERREPORTS-COPY-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "JASPERREPORTS-COPY-ERROR", sprintf("a %s cannot be copied: its report has a single owner",
+            self.className());
     }
 
     #! Creates a single record (data row) for the report

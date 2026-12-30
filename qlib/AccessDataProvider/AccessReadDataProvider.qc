@@ -157,9 +157,19 @@ public class AccessReadDataProvider inherits DataProvider::AbstractDataProvider 
         }
     }
 
+    private:internal {
+        #! The unique hash of the object that made the temporary file, if any, and removes it
+        /** Copied with the other members: a copy uses the file of the original, which its destructor leaves, but
+            removes one that it made itself
+        */
+        transient *string temp_file_owner;
+    }
+
     #! Destructor - clean up temp file if created
     destructor() {
-        cleanupTempFile();
+        if (temp_file_owner == self.uniqueHash()) {
+            cleanupTempFile();
+        }
     }
 
     #! Assigns the members of the object after deserialization (qore#7811)
@@ -200,6 +210,7 @@ public class AccessReadDataProvider inherits DataProvider::AbstractDataProvider 
             # system (qore#6954)
             if (!temp_file) {
                 temp_file = Priv::TempDatabase::make(db_data);
+                temp_file_owner = self.uniqueHash();
             }
             return temp_file.path;
         }

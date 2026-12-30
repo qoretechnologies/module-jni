@@ -38,6 +38,12 @@ public class JmsSessionPool {
         #! Available sessions
         transient list<Session> available = ();
 
+        #! The sessions that the pool created and has not closed, by their unique hash
+        /** Only these are closed as trusted code: release() takes any session, and anyone can create a pool.
+            A session that is never released stays here until the pool is closed or deleted
+        */
+        transient hash<string, Session> own_sessions();
+
         #! The URL of the connection, by which the credentials in the errors of the broker client are masked
         transient *string url;
     }
@@ -76,6 +82,13 @@ public class JmsSessionPool {
         self.max_sessions = max_sessions;
     }
 
+    #! Refused: its sessions have a single owner
+    /** @throw JMS-COPY-ERROR the pool cannot be copied
+    */
+    copy() {
+        throw "JMS-COPY-ERROR", sprintf("a %s cannot be copied: its sessions have a single owner", self.className());
+    }
+
     #! Acquires a session from the pool, blocking if necessary
     /** @param timeout_ms maximum time to wait in milliseconds; -1 for infinite
 
@@ -104,6 +117,10 @@ public class JmsSessionPool {
                 Session session = Priv::ConnectionUrlMasker::call(auto sub () {
                     return jms_conn.createSession(ack_mode);
                 }, url);
+                defer_thread_cancel(sub () {
+                    AutoLock own_al(m);
+                    own_sessions{session.uniqueHash()} = session;
+                });
                 return session;
             } catch (hash<ExceptionInfo> ex) {
                 al.lock();
@@ -137,36 +154,54 @@ public class JmsSessionPool {
     }
 
     #! Releases a session back to the pool
-    /** @param session the session to release
+    /** The session is also released if the thread was cancelled or a limit of its sandbox has expired; that is
+        delivered afterwards.  If the pool has been closed, the session is closed: one that the pool did not create
+        under the sandbox of the calling code
+
+        @param session the session to release
     */
     release(Session session) {
-        AutoLock al(m);
-        if (closed) {
-            try {
-                session.close();
-            } catch () {
-                # ignore
+        defer_thread_cancel(sub () {
+            AutoLock al(m);
+            if (closed) {
+                closeSession(session);
+                return;
             }
-            return;
-        }
-        push available, session;
-        cond.signal();
+            push available, session;
+            cond.signal();
+        });
     }
 
     #! Closes all sessions in the pool
+    /** The sessions are also closed if the thread was cancelled or a limit of its sandbox has expired; that is
+        delivered afterwards
+    */
     close() {
-        AutoLock al(m);
-        closed = True;
-        foreach Session session in (available) {
-            try {
-                session.close();
-            } catch () {
-                # ignore
+        defer_thread_cancel(sub () {
+            AutoLock al(m);
+            closed = True;
+            foreach Session session in (available) {
+                closeSession(session);
             }
+            available = ();
+            created_count = 0;
+            cond.broadcast();
+        });
+    }
+
+    #! Closes a session; errors are ignored
+    /** Must be called with the lock held
+    */
+    private:internal closeSession(Session session) {
+        try {
+            if (remove own_sessions{session.uniqueHash()}) {
+                Priv::JavaObjectCloser::close(session);
+            } else {
+                session.close();
+            }
+        } catch () {
+            # ignore
         }
-        available = ();
-        created_count = 0;
-        cond.broadcast();
     }
 
     #! Returns the number of available sessions

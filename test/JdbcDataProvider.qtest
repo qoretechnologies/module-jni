@@ -235,6 +235,18 @@ public class JdbcDataProviderTest inherits QUnit::Test {
             });
         }
 
+        # a copy uses the connection of the original, which closes it
+        {
+            JdbcTransactionDriver::reset();
+            JdbcDataProvider dp({"url": "jdbc:qore-transaction-test:fixture", "user": "user", "password": "pass"});
+            LentClientCloseTest::checkCopies(self, "connection", dp, NOTHING, sub (string desc) {
+                dp.getConnection().prepareStatement("write").execute();
+                assertEq((), JdbcDataProviderTest::getEndEvents(), desc);
+            });
+            delete dp;
+            assertEq(("close",), JdbcDataProviderTest::getEndEvents(), "the original closes the connection");
+        }
+
         # also in a cancelled thread
         JdbcTransactionDriver::reset();
         JdbcTransactionDriver::setCommitAtClose();

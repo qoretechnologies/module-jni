@@ -645,7 +645,18 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
         }
     }
 
+    private:internal {
+        #! The unique hash of the object that has the observers, and stops the events
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         stop();
     }
 
@@ -654,6 +665,8 @@ public class AbstractFunctionalMqttDataProvider inherits AbstractMqttDataProvide
     */
     copy() {
         observer_map = {};
+        # last: from here on, the destructor releases what the copy holds itself
+        owner = self.uniqueHash();
     }
 
     #! Called when all observers have been added to the object

@@ -32,7 +32,8 @@ public namespace JakartaJmsDataProvider {
 
     Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the broker connection, the
     connection factory and the session pool, authenticated with the credentials of their creator; the members that hold
-    them are \c transient (qore#7944).
+    them are \c transient (qore#7944).  A copy uses the connection and the session pool of the original, which closes
+    them when it is deleted.
 
     @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
     \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
@@ -270,16 +271,28 @@ public class JmsDataProvider inherits JmsDataProviderBase {
         Priv::ConnectionUrlMasker::call(sub () { jms_conn.start(); }, copts.url);
     }
 
+    private:internal {
+        #! The unique hash of the object that made the connection and the session pool, and closes them
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     destructor() {
-        if (session_pool) {
-            session_pool.close();
+        if (owner != self.uniqueHash()) {
+            return;
         }
-        if (jms_conn) {
+        # the connection is closed whatever happens to the sessions, which end with it
+        on_exit if (jms_conn) {
             try {
-                jms_conn.close();
+                Priv::JavaObjectCloser::close(jms_conn);
             } catch () {
                 # ignore
             }
+        }
+        if (session_pool) {
+            session_pool.close();
         }
     }
 

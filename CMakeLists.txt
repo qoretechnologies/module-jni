@@ -2362,6 +2362,9 @@ endif()
 add_test(NAME java_dependency_check COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
     ${CMAKE_SOURCE_DIR}/test/test-java-dependency-check.py ${CMAKE_SOURCE_DIR})
 set_tests_properties(java_dependency_check PROPERTIES TIMEOUT 120)
+# the copies of the files that several modules have
+add_test(NAME shared_module_files COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
+    ${CMAKE_SOURCE_DIR}/test/test-shared-module-files.py ${CMAKE_SOURCE_DIR})
 # the decision of a develop pipeline that a tree was tested already, with a service on 127.0.0.1
 add_test(NAME tree_already_tested COMMAND ${QORE_JAVA_PROVIDER_PYTHON}
     ${CMAKE_SOURCE_DIR}/test/docker_test/test_tree_already_tested.py)

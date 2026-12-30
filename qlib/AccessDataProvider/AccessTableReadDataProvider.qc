@@ -83,8 +83,19 @@ public class AccessTableReadDataProvider inherits DataProvider::AbstractDataProv
         self.table_name = table_name;
     }
 
+    private:internal {
+        #! The unique hash of the object that made the temporary file, if any, and removes it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     #! Destructor - clean up temp file if created
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         cleanupTempFile();
     }
 

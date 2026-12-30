@@ -33,7 +33,19 @@
 %module-cmd(jni) import java.util.concurrent.CompletableFuture
 %module-cmd(jni) import java.util.concurrent.TimeoutException
 
+%include LentClientCloseTest.qc
+
 %exec-class OpcUaDataProviderTest
+
+#! A provider that connects when the test says so
+class ConnectedOpcUaDataProvider inherits OpcUaDataProvider {
+    constructor(hash<auto> options) : OpcUaDataProvider(options) {
+    }
+
+    connect() {
+        ensureConnected();
+    }
+}
 
 public class OpcUaDataProviderTest inherits QUnit::Test {
     private {
@@ -54,6 +66,27 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
 
         #! timeout (ms) for the event-signaled wait on asynchronous data-change notifications
         const EventTimeoutMs = 15000;
+
+        #! the schema of the server in the tests of the close of clients and servers
+        const CloseSchema = {
+            "contract_version": 1,
+            "source": "test",
+            "namespaces": {"1": "urn:test"},
+            "root_node_id": "ns=1;s=Line",
+            "root_browse_path": "/1:Line",
+            "endpoints": (
+                {
+                    "endpoint_id": "temperature",
+                    "browse_name": "1:Temperature",
+                    "browse_path": "/1:Line/1:Temperature",
+                    "kind": "variable",
+                    "data_type": "Int32",
+                    "value_rank": -1,
+                    "writable": True,
+                    "value": 21,
+                },
+            ),
+        };
     }
 
     constructor() : Test("OpcUaDataProviderTest Test", "1.0", \ARGV, MyOpts) {
@@ -170,9 +203,129 @@ public class OpcUaDataProviderTest inherits QUnit::Test {
 
         # Absent optional fixtures skip; configured setup failures must fail the suite.
         setupConnection();
+        addTestCase("a provider that was lent to restricted code is deleted", \closeLentTest());
+        addTestCase("restricted code cannot close a client that was lent to it with a wrapper", \lentWrapperTest());
 
         # Return for compatibility with test harness that checks return value.
         set_return_value(main());
+    }
+
+    #! the wrapper of a connection closes only the client that the module made for it as trusted code
+    /** Code that a wrapper was lent to can make a wrapper of its own for the client, and can assign the client of
+        another wrapper; neither may end a session that the code may not end itself
+    */
+    lentWrapperTest() {
+        OpcUaServerRuntime runtime({"port": 0, "schema": CloseSchema}, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+        OpcUaConnection c({
+            "name": "opcua-lent",
+            "url": runtime.getEndpointUrl(),
+            "opts": {"security_policy": "None"},
+        });
+        code use = sub (OpcUaConnectionWrapper w, string desc) {
+            # a request to the server
+            auto table = AbstractOpcUaDataProvider::awaitFutureWithDeadline(w.client.readNamespaceTableAsync(), 10000);
+            assertEq("http://opcfoundation.org/UA/", table.get(0), desc + ": the host can use its client");
+        };
+        LentClientCloseTest::withBorrowers("OpcUaDataProvider", sub (Program p, string desc) {
+            p.parse("
+class Derived inherits OpcUaConnectionWrapper {
+    constructor(auto client) : OpcUaConnectionWrapper(client) {}
+}
+sub call(auto w) { w.disconnect(); }
+sub wrap(auto w) { OpcUaConnectionWrapper own(w.client); }
+sub derive(auto w) { Derived own(w.client); }
+our auto kept;
+sub take(auto w) { kept = w; }
+sub assign(auto w) { kept.client = w.client; }
+sub drop() { remove kept; }", "restricted");
+            OpcUaConnectionWrapper w = c.get(True);
+            on_exit delete w;
+            assertEq(1, runtime.getSessionCount(), desc + ": the client is connected");
+            assertThrows("INVALID-FUNCTION-ACCESS", \p.callFunction(), ("call", w), desc);
+            assertEq(1, runtime.getSessionCount(), desc + ": the code may not disconnect it");
+            foreach string way in ("wrap", "derive") {
+                p.callFunction(way, w);
+                assertEq(1, runtime.getSessionCount(), sprintf("%s: %s: the session is open", desc, way));
+                use(w, desc + ": " + way);
+            }
+
+            p.callFunction("take", c.get(True));
+            assertEq(2, runtime.getSessionCount(), desc + ": two clients");
+            p.callFunction("assign", w);
+            p.callFunction("drop");
+            assertEq(1, runtime.getSessionCount(), desc + ": the wrapper closes the client that was made for it");
+            use(w, desc + ": the client of another wrapper");
+        });
+        assertEq(0, runtime.getSessionCount(), "the wrappers of the host have closed their clients");
+
+        OpcUaConnectionWrapper w = c.get(True);
+        # only the module can make a wrapper that disconnects the client as trusted code
+        Program p(PO_NEW_STYLE);
+        p.loadModule("OpcUaDataProvider");
+        p.parse("namespace Priv { class ModuleToken {} }
+sub forge(auto w) { OpcUaConnectionWrapper own(w.client, 1, new Priv::ModuleToken()); }", "forged");
+        assertThrows("PERMISSION-DENIED", \p.callFunction(), ("forge", w));
+        assertEq(1, runtime.getSessionCount(), "a wrapper with a forged token is refused");
+
+        # a dropped copy leaves the session open
+        LentClientCloseTest::checkCopies(self, "wrapper", w, "OPCUA-COPY-ERROR", sub (string desc) {
+            use(w, desc);
+            assertEq(1, runtime.getSessionCount(), desc);
+        });
+        LentClientCloseTest::checkCopies(self, "server", runtime, "OPCUA-COPY-ERROR", sub (string desc) {
+            use(w, desc);
+        });
+
+        # trusted code can give a wrapper a client of its own
+        {
+            OpcUaConnectionWrapper other(w.client);
+        }
+        assertEq(0, runtime.getSessionCount(), "a wrapper that trusted code makes disconnects its client");
+    }
+
+    #! the session is closed if the last reference to the provider ends in code that it was lent to
+    closeLentTest() {
+        OpcUaServerRuntime runtime({
+            "port": 0,
+            "schema": CloseSchema,
+        }, NOTHING);
+        on_exit runtime.stop();
+        runtime.start();
+        LentClientCloseTest::check(self, "session", AbstractDataProvider sub () {
+            ConnectedOpcUaDataProvider dp({
+                "url": runtime.getEndpointUrl(),
+                "security_policy": "None",
+                "auto_reconnect": False,
+            });
+            dp.connect();
+            return dp;
+        }, int sub () {
+            return runtime.getSessionCount();
+        });
+
+        # a dropped copy leaves the original its session and its subscription
+        string node_id = runtime.getSchemaSnapshot().endpoints[0].node_id;
+        OpcUaDataProvider dp({
+            "url": runtime.getEndpointUrl(),
+            "security_policy": "None",
+            "auto_reconnect": False,
+            "monitored_nodes": (node_id,),
+            "publishing_interval": 100,
+            "sampling_interval": 50,
+        });
+        Queue events();
+        dp.registerObserver(new OpcUaTestObserver(events));
+        dp.observersReady();
+        on_exit dp.stopEvents();
+        assertEq(21, events.get(EventTimeoutMs).value);
+        int value = 21;
+        LentClientCloseTest::checkCopies(self, "started provider", dp, NOTHING, sub (string desc) {
+            dp.sendMessage("write-value", {"node_id": node_id, "value": ++value, "data_type": "Int32"});
+            assertEq(value, events.get(EventTimeoutMs).value, desc + ": the original gets the change");
+            assertEq(1, runtime.getSessionCount(), desc);
+        });
     }
 
     dataChangeEventDataTypeFieldTest() {

@@ -97,13 +97,16 @@
 %requires Util
 
 module CamelDataProvider {
-    version = "1.1.1";
+    version = "1.2";
     desc = "user module providing a data provider API for enterprise integration patterns "
         "via Apache Camel";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JavaObjectCloser::init(\Priv::close_camel_object());
+
         # register connection schemes
         ConnectionSchemeCache::registerScheme("camel", CamelConnection::ConnectionScheme);
 
@@ -222,6 +225,13 @@ module CamelDataProvider {
 */
 
 /** @page cameldataproviderreleasenotes CamelDataProvider Release Notes
+
+    @section cameldataprovider_v1_2 CamelDataProvider Module Version 1.2
+    - the Camel context of a provider is stopped also when the last reference to the provider ends in code that it was
+      lent to and that a sandbox refuses uncontrolled APIs
+    - a copy of a @ref CamelDataProvider::CamelDataProvider "CamelDataProvider" uses the
+      Camel context of the original, and only the original stops it; before, the deletion of a
+      copy did so too
 
     @section cameldataprovider_v1_1_1 CamelDataProvider Module Version 1.1.1
     - the request and response types of the \c producer data provider have their fields; they were made with a plain

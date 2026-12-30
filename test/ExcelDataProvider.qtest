@@ -29,6 +29,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib"
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
+%requires FileLocationHandler
 %requires Util
 %requires DataProvider
 %requires json
@@ -353,7 +354,78 @@ public class ExcelDataProviderTest inherits QUnit::Test {
         addTestCase("read: source_row with type_sample_rows excludes source_row during sampling (J5)",
             \testSourceRowTypeSampling());
         addTestCase("a writer released without a record leaves its output unchanged", \testReleaseWithoutRecord());
+        addTestCase("a provider that was lent to restricted code is deleted", \closeLentTest());
         set_return_value(main());
+    }
+
+    #! the file of a provider is closed if the last reference to the provider ends in code that it was lent to
+    closeLentTest() {
+        binary data = ReadOnlyFile::readBinaryFile(get_script_dir() + "/excel-test-data/data-types.xlsx");
+        # the temporary files that the Java class makes for its data exist until it is closed
+        code count = int sub () {
+            return elements getTempFiles("qore-excelfile-");
+        };
+        LentClientCloseTest::check(self, "file", AbstractDataProvider sub () {
+            ExcelReadDataProvider dp({"data": data, "header_names": True});
+            dp.getChildProviderNames();
+            return dp;
+        }, count);
+        LentClientCloseTest::check(self, "worksheet", AbstractDataProvider sub () {
+            return new ExcelWorksheetReadDataProvider({"data": data, "header_names": True});
+        }, count);
+
+        # the writer has a temporary file for each worksheet; the records are given up, so that the release raises no error
+        LentClientCloseTest::check(self, "writer", AbstractDataProvider sub () {
+            ExcelWriteDataProvider dp({"streaming": True, "headers": ("Name",)});
+            dp.createRecord({"Name": "Alice"});
+            return dp;
+        }, int sub () {
+            # Apache POI makes the directory with its first file
+            string dir = System::getProperty("java.io.tmpdir") + "/poifiles";
+            if (!is_dir(dir)) {
+                return 0;
+            }
+            Dir d();
+            d.chdir(dir);
+            return elements d.list("^poi-sxssf-sheet");
+        });
+
+        # a copy has the file together with the original: dropping it leaves the file of the original
+        foreach hash<auto> i in ({
+            "file": AbstractDataProvider sub (hash<auto> opts) { return new ExcelReadDataProvider(opts); },
+            "worksheet": AbstractDataProvider sub (hash<auto> opts) { return new ExcelWorksheetReadDataProvider(opts); },
+        }.pairIterator()) {
+            int before = count();
+            code read = list<auto> sub (AbstractDataProvider dp) {
+                return map $1, dp.searchRecords();
+            };
+            AbstractDataProvider dp = i.value({"data": data, "header_names": True});
+            list<auto> rec = read(dp);
+            assertGt(1, rec.size());
+            LentClientCloseTest::checkCopies(self, i.key, dp, NOTHING, sub (string desc) {
+                assertEq(rec, read(dp), desc);
+                assertEq(before + 1, count(), desc);
+            });
+            # the copy reads as well, also when the original is gone, and the last one removes the file
+            object c = dp.copy();
+            assertEq(rec, read(c), i.key + ": the copy");
+            assertEq(rec, read(dp), i.key + ": the original after the copy");
+            delete dp;
+            assertEq(rec, read(c), i.key + ": the copy without the original");
+            delete c;
+            assertEq(before, count(), i.key + ": the file is removed");
+            # copied before the original was used
+            foreach hash<auto> opts in ({"data": data}, {"path": get_script_dir() + "/excel-test-data/data-types.xlsx"}) {
+                string desc = i.key + ": unused original with " + opts.firstKey();
+                AbstractDataProvider dp0 = i.value(opts + {"header_names": True});
+                object c0 = dp0.copy();
+                assertEq(rec, read(c0), desc + ": the copy");
+                delete c0;
+                assertEq(rec, read(dp0), desc);
+                delete dp0;
+                assertEq(before, count(), desc + ": the file is removed");
+            }
+        }
     }
 
     testSetup() {

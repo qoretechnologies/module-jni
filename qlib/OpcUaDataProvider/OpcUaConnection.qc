@@ -187,7 +187,7 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
         date deadline = now_us() + milliseconds(connect_timeout);
         # the wrapper owns the client from here: if the connect fails, its destructor disconnects the client
         OpcUaConnectionWrapper rv(AbstractOpcUaDataProvider::getClient(orig_opts + {"url": real_url} + rtopts,
-            logger, deadline), connect_timeout);
+            logger, deadline), connect_timeout, Priv::Token);
         if (connect) {
             # the connect is asynchronous, as the client's connect() blocks until it connects or fails without the
             # deadline; the errors of the connection can give the URL with its credentials (qore#9331)

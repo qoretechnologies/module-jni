@@ -24,6 +24,16 @@
 
 %exec-class KafkaDataProviderTest
 
+#! A consumer that gives the test what the end of its polling thread is reported with
+class WaitableConsumer inherits KafkaConsumerDataProvider {
+    constructor(KafkaConnection conn) : KafkaConsumerDataProvider(conn, {"topics": ("topic",), "group.id": "group"}) {
+    }
+
+    WaitGroup getWaitGroup() {
+        return event_wg;
+    }
+}
+
 public class KafkaDataProviderTest inherits QUnit::Test {
     private {
         #! The Kafka connection for the integration test, if one is configured
@@ -61,6 +71,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("closed Kafka producers", \closedProducersTest());
         addTestCase("closed Kafka consumers", \closedConsumersTest());
         addTestCase("clients of lent Kafka providers", \lentClientsTest());
+        addTestCase("a deleted consumer whose thread is starting", \deletedWhileStartingTest());
         addTestCase("Kafka integration test", \kafkaIntegrationTest());
         addTestCase("Kafka record headers", \kafkaHeadersTest());
         addTestCase("Kafka record compression", \kafkaCompressionTest());
@@ -570,12 +581,32 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             return new KafkaConsumerDataProvider(conn, {"topics": ("topic",), "group.id": "group"});
         };
         code count = int sub () {
-            # Kafka registers each open client with the platform's MBean server
-            return ManagementFactory::getPlatformMBeanServer()
-                .queryNames(new ObjectName("kafka.consumer:type=app-info,id=*"), NOTHING).size();
+            return countOpenConsumers();
         };
         LentClientCloseTest::check(self, "consumer", create, count);
         LentClientCloseTest::check(self, "consumer, stopEvents()", create, count, "stopEvents");
+        # a dropped copy leaves the client of the original open, also while the original receives events
+        foreach bool started in ((False, True)) {
+            int before = count();
+            KafkaConsumerDataProvider consumer = create();
+            if (started) {
+                consumer.observersReady();
+            }
+            LentClientCloseTest::checkCopies(self, started ? "started consumer" : "consumer", consumer,
+                "KAFKA-COPY-ERROR", sub (string desc) {
+                    assertEq(before + 1, count(), desc);
+                });
+            delete consumer;
+            assertEq(before, count(), "the original closes the consumer");
+        }
+        {
+            string name = "kafka-producer-network-thread";
+            int before = countKafkaThreads(name);
+            KafkaProducerDataProvider producer(conn);
+            LentClientCloseTest::checkCopies(self, "producer", producer, NOTHING, sub (string desc) {
+                assertEq(before + 1, countKafkaThreads(name), desc);
+            });
+        }
         # the code may not close the consumer, and its owner can still do it; or the code starts the
         # consumer, whose polling thread then runs under the sandbox of the code
         foreach string method in (("stopEvents", "observersReady")) {
@@ -667,7 +698,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         # the class that closes the clients cannot be reached outside the module, also not by its name
         assertEq("KafkaConnection", Class::forName("KafkaDataProvider::KafkaConnection").getName());
         foreach string name in (("Priv::KafkaClientCloser", "KafkaClientCloser",
-            "KafkaDataProvider::Priv::KafkaClientCloser")) {
+            "KafkaDataProvider::Priv::KafkaClientCloser", "Priv::KafkaConsumerState", "KafkaConsumerState")) {
             assertThrows("UNKNOWN-CLASS", sub () { Class::forName(name); });
             assertThrows("UNKNOWN-CLASS", sub () { call_static_method(name, "init"); });
             foreach int po in ((0, PO_LOCKDOWN & ~PO_NO_MODULES)) {
@@ -680,6 +711,43 @@ public class KafkaDataProviderTest inherits QUnit::Test {
                 }
             }
         }
+    }
+
+    #! the time limit ends the wait of the destructor for a polling thread that has just been started
+    /** The thread then ends without the provider: it closes the consumer and reports its end all the same
+    */
+    deletedWhileStartingTest() {
+        KafkaConnection conn("test", "test", "kafka://127.0.0.1:1");
+        int before = countOpenConsumers();
+        for (int i = 0; i < 20; ++i) {
+            WaitableConsumer consumer(conn);
+            WaitGroup wg = consumer.getWaitGroup();
+            Program p(PO_NEW_STYLE);
+            SandboxManager sm();
+            p.setSandboxManager(sm);
+            p.parse("sub run(code f) { f(); }", "limited");
+            sm.setWallTimeLimit(50);
+            assertThrows("SANDBOX-TIMEOUT", \p.callFunction(), ("run", sub () {
+                on_exit delete consumer;
+                # the limit expires here, and ends the loop after the thread has been started
+                defer_thread_cancel(sub () {
+                    usleep(80ms);
+                    consumer.observersReady();
+                });
+                while (True) {
+                    int j = 1;
+                    ++j;
+                }
+            }));
+            assertEq(0, wg.wait(30s), "the polling thread has reported its end");
+            assertEq(before, countOpenConsumers(), "the client is closed");
+        }
+    }
+
+    #! Returns the number of open consumers: Kafka registers each open client with the platform's MBean server
+    private static int countOpenConsumers() {
+        return ManagementFactory::getPlatformMBeanServer()
+            .queryNames(new ObjectName("kafka.consumer:type=app-info,id=*"), NOTHING).size();
     }
 
     #! Parses code in a new Program with the given parse options that has the module

@@ -52,7 +52,7 @@
 %endtry
 
 module KafkaDataProvider {
-    version = "2.3";
+    version = "2.4";
     desc = "user module providing a data provider API for Kafka messaging";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -175,6 +175,12 @@ module KafkaDataProvider {
 */
 
 /** @page kafkadataproviderreleasenotes KafkaDataProvider Release Notes
+
+    @section kafkadataprovider_v2_4 KafkaDataProvider v2.4
+    - fixed a bug where the consumer of a deleted data provider was not closed if the time limit of the sandbox that
+      governs the calling code had expired, or if the thread was cancelled
+    - a @ref KafkaDataProvider::KafkaConsumerDataProvider "KafkaConsumerDataProvider" cannot be copied
+      (\c KAFKA-COPY-ERROR); before, the deletion of a copy closed the consumer of the original
 
     @section kafkadataprovider_v2_3 KafkaDataProvider v2.3
     - fixed the producer data provider to close its Kafka client when the provider and its copies are deleted; the

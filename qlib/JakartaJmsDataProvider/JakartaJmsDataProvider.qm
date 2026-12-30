@@ -35,12 +35,15 @@
 %requires(reexport) ConnectionProvider
 
 module JakartaJmsDataProvider {
-    version = "1.0";
+    version = "1.1";
     desc = "user module providing a data provider API for Jakarta JMS messaging brokers";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JavaObjectCloser::init();
+
         # register connection scheme
         ConnectionSchemeCache::registerScheme("jms", JmsConnection::ConnectionScheme);
 
@@ -465,6 +468,17 @@ module JakartaJmsDataProvider {
 */
 
 /** @page jakartajmsdataproviderreleasenotes JakartaJmsDataProvider Release Notes
+
+    @section JakartaJmsDataProvider_v1_1 JakartaJmsDataProvider Module Version 1.1
+    - the connection and the sessions of a provider are closed also when the last reference to the provider ends in
+      code that it was lent to and that a sandbox refuses uncontrolled APIs, if the time limit of the sandbox has
+      expired, or if the thread was cancelled
+    - a copy of a @ref JakartaJmsDataProvider::JmsDataProvider "JmsDataProvider" uses the
+      connection and the session pool of the original, and only the original closes them; before, the deletion of a
+      copy did so too
+    - a @ref JakartaJmsDataProvider::JmsSessionPool "JmsSessionPool" and a
+      @ref JakartaJmsDataProvider::JmsPollingDataProvider "JmsPollingDataProvider" cannot be copied
+      (\c JMS-COPY-ERROR)
 
     @section JakartaJmsDataProvider_v1_0 JakartaJmsDataProvider Module Version 1.0
     - initial release

@@ -246,9 +246,28 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
         }
     }
 
+    private:internal {
+        #! The unique hash of the object that made the writer, and releases it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     #! Releases the writer
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         closeWriter();
+    }
+
+    #! Refused: its output has a single owner
+    /** @throw SPREADSHEET-WRITE-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "SPREADSHEET-WRITE-ERROR", sprintf("a %s cannot be copied: its output has a single owner",
+            self.className());
     }
 
     #! Returns the data provider name

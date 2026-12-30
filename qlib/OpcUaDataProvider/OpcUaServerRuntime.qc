@@ -57,12 +57,32 @@ public class OpcUaServerRuntime {
         }
     }
 
+    private:internal {
+        #! The unique hash of the object that made the server, and stops it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     destructor() {
-        try {
-            stop();
-        } catch () {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
+        if (server) {
+            try {
+                Priv::JavaObjectCloser::close(server);
+            } catch () {
+            }
         }
         delete server;
+    }
+
+    #! Refused: its server has a single owner
+    /** @throw OPCUA-COPY-ERROR the server runtime cannot be copied
+    */
+    copy() {
+        throw "OPCUA-COPY-ERROR", sprintf("a %s cannot be copied: its server has a single owner", self.className());
     }
 
     #! Starts the server endpoint

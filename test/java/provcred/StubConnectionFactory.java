@@ -29,6 +29,7 @@ package org.qore.jni.test.provcred;
 import jakarta.jms.Connection;
 import jakarta.jms.ConnectionFactory;
 import jakarta.jms.JMSContext;
+import jakarta.jms.MessageConsumer;
 import jakarta.jms.MessageProducer;
 import jakarta.jms.Queue;
 import jakarta.jms.Session;
@@ -37,6 +38,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 //! a JMS connection factory for test/jni-provider-credentials-restricted.qtest that needs no broker
 /** Its connections create sessions whose producers record what they send instead of sending it.  It is on no
@@ -46,6 +48,7 @@ import java.util.Map;
       connection created
     - \c org.qore.jni.test.provcred.sent: the number of messages sent
     - \c org.qore.jni.test.provcred.text: the text of the last text message sent
+    - \c org.qore.jni.test.provcred.open: the number of connections, sessions and consumers that are not closed
 */
 public class StubConnectionFactory implements ConnectionFactory {
     //! the prefix of the system properties
@@ -71,6 +74,29 @@ public class StubConnectionFactory implements ConnectionFactory {
             }));
     }
 
+    //! changes the number of objects that are open
+    private static void countOpen(int change) {
+        synchronized (System.getProperties()) {
+            System.setProperty(PREFIX + "open", Integer.toString(Integer.getInteger(PREFIX + "open", 0) + change));
+        }
+    }
+
+    //! returns a proxy as proxy() does, for an object that is counted as open until it is closed
+    private static <T> T openProxy(Class<T> cls, InvocationHandler h) {
+        AtomicBoolean closed = new AtomicBoolean();
+        T rv = proxy(cls, (p, m, a) -> {
+            if (m.getName().equals("close")) {
+                if (closed.compareAndSet(false, true)) {
+                    countOpen(-1);
+                }
+                return null;
+            }
+            return h.invoke(p, m, a);
+        });
+        countOpen(1);
+        return rv;
+    }
+
     //! a text message that keeps its text and properties
     private static TextMessage textMessage() {
         Map<String, Object> state = new HashMap<>();
@@ -85,7 +111,7 @@ public class StubConnectionFactory implements ConnectionFactory {
 
     //! a session that creates destinations, text messages and producers that record what they send
     private static Session session() {
-        return proxy(Session.class, (p, m, a) -> {
+        return openProxy(Session.class, (p, m, a) -> {
             switch (m.getName()) {
                 case "createTextMessage": return textMessage();
                 case "createQueue": {
@@ -93,6 +119,9 @@ public class StubConnectionFactory implements ConnectionFactory {
                     return proxy(Queue.class, (qp, qm, qa) ->
                         qm.getName().equals("getQueueName") ? name : null);
                 }
+                case "createConsumer":
+                    // there is never a message
+                    return openProxy(MessageConsumer.class, (cp, cm, ca) -> null);
                 case "createProducer":
                     return proxy(MessageProducer.class, (pp, pm, pa) -> {
                         if (pm.getName().equals("send")) {
@@ -116,7 +145,7 @@ public class StubConnectionFactory implements ConnectionFactory {
             System.setProperty(PREFIX + "user", user == null ? "" : user);
             System.setProperty(PREFIX + "password", password == null ? "" : password);
         }
-        return proxy(Connection.class, (p, m, a) -> m.getName().equals("createSession") ? session() : null);
+        return openProxy(Connection.class, (p, m, a) -> m.getName().equals("createSession") ? session() : null);
     }
 
     public Connection createConnection() {
