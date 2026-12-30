@@ -56,7 +56,8 @@ class ClassModInfo {
                 cls = bin_name.substring(end + 1);
                 if (mod.equals("python")) {
                     python = true;
-                    cls = "Python::" + cls;
+                    // the same path from the root namespace as for python.<class-path>
+                    cls = "::Python::" + cls;
                     mod = null;
                 }
             } else if (is_package) {

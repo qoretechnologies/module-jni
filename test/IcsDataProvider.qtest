@@ -117,6 +117,7 @@ public class IcsDataProviderTest inherits QUnit::Test {
         addTestCase("a time zone definition without a start", \testTimeZoneWithoutStart());
         addTestCase("time zone rules since 1601", \testTimeZoneRulesSince1601());
         addTestCase("a time zone definition with too many rules", \testTimeZoneLimit());
+        addTestCase("a time zone definition whose dates would be left out", \testTimeZoneIncomplete());
         addTestCase("local times in properties with a time in UTC", \testLocalTimesInUtcProperties());
         addTestCase("a writer released without a record leaves its output unchanged", \testReleaseWithoutRecord());
         set_return_value(main());
@@ -1369,6 +1370,63 @@ public class IcsDataProviderTest inherits QUnit::Test {
         }
         assertThrows("JNI-ERROR", "can give more than 500000 dates", \getStarts(), getZoneCalendar("Our Office",
             ("20240115T120000",), "BEGIN:VTIMEZONE\r\nTZID:Our Office\r\n" + rules + "END:VTIMEZONE\r\n"));
+    }
+
+    #! Returns the definition of a time zone with winter time from the given rules and summer time since 1970
+    private static string getZoneWithRules(string start, softlist<string> rules) {
+        return sprintf("BEGIN:VTIMEZONE\r\nTZID:Our Office\r\nBEGIN:STANDARD\r\nDTSTART:%s\r\nTZOFFSETFROM:+0200\r\n"
+            "TZOFFSETTO:+0100\r\n%sEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700329T020000\r\n"
+            "TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\n"
+            "END:VTIMEZONE\r\n", start, (foldl $1 + $2, (map $1 + "\r\n", rules)));
+    }
+
+    testTimeZoneIncomplete() {
+        const string Monthly = "RRULE:FREQ=MONTHLY;BYMONTH=10;BYDAY=-1SU";
+        const string Weekly = "RRULE:FREQ=WEEKLY;BYMONTH=10;BYMONTHDAY=25,26,27,28,29,30,31";
+        const list<string> Times = ("20240115T120000", "20240715T120000");
+        const list<string> Expected = ("20240115 12:00:00 +01:00", "20240715 12:00:00 +02:00");
+        # such rules are read with their dates up to the limit of ical4j
+        assertEq(Expected, getStarts(getZoneCalendar("Our Office", Times, getZoneWithRules("17001031T030000",
+            Monthly))), "monthly since 1700");
+
+        # above it ical4j leaves out the rule, and it would be summer time all year
+        hash<string, list<auto>> refused = {
+            "monthly since 1601": ("16011028T030000", Monthly, "too many steps"),
+            "monthly since 1700, two rules": ("17001031T030000", (Monthly, Monthly), "too many steps"),
+            "each second": ("20200101T000000", "RRULE:FREQ=SECONDLY;INTERVAL=4;BYMINUTE=0;BYSECOND=0",
+                "too many steps"),
+            "too many in a period": ("20200101T000000", "RRULE:FREQ=YEARLY;BYHOUR="
+                + (foldl $1 + "," + $2, xrange(0, 24)) + ";BYMINUTE=" + (foldl $1 + "," + $2, xrange(0, 60)),
+                "too many steps"),
+            # only the number of times in a period is too large
+            "too many in one period": ("20900101T000000", "RRULE:FREQ=YEARLY;INTERVAL=5;BYHOUR="
+                + (foldl $1 + "," + $2, xrange(0, 24)) + ";BYMINUTE=" + (foldl $1 + "," + $2, xrange(0, 42)),
+                "too many steps"),
+            # only the number of periods times the dates in each is too large
+            "weekly in October since 1990": ("19901028T030000", Weekly, "too many steps"),
+            # ical4j uses the first five years of a rule that starts in the future
+            "each hour from 2090 on": ("20900101T030000", "RRULE:FREQ=HOURLY;BYMONTH=10;BYMONTHDAY=25;BYHOUR=3",
+                "too many steps"),
+            # ical4j uses the first 1000 dates
+            "weekly since 1990": ("19900101T000000", "RRULE:FREQ=WEEKLY", "1000 dates or more"),
+        };
+        # ical4j also uses the dates of the next ten years, for the offset that is valid from now on: such rules reach
+        # its limits only with these years
+        refused += {
+            "monthly for 411 years": ((now() - 411Y).format("YYYY") + "1028T030000", Monthly, "too many steps"),
+            "weekly for 995 weeks": ((now() - days(995 * 7)).format("YYYYMMDD") + "T000000", "RRULE:FREQ=WEEKLY",
+                "1000 dates or more"),
+        };
+        foreach hash<auto> i in (refused.pairIterator()) {
+            assertThrows("JNI-ERROR", "invalid definition of the time zone \"Our Office\": .*" + i.value[2],
+                \getStarts(), getZoneCalendar("Our Office", Times, getZoneWithRules(i.value[0], i.value[1])), i.key);
+        }
+
+        # ical4j leaves out the parts of a definition after 10000 dates
+        string rdates = "RDATE:" + (foldl $1 + "," + $2, (map (1900-01-01 + days($1)).format("YYYYMMDDTHHmmSS"),
+            xrange(0, 10000)));
+        assertThrows("JNI-ERROR", "the parts of the definition give 10000 dates or more", \getStarts(),
+            getZoneCalendar("Our Office", Times, getZoneWithRules("19000101T000000", rdates)), "dates");
     }
 
     testTimeZoneWithoutStart() {

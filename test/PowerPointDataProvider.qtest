@@ -73,16 +73,13 @@ class DerivedPowerPointWriter inherits PowerPointWriteDataProvider {
 
 public class PowerPointDataProviderTest inherits QUnit::Test {
     private {
+        # the files of this run, deleted with the test
+        TmpDir tmp_dir("qore-powerpoint-test-");
         string test_data_dir;
     }
 
     constructor() : Test("PowerPointDataProviderTest", "1.0", \ARGV) {
-        # Get absolute path for test data directory
-        string script_dir = get_script_dir();
-        if (script_dir == ".") {
-            script_dir = getcwd();
-        }
-        test_data_dir = script_dir + "/powerpoint-test-data";
+        test_data_dir = tmp_dir.path;
 
         addTestCase("test setup", \testSetup());
         addTestCase("basic read slides from path", \testBasicReadSlidesPath());
@@ -122,11 +119,6 @@ public class PowerPointDataProviderTest inherits QUnit::Test {
     }
 
     testSetup() {
-        # Create test data directory and files
-        if (!is_dir(test_data_dir)) {
-            mkdir(test_data_dir);
-        }
-
         # Create all test PowerPoint files
         PowerPointTestHelper::createSimplePresentation(test_data_dir + "/simple.pptx");
         PowerPointTestHelper::createPresentationWithTable(test_data_dir + "/with-table.pptx");

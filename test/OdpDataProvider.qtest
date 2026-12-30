@@ -85,16 +85,13 @@ class DerivedOdpWriter inherits OdpWriteDataProvider {
 
 public class OdpDataProviderTest inherits QUnit::Test {
     private {
+        # the files of this run, deleted with the test
+        TmpDir tmp_dir("qore-odp-test-");
         string test_data_dir;
     }
 
     constructor() : Test("OdpDataProviderTest", "1.0", \ARGV) {
-        # Get absolute path for test data directory
-        string script_dir = get_script_dir();
-        if (script_dir == ".") {
-            script_dir = getcwd();
-        }
-        test_data_dir = script_dir + "/odp-test-data";
+        test_data_dir = tmp_dir.path;
 
         addTestCase("test setup", \testSetup());
         addTestCase("basic read slides from path", \testBasicReadSlidesPath());
@@ -134,11 +131,6 @@ public class OdpDataProviderTest inherits QUnit::Test {
     }
 
     testSetup() {
-        # Create test data directory and files
-        if (!is_dir(test_data_dir)) {
-            mkdir(test_data_dir);
-        }
-
         # Create all test ODP files
         OdpTestHelper::createSimpleOdp(test_data_dir + "/simple.odp");
         OdpTestHelper::createTableOdp(test_data_dir + "/with-table.odp");

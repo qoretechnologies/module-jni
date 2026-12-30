@@ -261,17 +261,24 @@ public class PowerPointWriteDataProvider inherits DataProvider::AbstractDataProv
         get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps the
         part that was written.  No more records can be created after the call.
 
+        If the call fails, each further call raises the same error, until rollback() is called; to try again, create a
+        new provider.
+
         Without an output path and stream, nothing is written.
     */
     commit() {
+        output.checkWritten();
         if (!writer) {
             return;
         }
+        # taken out first: the writer is not used again if it cannot be closed, or if code of the output calls this
+        # provider
+        PowerPointWriter w = remove writer;
         on_exit {
-            writer.close();
-            delete writer;
+            w.close();
+            delete w;
         }
-        output.write(sub (OutputStream os) { writer.writeToStream(os); });
+        output.write(sub (OutputStream os) { w.writeToStream(os); });
     }
 
     #! Gives up the records: nothing is written
@@ -280,8 +287,10 @@ public class PowerPointWriteDataProvider inherits DataProvider::AbstractDataProv
     rollback() {
         output.setDone();
         if (writer) {
-            writer.close();
-            delete writer;
+            # taken out first: the records are given up even if the writer cannot be closed
+            PowerPointWriter w = remove writer;
+            w.close();
+            delete w;
         }
     }
 

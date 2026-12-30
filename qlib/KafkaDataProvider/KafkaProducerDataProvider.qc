@@ -202,6 +202,11 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
     }
 
     private:internal {
+        #! The number of requests in flight that the Kafka client allows for an idempotent producer
+        const MaxIdempotentRequests = 5;
+    }
+
+    private:internal {
         #! If the creator of the parent provider whose options the object was created with may load classes
         #! (qore#5742)
         transient bool creator_may_load_classes;
@@ -270,11 +275,32 @@ public class KafkaProducerDataProvider inherits KafkaDataProviderBase {
             exists $1.value.default_value && !copts.hasKey($1.key);
         # no client connects without the TLS or the login that its options are for (qore#9812)
         KafkaConnection::checkUnusedOptions(src, copts ?? {});
+        KafkaProducerDataProvider::checkIdempotence(copts ?? {});
         # the client's errors can give the servers with their credentials, also in the Java exception; the masker
         # masks them as server URIs (qore#9331)
         prod = new Priv::KafkaProducerHolder(Priv::create_client(src, QoreKafkaProducer sub () {
             return new QoreKafkaProducer(copts ?? {});
         }, copts."bootstrap.servers"));
+    }
+
+    #! Refuses more requests in flight than the Kafka client allows for an idempotent producer
+    /** A producer is idempotent unless its options say that it is not; up to version 3.9, the Kafka client made a
+        producer with more requests in flight one that is not idempotent, and since version 4 it refuses it.  A value
+        that is not a number is left to the client, which gives its own error.
+    */
+    private:internal static checkIdempotence(hash<auto> opts) {
+        auto max = opts."max.in.flight.requests.per.connection";
+        auto idempotent = opts."enable.idempotence";
+        # the client accepts a boolean value or its name
+        if (idempotent.typeCode() == NT_STRING) {
+            idempotent = trim(idempotent).lwr() != "false";
+        }
+        if (max.toInt() > MaxIdempotentRequests && idempotent !== False) {
+            throw "KAFKA-OPTION-ERROR", sprintf("the kafka option \"max.in.flight.requests.per.connection\" is %d, "
+                "and an idempotent producer can have at most %d requests in flight; set the option "
+                "\"enable.idempotence\" to false, or use at most %d", max.toInt(), MaxIdempotentRequests,
+                MaxIdempotentRequests);
+        }
     }
 
     string getName() {

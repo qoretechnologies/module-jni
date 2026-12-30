@@ -22,12 +22,15 @@
 package org.qore.dataprovider.ical;
 
 import net.fortuna.ical4j.model.Property;
+import net.fortuna.ical4j.model.Recur;
 import net.fortuna.ical4j.model.TimeZone;
 import net.fortuna.ical4j.model.TimeZoneRegistry;
 import net.fortuna.ical4j.model.ZoneRulesBuilder;
 import net.fortuna.ical4j.model.component.Observance;
 import net.fortuna.ical4j.model.component.VTimeZone;
 import net.fortuna.ical4j.model.property.DtStart;
+import net.fortuna.ical4j.model.property.RDate;
+import net.fortuna.ical4j.model.property.RRule;
 import net.fortuna.ical4j.model.property.TzOffsetFrom;
 
 import java.time.DateTimeException;
@@ -39,6 +42,7 @@ import java.time.ZonedDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoField;
+import java.time.temporal.ChronoUnit;
 import java.time.temporal.Temporal;
 import java.time.zone.ZoneOffsetTransition;
 import java.time.zone.ZoneRules;
@@ -63,6 +67,9 @@ class IcsTimeZoneRegistry implements TimeZoneRegistry {
     // ical4j keeps dates until 10 years from now
     private static final int KEPT_YEARS = 10;
 
+    // ical4j leaves out the other parts of a definition after so many dates (ZoneRulesBuilder.MAX_TRANSITION_ONSETS)
+    private static final int MAX_TRANSITIONS = 10 * Observance.MAX_RECURRENCE_ONSETS;
+
     private int dates = 0;
     private final Map<String, TimeZone> timeZones = new HashMap<>();
     private final Map<String, ZoneRules> rules = new HashMap<>();
@@ -75,8 +82,8 @@ class IcsTimeZoneRegistry implements TimeZoneRegistry {
     /**
      * Adds a definition; the last one with an identifier is used.  Definitions are never updated from another source.
      *
-     * @throws IllegalArgumentException if the definition has no usable rules, or if the time zones of the calendar have
-     * too many dates
+     * @throws IllegalArgumentException if the definition has no usable rules, if ical4j would leave out dates of its
+     * rules, or if the time zones of the calendar have too many dates
      */
     @Override
     public void register(final TimeZone timezone, boolean update) {
@@ -84,6 +91,7 @@ class IcsTimeZoneRegistry implements TimeZoneRegistry {
         ZoneRules zoneRules;
         long count;
         try {
+            checkComplete(timezone.getVTimeZone());
             zoneRules = new ZoneRulesBuilder().vTimeZone(timezone.getVTimeZone()).build();
             count = Math.max(zoneRules.getTransitions().size(), getKeptDates(timezone.getVTimeZone()));
         } catch (RuntimeException e) {
@@ -129,6 +137,73 @@ class IcsTimeZoneRegistry implements TimeZoneRegistry {
             count += observance.getRecurrenceOnsets(start, now.plusYears(KEPT_YEARS)).size();
         }
         return count;
+    }
+
+    /**
+     * Checks that ical4j uses all dates of the rules of the definition.
+     *
+     * It leaves out rules and dates above its limits and only writes a line to its log, so that times would be read
+     * with a wrong offset without an error.  The time zones that programs write are far below these limits.
+     *
+     * @throws IllegalArgumentException if a limit is reached
+     */
+    private static void checkComplete(VTimeZone definition) {
+        long total = 0;
+        for (Observance observance : definition.getObservances()) {
+            // the check of ZoneRulesBuilder before each part
+            if (total >= MAX_TRANSITIONS) {
+                throw new IllegalArgumentException(String.format("the parts of the definition give %d dates or more",
+                    MAX_TRANSITIONS));
+            }
+            ZoneOffset offset = observance.<TzOffsetFrom>getRequiredProperty(Property.TZOFFSETFROM).getOffset();
+            OffsetDateTime start = getStart(observance, offset);
+            // ZoneRulesBuilder uses the dates up to now, or the first five years of rules that start in the future ...
+            OffsetDateTime now = LocalDateTime.now().atOffset(offset);
+            OffsetDateTime used = now.isBefore(start) ? start.plusYears(5) : now;
+            // ... and looks for the part that is valid now with those of the next years, with the same limits
+            OffsetDateTime end = now.plusYears(KEPT_YEARS);
+            if (end.isBefore(used)) {
+                end = used;
+            }
+            long work = 0;
+            for (RRule<?> rule : observance.<RRule<?>>getProperties(Property.RRULE)) {
+                Recur<?> recur = rule.getRecur();
+                long candidates = Math.max(1, recur.getMaxCandidatesPerPeriod());
+                // divided and not multiplied, as the product can be too large for a long
+                if (candidates > Observance.MAX_RECURRENCE_ONSETS
+                    || getPeriods(recur, start, end) > (Observance.MAX_RECURRENCE_EXPANSION - work) / candidates) {
+                    throw new IllegalArgumentException(String.format("the rule \"%s\" from %s on needs too many steps",
+                        recur, start.toLocalDate()));
+                }
+                work += getPeriods(recur, start, end) * candidates;
+            }
+            int count = observance.getRecurrenceOnsets(start, end).size();
+            if (count >= Observance.MAX_RECURRENCE_ONSETS) {
+                throw new IllegalArgumentException(String.format("the rules from %s on give %d dates or more",
+                    start.toLocalDate(), Observance.MAX_RECURRENCE_ONSETS));
+            }
+            total += observance.getRecurrenceOnsets(start, used).size() + 1;
+            for (RDate<?> rdate : observance.<RDate<?>>getProperties(Property.RDATE)) {
+                total += rdate.getPeriods().isPresent() ? rdate.getPeriods().get().size() : rdate.getDates().size();
+            }
+        }
+    }
+
+    /**
+     * Returns the number of periods of the rule between the two times as ical4j estimates it.
+     */
+    private static long getPeriods(Recur<?> recur, OffsetDateTime start, OffsetDateTime end) {
+        ChronoUnit unit;
+        switch (recur.getFrequency()) {
+            case SECONDLY: unit = ChronoUnit.SECONDS; break;
+            case MINUTELY: unit = ChronoUnit.MINUTES; break;
+            case HOURLY: unit = ChronoUnit.HOURS; break;
+            case DAILY: unit = ChronoUnit.DAYS; break;
+            case WEEKLY: unit = ChronoUnit.WEEKS; break;
+            case MONTHLY: unit = ChronoUnit.MONTHS; break;
+            default: unit = ChronoUnit.YEARS; break;
+        }
+        return unit.between(start, end) / Math.max(1, recur.getInterval()) + 2;
     }
 
     private static OffsetDateTime getStart(Observance observance, ZoneOffset offset) {

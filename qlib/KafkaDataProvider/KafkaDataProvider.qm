@@ -27,7 +27,7 @@
 %modern
 
 # import Kafka Java Client Library: JAR must be added to the global classloader
-%module-cmd(jni) global-add-relative-classpath ./jar/kafka-clients-3.9.2.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/kafka-clients-4.3.2.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-api-2.0.20.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-nop-2.0.20.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/zstd-jni-1.6.0-2.jar
@@ -52,7 +52,7 @@
 %endtry
 
 module KafkaDataProvider {
-    version = "2.4";
+    version = "2.5";
     desc = "user module providing a data provider API for Kafka messaging";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -175,6 +175,25 @@ module KafkaDataProvider {
 */
 
 /** @page kafkadataproviderreleasenotes KafkaDataProvider Release Notes
+
+    @section kafkadataprovider_v2_5 KafkaDataProvider v2.5
+    - <b>Behavior change</b>: the module uses the Kafka client 4.3.2, which connects to brokers of version 2.1 or later;
+      older brokers are not supported any more
+    - <b>Behavior change</b>: the default of the \c linger.ms option of the Kafka client is \c 5 instead of \c 0, so a
+      producer waits up to 5 milliseconds for more records before it sends a batch that is not full
+    - <b>Behavior change</b>: the default of the \c metadata.recovery.strategy option of the Kafka client is
+      \c rebootstrap instead of \c none, so a client that can reach no known broker connects to the servers of the
+      connection again
+    - <b>Behavior change</b>: the \c auto.include.jmx.reporter option, which the Kafka client does not have any more,
+      gives a \c KAFKA-OPTION-ERROR; for a client without a JMX reporter, set \c metric.reporters to an empty string;
+      with own classes in this option, name \c org.apache.kafka.common.metrics.JmxReporter as well to keep it
+    - <b>Behavior change</b>: if code sets \c max.in.flight.requests.per.connection to more than \c 5 in the options of
+      a connection, creating a producer gives a \c KAFKA-OPTION-ERROR unless \c enable.idempotence is \c false; such a
+      producer was not idempotent before: set \c enable.idempotence to \c false to keep that, or use at most \c 5
+    - <b>Behavior change</b>: the Kafka client does not have the classes \c DefaultPartitioner and
+      \c UniformStickyPartitioner any more; leave out \c partitioner.class for the client's own choice
+    - the new options of the Kafka client for a login through an OAuth token service, which is not supported, give a
+      \c KAFKA-OPTION-ERROR; see KafkaDataProviderBase::checkSupportedOptions()
 
     @section kafkadataprovider_v2_4 KafkaDataProvider v2.4
     - fixed a bug where the consumer of a deleted data provider was not closed if the time limit of the sandbox that

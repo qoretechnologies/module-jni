@@ -68,6 +68,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
         addTestCase("URL of a Kafka connection", \safeUrlTest());
         addTestCase("the servers of the option", \bootstrapServersTest());
         addTestCase("form of a Kafka server", \serverFormTest());
+        addTestCase("requests in flight of a producer", \requestsInFlightTest());
         addTestCase("closed Kafka producers", \closedProducersTest());
         addTestCase("closed Kafka consumers", \closedConsumersTest());
         addTestCase("clients of lent Kafka providers", \lentClientsTest());
@@ -307,7 +308,7 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             assertEq("KafkaConsumerDataProvider", cons.className(), "consumer: " + servers);
         }
 
-        # the client ignores what is before the host since 3.9.2
+        # the client ignores what is before the host since version 3.9.2
         foreach string servers in ((
                 "user:pass@" + server,
                 "user@" + server,
@@ -767,6 +768,44 @@ public class KafkaDataProviderTest inherits QUnit::Test {
             }
         }
         return rv;
+    }
+
+    #! An idempotent producer can have five requests in flight; the Kafka client refuses more (nothing is connected)
+    /** The options are not declared for a connection or a data provider: they can only be set by code that changes the
+        options of a connection
+    */
+    requestsInFlightTest() {
+        const string Opt = "max.in.flight.requests.per.connection";
+        code<KafkaConnection(hash<auto>)> get_conn = KafkaConnection sub (hash<auto> opts) {
+            KafkaConnection c("k", "k", "kafka://127.0.0.1:1");
+            c.opts += opts;
+            return c;
+        };
+        assertThrows("CONNECTION-OPTION-ERROR", Opt, sub () {
+            new KafkaConnection("k", "k", "kafka://127.0.0.1:1", {}, {Opt: 6});
+        });
+        assertThrows("CONSTRUCTOR-ERROR", Opt, sub () { new KafkaProducerDataProvider(get_conn({}), {Opt: 6}); });
+
+        list<hash<auto>> accepted = (
+            {}, {Opt: 5}, {Opt: "5"}, {Opt: 10, "enable.idempotence": False},
+            {Opt: "10", "enable.idempotence": "false"}, {Opt: 10, "enable.idempotence": " FALSE "},
+        );
+        foreach hash<auto> opts in (accepted) {
+            assertEq("producer", (new KafkaProducerDataProvider(get_conn(opts))).getName(),
+                sprintf("accepted: %y", opts));
+        }
+        list<hash<auto>> refused = (
+            {Opt: 6}, {Opt: "6"}, {Opt: 6, "acks": "1"}, {Opt: 6, "retries": 0}, {Opt: 6, "enable.idempotence": True},
+            {Opt: " 6", "enable.idempotence": "true"},
+        );
+        foreach hash<auto> opts in (refused) {
+            assertThrows("KAFKA-OPTION-ERROR", "is 6, and an idempotent producer can have at most 5 requests in "
+                "flight; set the option \"enable.idempotence\" to false, or use at most 5", sub () {
+                new KafkaProducerDataProvider(get_conn(opts));
+            }, NOTHING, sprintf("refused: %y", opts));
+        }
+        # the error for what is not a number is the client's
+        assertThrows("JNI-ERROR", "\"many\"", sub () { new KafkaProducerDataProvider(get_conn({Opt: "many"})); });
     }
 
     closedProducersTest() {

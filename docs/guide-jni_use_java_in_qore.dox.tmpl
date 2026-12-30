@@ -1139,7 +1139,9 @@ KafkaConnection conn({
 
     Login through an OAuth token service is not supported: the Kafka client options
     \c sasl.oauthbearer.token.endpoint.url and \c sasl.oauthbearer.jwks.endpoint.url, also with a prefix such as
-    \c "oauthbearer.", give a \c KAFKA-OPTION-ERROR.  Use one of the methods of @ref jni_kafka_security instead, for
+    \c "oauthbearer.", and the options of the client for the login at such a service (\c sasl.oauthbearer.scope,
+    <tt>sasl.oauthbearer.client.credentials.*</tt> and <tt>sasl.oauthbearer.assertion.*</tt>) give a
+    \c KAFKA-OPTION-ERROR.  Use one of the methods of @ref jni_kafka_security instead, for
     a token the login callback handler of your own.
 
     @subsubsection jni_kafka_records Memory for Kafka Records

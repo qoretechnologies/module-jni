@@ -65,7 +65,9 @@ class WriteProviderReleaseChecks {
             checkPath(i.key, i.value);
             checkStream(i.key, i.value);
             checkData(i.key, i.value);
+            checkPipeline(i.key, i.value);
             checkFailure(i.key, i.value);
+            checkReentry(i.key, i.value);
             checkCreator(i.key, i.value);
             checkCopies(i.key, i.value);
         }
@@ -201,13 +203,14 @@ class WriteProviderReleaseChecks {
     private checkFailure(string label, code make) {
         ReleaseTestOutputStream os(True);
         int calls;
+        *hash<ExceptionInfo> again;
         *hash<ExceptionInfo> ex = getError(sub () {
             AbstractDataProvider prov = make({"stream": os});
             prov.createRecord(rec);
             on_error {
                 calls = os.calls;
-                # nothing is written later
-                prov.commit();
+                # nothing is written later: the error is raised again
+                again = getError(\prov.commit());
             }
             prov.commit();
         });
@@ -216,6 +219,7 @@ class WriteProviderReleaseChecks {
         t.assertRegex("no space for the test|Failed to save", ex.desc, label);
         t.assertGt(0, calls, label);
         t.assertEq(calls, os.calls, label + ": nothing is written later");
+        t.assertEq(ex.err + ": " + ex.desc, again.err + ": " + again.desc, label + ": the same error again");
         t.assertNothing(ex.next, label);
 
         # a location gets the end of the data only if all of them were written, and its answer is the result of the call
@@ -251,6 +255,31 @@ class WriteProviderReleaseChecks {
         prov.createRecord(rec);
         t.assertThrows("FILE-OPEN2-ERROR", \prov.commit());
         t.assertNothing(getError(sub () { delete prov; }), label);
+    }
+
+    # code of the output can call the provider while the data are written: they are written once, and no call fails
+    private checkReentry(string label, code make) {
+        BinaryOutputStream control();
+        use(make, {"stream": control}, sub (AbstractDataProvider prov) {
+            prov.createRecord(rec);
+            prov.commit();
+        });
+        # the data can hold the time, so their size is compared
+        int size = control.getData().size();
+        foreach string method in ("commit", "rollback", "finishCreate") {
+            string l = sprintf("%s: %s() while the data are written", label, method);
+            ReleaseTestOutputStream os(False);
+            use(make, {"stream": os}, sub (AbstractDataProvider prov) {
+                prov.createRecord(rec);
+                os.on_first_write = sub () { call_object_method(prov, method); };
+                on_exit remove os.on_first_write;
+                t.assertNothing(getError(\prov.commit()), l);
+                t.assertNothing(getError(\prov.commit()), l + ", and commit() again");
+            });
+            t.assertEq(1, os.reentered, l);
+            t.assertTrue(os.size > size / 2 && os.size < size * 3 / 2,
+                sprintf("%s: %d bytes, expected about %d", l, os.size, size));
+        }
     }
 
     # the location belongs to the code that creates the provider
@@ -431,6 +460,91 @@ class WriteProviderReleaseChecks {
             t.assertEq((1, False), (output.record_count, !output.data), label + " with a record");
         });
     }
+
+    # a pipeline that submits no records still flushes and finishes the provider, producing the same file or stream
+    # output as an explicit finishCreate() without records (qore#9611, qore#10273)
+    private checkPipeline(string label, code make) {
+        string path = dir + "/release-pipeline";
+        on_exit {
+            unlink(path);
+        }
+        # existing file and missing file
+        foreach bool existed in (True, False) {
+            string mode = existed ? "existing file" : "missing file";
+            if (existed) {
+                writeBefore(path);
+            } else {
+                unlink(path);
+            }
+            use(make, {"path": path}, sub (AbstractDataProvider prov) {
+                ReleaseTestPipelineSink sink(prov);
+                DataProviderPipeline pipe(<PipelineOptionInfo>{"name": "empty-pipeline"});
+                pipe.append(sink);
+                pipe.submit(new DefaultRecordIterator(new ListIterator(())));
+                pipe.waitDone();
+                t.assertEq(0, pipe.getInfo().record_count, label + " 0-record pipeline (" + mode + ")");
+                t.assertEq((0, 1), (sink.submitted, sink.flushed),
+                    label + " 0-record pipeline (" + mode + "): flushed once with 0 records");
+                t.assertTrue(is_file(path), label + " 0-record pipeline (" + mode + "): file written");
+                binary data = File::readBinaryFile(path);
+                if (existed) {
+                    t.assertNeq(binary(Before), data,
+                        label + " 0-record pipeline (" + mode + "): replaces existing file");
+                }
+                t.assertEq(empty_without_records, !data,
+                    label + " 0-record pipeline (" + mode + "): expected emptiness");
+                writeBefore(path);
+            });
+            t.assertEq(binary(Before), File::readBinaryFile(path),
+                label + " 0-record pipeline (" + mode + "): release writes nothing more");
+        }
+
+        # stream output (synchronous pipeline: BinaryOutputStream is bound to the creating thread)
+        BinaryOutputStream os();
+        use(make, {"stream": os}, sub (AbstractDataProvider prov) {
+            ReleaseTestPipelineSink sink(prov);
+            DataProviderPipeline pipe(<PipelineOptionInfo>{"name": "empty-pipeline-stream", "synchronous": True});
+            pipe.append(sink);
+            pipe.submit(new DefaultRecordIterator(new ListIterator(())));
+            pipe.waitDone();
+            t.assertEq(0, pipe.getInfo().record_count, label + " 0-record pipeline (stream)");
+            t.assertEq((0, 1), (sink.submitted, sink.flushed),
+                label + " 0-record pipeline (stream): flushed once with 0 records");
+            t.assertEq(empty_without_records, !os.getData(),
+                label + " 0-record pipeline (stream): expected emptiness");
+        });
+        t.assertEq(0, os.getData().size(), label + " 0-record pipeline (stream): release writes nothing more");
+    }
+}
+
+#! A pipeline sink that writes submitted records to a provider and finishes it on flush (qore#9611)
+class ReleaseTestPipelineSink inherits DataProvider::AbstractDataProcessor {
+    public {
+        int submitted = 0;
+        int flushed = 0;
+    }
+
+    private {
+        AbstractDataProvider prov;
+    }
+
+    constructor(AbstractDataProvider prov) {
+        self.prov = prov;
+    }
+
+    private submitImpl(code enqueue, auto _data) {
+        ++submitted;
+        prov.createRecord(_data);
+    }
+
+    private flushImpl(code enqueue) {
+        ++flushed;
+        prov.finishCreate();
+    }
+
+    private bool supportsBulkApiImpl() {
+        return False;
+    }
 }
 
 #! A stream that counts, or takes no data
@@ -444,6 +558,12 @@ class ReleaseTestOutputStream inherits OutputStream {
 
         #! The number of calls of close()
         int closed = 0;
+
+        #! Called by the first call of write(), if set
+        *code on_first_write;
+
+        #! The number of calls of on_first_write
+        int reentered = 0;
     }
 
     private {
@@ -458,6 +578,10 @@ class ReleaseTestOutputStream inherits OutputStream {
         ++calls;
         if (refuse) {
             throw "TEST-STREAM-ERROR", "no space for the test";
+        }
+        if (on_first_write && !reentered) {
+            ++reentered;
+            on_first_write();
         }
         size += data.size();
     }

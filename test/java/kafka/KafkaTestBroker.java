@@ -21,7 +21,6 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -52,14 +51,16 @@ import org.apache.kafka.common.message.ListOffsetsRequestData;
 import org.apache.kafka.common.message.ListOffsetsResponseData;
 import org.apache.kafka.common.message.MetadataResponseData;
 import org.apache.kafka.common.message.OffsetCommitRequestData;
+import org.apache.kafka.common.message.OffsetFetchResponseData;
 import org.apache.kafka.common.message.SaslAuthenticateResponseData;
 import org.apache.kafka.common.message.SaslHandshakeResponseData;
 import org.apache.kafka.common.message.SyncGroupRequestData;
 import org.apache.kafka.common.message.SyncGroupResponseData;
 import org.apache.kafka.common.protocol.ApiKeys;
+import org.apache.kafka.common.protocol.ByteBufferAccessor;
 import org.apache.kafka.common.protocol.Errors;
-import org.apache.kafka.common.record.MemoryRecords;
-import org.apache.kafka.common.record.SimpleRecord;
+import org.apache.kafka.common.record.internal.MemoryRecords;
+import org.apache.kafka.common.record.internal.SimpleRecord;
 import org.apache.kafka.common.requests.AbstractRequest;
 import org.apache.kafka.common.requests.AbstractResponse;
 import org.apache.kafka.common.requests.ApiVersionsResponse;
@@ -340,7 +341,8 @@ public class KafkaTestBroker {
                 in.readFully(data);
                 ByteBuffer buf = ByteBuffer.wrap(data);
                 RequestHeader header = RequestHeader.parse(buf);
-                AbstractRequest req = AbstractRequest.parseRequest(header.apiKey(), header.apiVersion(), buf).request;
+                AbstractRequest req = AbstractRequest.parseRequest(header.apiKey(), header.apiVersion(),
+                    new ByteBufferAccessor(buf)).request;
                 AbstractResponse ans;
                 switch (header.apiKey()) {
                     case SASL_HANDSHAKE: {
@@ -483,7 +485,7 @@ public class KafkaTestBroker {
                 memberLeft.countDown();
                 return new LeaveGroupResponse(new LeaveGroupResponseData());
             case OFFSET_FETCH:
-                return offsetFetch();
+                return offsetFetch(header.apiVersion());
             case OFFSET_COMMIT:
                 return offsetCommit(((OffsetCommitRequest)req).data());
             case LIST_OFFSETS:
@@ -542,13 +544,15 @@ public class KafkaTestBroker {
             version);
     }
 
-    private synchronized AbstractResponse offsetFetch() {
-        Map<TopicPartition, OffsetFetchResponse.PartitionData> d = new HashMap<>();
+    private synchronized AbstractResponse offsetFetch(short version) {
+        List<OffsetFetchResponseData.OffsetFetchResponsePartitions> partitions = new ArrayList<>();
         for (int i = 0; i < logs.size(); ++i) {
-            d.put(new TopicPartition(topic, i), new OffsetFetchResponse.PartitionData(getCommitted(i), Optional.empty(),
-                "", Errors.NONE));
+            partitions.add(new OffsetFetchResponseData.OffsetFetchResponsePartitions().setPartitionIndex(i)
+                .setCommittedOffset(getCommitted(i)).setMetadata(""));
         }
-        return new OffsetFetchResponse(0, Errors.NONE, d);
+        return new OffsetFetchResponse.Builder(new OffsetFetchResponseData.OffsetFetchResponseGroup().setTopics(
+            List.of(new OffsetFetchResponseData.OffsetFetchResponseTopics().setName(topic).setPartitions(partitions))))
+            .build(version);
     }
 
     private synchronized AbstractResponse offsetCommit(OffsetCommitRequestData req) {
@@ -603,6 +607,6 @@ public class KafkaTestBroker {
         if (!partitions.isEmpty()) {
             d.responses().add(new FetchResponseData.FetchableTopicResponse().setTopic(topic).setPartitions(partitions));
         }
-        return new FetchResponse(d);
+        return FetchResponse.of(d);
     }
 }

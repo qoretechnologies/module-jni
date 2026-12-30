@@ -51,6 +51,9 @@ class WriteProviderOutput {
         #! The number of records that were neither written, returned nor given up
         int pending = 0;
 
+        #! The error of write(), if it failed
+        *hash<ExceptionInfo> error;
+
         #! The number of exceptions that were active when the provider was created and still are
         /** They do not lead to its destruction: it is created and destroyed while they unwind
         */
@@ -88,6 +91,14 @@ class WriteProviderOutput {
     #! Records that the data were returned or given up
     setDone() {
         pending = 0;
+        remove error;
+    }
+
+    #! Raises the error of write() again if it failed: the data are lost, so a further call must not look successful
+    checkWritten() {
+        if (error) {
+            throw error.err, error.desc, error.arg;
+        }
     }
 
     #! Writes the data, if there is a location or a stream
@@ -98,6 +109,9 @@ class WriteProviderOutput {
     write(code<nothing (OutputStream)> write_to) {
         # an error of the output is raised here, so that the destructor does not report the records again
         pending = 0;
+        on_error {
+            error = $1;
+        }
         if (location) {
             ProviderOutputStream os = remove location;
             # a location that cannot be opened is reported before the data are made

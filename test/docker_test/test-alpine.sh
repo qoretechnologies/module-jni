@@ -65,6 +65,8 @@ for jar in qore-log4q.jar qore-log4q-test.jar; do
     fi
 done
 python3 "$MODULE_SRC_DIR/test/test_connection_option_labels.py"
+# the versions of the module and its packages, and the inputs of the archive with the packaged Java dependencies
+python3 -B -W error "$MODULE_SRC_DIR/test/test-release-version.py"
 ctest --output-on-failure -R '^(java_provider_profile_|generated_binding_registry$|jvm_primary_|make_inc_reproducibility$|make_jar$|qore_dir_from_git_root$|qore_build_module_path$|stale_source_jars$|build_tree_owner$|root_build_guard$|build_dir_classes$|jar_file_list$|opcua_address_space_jar|paho_ack_locking$|log4q_|jni_qlib_jar_dependencies$)'
 # a reconfigure and installs of the built tree run no build step and keep its outputs (qore#9532)
 ${MODULE_SRC_DIR}/test/docker_test/check-build-idempotence.sh ${MODULE_SRC_DIR} ${MODULE_SRC_DIR}/build \
