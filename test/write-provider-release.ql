@@ -65,6 +65,7 @@ class WriteProviderReleaseChecks {
             checkPath(i.key, i.value);
             checkStream(i.key, i.value);
             checkData(i.key, i.value);
+            checkPipeline(i.key, i.value);
             checkFailure(i.key, i.value);
             checkReentry(i.key, i.value);
             checkCreator(i.key, i.value);
@@ -458,6 +459,91 @@ class WriteProviderReleaseChecks {
             hash<auto> output = prov.finishCreate();
             t.assertEq((1, False), (output.record_count, !output.data), label + " with a record");
         });
+    }
+
+    # a pipeline that submits no records still flushes and finishes the provider, producing the same file or stream
+    # output as an explicit finishCreate() without records (qore#9611, qore#10273)
+    private checkPipeline(string label, code make) {
+        string path = dir + "/release-pipeline";
+        on_exit {
+            unlink(path);
+        }
+        # existing file and missing file
+        foreach bool existed in (True, False) {
+            string mode = existed ? "existing file" : "missing file";
+            if (existed) {
+                writeBefore(path);
+            } else {
+                unlink(path);
+            }
+            use(make, {"path": path}, sub (AbstractDataProvider prov) {
+                ReleaseTestPipelineSink sink(prov);
+                DataProviderPipeline pipe(<PipelineOptionInfo>{"name": "empty-pipeline"});
+                pipe.append(sink);
+                pipe.submit(new DefaultRecordIterator(new ListIterator(())));
+                pipe.waitDone();
+                t.assertEq(0, pipe.getInfo().record_count, label + " 0-record pipeline (" + mode + ")");
+                t.assertEq((0, 1), (sink.submitted, sink.flushed),
+                    label + " 0-record pipeline (" + mode + "): flushed once with 0 records");
+                t.assertTrue(is_file(path), label + " 0-record pipeline (" + mode + "): file written");
+                binary data = File::readBinaryFile(path);
+                if (existed) {
+                    t.assertNeq(binary(Before), data,
+                        label + " 0-record pipeline (" + mode + "): replaces existing file");
+                }
+                t.assertEq(empty_without_records, !data,
+                    label + " 0-record pipeline (" + mode + "): expected emptiness");
+                writeBefore(path);
+            });
+            t.assertEq(binary(Before), File::readBinaryFile(path),
+                label + " 0-record pipeline (" + mode + "): release writes nothing more");
+        }
+
+        # stream output (synchronous pipeline: BinaryOutputStream is bound to the creating thread)
+        BinaryOutputStream os();
+        use(make, {"stream": os}, sub (AbstractDataProvider prov) {
+            ReleaseTestPipelineSink sink(prov);
+            DataProviderPipeline pipe(<PipelineOptionInfo>{"name": "empty-pipeline-stream", "synchronous": True});
+            pipe.append(sink);
+            pipe.submit(new DefaultRecordIterator(new ListIterator(())));
+            pipe.waitDone();
+            t.assertEq(0, pipe.getInfo().record_count, label + " 0-record pipeline (stream)");
+            t.assertEq((0, 1), (sink.submitted, sink.flushed),
+                label + " 0-record pipeline (stream): flushed once with 0 records");
+            t.assertEq(empty_without_records, !os.getData(),
+                label + " 0-record pipeline (stream): expected emptiness");
+        });
+        t.assertEq(0, os.getData().size(), label + " 0-record pipeline (stream): release writes nothing more");
+    }
+}
+
+#! A pipeline sink that writes submitted records to a provider and finishes it on flush (qore#9611)
+class ReleaseTestPipelineSink inherits DataProvider::AbstractDataProcessor {
+    public {
+        int submitted = 0;
+        int flushed = 0;
+    }
+
+    private {
+        AbstractDataProvider prov;
+    }
+
+    constructor(AbstractDataProvider prov) {
+        self.prov = prov;
+    }
+
+    private submitImpl(code enqueue, auto _data) {
+        ++submitted;
+        prov.createRecord(_data);
+    }
+
+    private flushImpl(code enqueue) {
+        ++flushed;
+        prov.finishCreate();
+    }
+
+    private bool supportsBulkApiImpl() {
+        return False;
     }
 }
 
