@@ -1,0 +1,392 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires QUnit
+%requires Util
+%requires DataProvider
+%requires FsUtil
+%requires jni
+%requires ExcelDataProvider
+%requires OdsDataProvider
+
+%exec-class SpreadsheetWriteLifecycleTest
+
+const SeedBytes = binary("ORIGINAL");
+
+public class SpreadsheetWriteLifecycleTest inherits QUnit::Test {
+    private {
+        TmpDir tmp;
+    }
+
+    constructor() : Test("SpreadsheetWriteLifecycleTest", "1.0") {
+        addTestCase("ExcelWriteDataProvider lifecycle (existing and missing)", \excelLifecycleTest());
+        addTestCase("OdsWriteDataProvider lifecycle (existing and missing)", \odsLifecycleTest());
+        addTestCase("Creator working directory bound at construction", \cwdBindingTest());
+        addTestCase("A refused creator in a restricted Program leaves the file untouched", \restrictedDestroyTest());
+        addTestCase("Host lends write provider to sandboxed and no-filesystem programs (M1)",
+            \lendingToSandboxedProgramTest());
+        addTestCase("Creation inside callWithFilesystemRoot enforces confinement up front (M2)",
+            \confinementAtCreationTest());
+        addTestCase("The path of a confined creation is not replaced later", \replacedDirectoryTest());
+        foreach string kind in ("xlsx", "ods") {
+            addTestCase("A commit that failed is not taken as complete: " + kind, \failedCommitTest(), (kind,));
+        }
+
+        tmp = new TmpDir("jni-sheet-write-");
+        on_exit delete tmp;
+        set_return_value(main());
+    }
+
+    private string makePath(string name, bool seed) {
+        string p = tmp.path + DirSep + name;
+        if (seed) {
+            File f();
+            f.open2(p, O_CREAT | O_WRONLY | O_TRUNC);
+            f.write(SeedBytes);
+            f.close();
+        }
+        return p;
+    }
+
+    private assertUnchanged(string p, bool existed, string label) {
+        if (existed) {
+            assertEq(SeedBytes, ReadOnlyFile::readBinaryFile(p), label + ": existing file unchanged");
+        } else {
+            assertFalse(is_file(p), label + ": missing file still missing");
+        }
+    }
+
+    private runProviderLifecycle(string kind, string ext, code<AbstractDataProvider(string, *hash<auto>)> make_writer) {
+        foreach bool existed in ((True, False)) {
+            string mode = existed ? "existing" : "missing";
+
+            # 1. Make and destroy without writing or finishing
+            {
+                string p = makePath(sprintf("%s-%s-drop.%s", kind, mode, ext), existed);
+                {
+                    AbstractDataProvider dp = make_writer(p, {"headers": ("a", "b")});
+                    assertUnchanged(p, existed, kind + "/" + mode + " after construct");
+                }
+                assertUnchanged(p, existed, kind + "/" + mode + " after destroy without finish");
+            }
+
+            # 2. Describe (metadata inspection) and destroy
+            {
+                string p = makePath(sprintf("%s-%s-describe.%s", kind, mode, ext), existed);
+                {
+                    AbstractDataProvider dp = make_writer(p, {"headers": ("a", "b")});
+                    assertTrue(dp.getInfo().supports_create, kind + "/" + mode + " getInfo()");
+                    dp.getCreateRecordType();
+                    dp.getSummaryInfo();
+                    assertUnchanged(p, existed, kind + "/" + mode + " after describe");
+                }
+                assertUnchanged(p, existed, kind + "/" + mode + " after describe + destroy");
+            }
+
+            # 3. Write record then destroy WITHOUT commit/finishCreate
+            {
+                string p = makePath(sprintf("%s-%s-uncommitted.%s", kind, mode, ext), existed);
+                {
+                    AbstractDataProvider dp = make_writer(p, {"headers": ("a", "b")});
+                    dp.createRecord({"a": 1, "b": "x"});
+                    assertUnchanged(p, existed, kind + "/" + mode + " after uncommitted record");
+                    # the lost record is reported
+                    assertThrows(kind == "excel" ? "EXCEL-WRITE-ERROR" : "ODS-WRITE-ERROR",
+                        "^1 record created with data provider .* is lost", sub () { delete dp; });
+                }
+                assertUnchanged(p, existed, kind + "/" + mode + " after uncommitted destroy");
+            }
+
+            # 4. Write record then rollback() (cancel) + subsequent commit()/finishCreate() is a no-op
+            {
+                string p = makePath(sprintf("%s-%s-cancel.%s", kind, mode, ext), existed);
+                {
+                    AbstractDataProvider dp = make_writer(p, {"headers": ("a", "b")});
+                    dp.createRecord({"a": 1, "b": "x"});
+                    dp.rollback();
+                    dp.commit();
+                    dp.finishCreate();
+                }
+                assertUnchanged(p, existed, kind + "/" + mode + " after rollback");
+            }
+
+            # 5. Error during createRecord then destroy
+            {
+                string p = makePath(sprintf("%s-%s-error.%s", kind, mode, ext), existed);
+                {
+                    AbstractDataProvider dp = make_writer(p, {"column_headers": {"missing_col": "M"}});
+                    assertThrows("CREATE-RECORD-ERROR", \dp.createRecord(), ({"other": 1},));
+                }
+                assertUnchanged(p, existed, kind + "/" + mode + " after error + destroy");
+            }
+
+            # 6. First record + explicit commit() writes the file
+            {
+                string p = makePath(sprintf("%s-%s-commit.%s", kind, mode, ext), existed);
+                {
+                    AbstractDataProvider dp = make_writer(p, {"headers": ("a", "b")});
+                    dp.createRecord({"a": 1, "b": "hello"});
+                    dp.commit();
+                }
+                assertTrue(is_file(p), kind + "/" + mode + " commit created/updated file");
+                assertNeq(SeedBytes, ReadOnlyFile::readBinaryFile(p), kind + "/" + mode + " commit wrote workbook");
+            }
+
+            # 7. Empty finish (0 records + explicit finishCreate()) writes an empty workbook
+            {
+                string p = makePath(sprintf("%s-%s-empty-finish.%s", kind, mode, ext), existed);
+                {
+                    AbstractDataProvider dp = make_writer(p, {"headers": ("a", "b")});
+                    dp.finishCreate();
+                }
+                assertTrue(is_file(p), kind + "/" + mode + " empty finishCreate created/updated file");
+                assertNeq(SeedBytes, ReadOnlyFile::readBinaryFile(p),
+                    kind + "/" + mode + " empty finishCreate wrote workbook");
+            }
+        }
+    }
+
+    excelLifecycleTest() {
+        runProviderLifecycle("excel", "xlsx", AbstractDataProvider sub (string p, *hash<auto> opts) {
+            return new ExcelWriteDataProvider(p, opts);
+        });
+    }
+
+    odsLifecycleTest() {
+        runProviderLifecycle("ods", "ods", AbstractDataProvider sub (string p, *hash<auto> opts) {
+            return new OdsWriteDataProvider(p, opts);
+        });
+    }
+
+    cwdBindingTest() {
+        string dir_a = tmp.path + DirSep + "dir_a";
+        string dir_b = tmp.path + DirSep + "dir_b";
+        mkdir(dir_a);
+        mkdir(dir_b);
+        string orig_cwd = getcwd2();
+        on_exit chdir(orig_cwd);
+
+        # Excel relative path bound to dir_a even if cwd changes to dir_b before commit()
+        chdir(dir_a);
+        ExcelWriteDataProvider ex_dp("rel.xlsx", {"headers": ("a",)});
+        OdsWriteDataProvider ods_dp("rel.ods", {"headers": ("a",)});
+        chdir(dir_b);
+        ex_dp.createRecord({"a": 1});
+        ex_dp.commit();
+        ods_dp.createRecord({"a": 1});
+        ods_dp.commit();
+
+        assertTrue(is_file(dir_a + DirSep + "rel.xlsx"), "Excel relative path written in creator cwd");
+        assertFalse(is_file(dir_b + DirSep + "rel.xlsx"), "Excel relative path not written in later cwd");
+        assertTrue(is_file(dir_a + DirSep + "rel.ods"), "ODS relative path written in creator cwd");
+        assertFalse(is_file(dir_b + DirSep + "rel.ods"), "ODS relative path not written in later cwd");
+    }
+
+    restrictedDestroyTest() {
+        # A creator that is refused leaves the file as it was: existing file unchanged, missing file still missing
+        string existing_xlsx = makePath("restricted-exist.xlsx", True);
+        string missing_xlsx = makePath("restricted-miss.xlsx", False);
+        string existing_ods = makePath("restricted-exist.ods", True);
+        string missing_ods = makePath("restricted-miss.ods", False);
+
+        # (a) SandboxManager-governed Program: refused up front -> files untouched
+        foreach hash<auto> row in ((
+            {"cls": "ExcelWriteDataProvider", "mod": "ExcelDataProvider", "p": existing_xlsx, "existed": True},
+            {"cls": "ExcelWriteDataProvider", "mod": "ExcelDataProvider", "p": missing_xlsx, "existed": False},
+            {"cls": "OdsWriteDataProvider", "mod": "OdsDataProvider", "p": existing_ods, "existed": True},
+            {"cls": "OdsWriteDataProvider", "mod": "OdsDataProvider", "p": missing_ods, "existed": False},
+        )) {
+            Program child(PO_NEW_STYLE | PO_STRICT_ARGS | PO_REQUIRE_TYPES);
+            SandboxManager sm();
+            sm.addFilesystemAllowedPath(tmp.path, QSEC_READ | QSEC_WRITE);
+            child.setSandboxManager(sm);
+            child.loadModule(row.mod);
+            child.parse(sprintf("%%modern\nobject sub make(string p) { return new %s(p, {'headers': ('a',)}); }\n",
+                row.cls), "child");
+            *object obj;
+            *string err;
+            try {
+                obj = child.callFunction("make", row.p);
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex.err;
+            }
+            assertEq("APP-SANDBOX-ACCESS-DENIED", err, row.cls + ": sandboxed code cannot use the application");
+            delete obj;
+            assertUnchanged(row.p, row.existed, row.cls + " sandboxed creator refused");
+        }
+
+        # (b) PO_NO_FILESYSTEM child Program (no SandboxManager): refused up front -> files untouched
+        foreach hash<auto> row in ((
+            {"cls": "ExcelWriteDataProvider", "mod": "ExcelDataProvider", "p": existing_xlsx, "existed": True},
+            {"cls": "ExcelWriteDataProvider", "mod": "ExcelDataProvider", "p": missing_xlsx, "existed": False},
+            {"cls": "OdsWriteDataProvider", "mod": "OdsDataProvider", "p": existing_ods, "existed": True},
+            {"cls": "OdsWriteDataProvider", "mod": "OdsDataProvider", "p": missing_ods, "existed": False},
+        )) {
+            Program child(PO_NEW_STYLE | PO_STRICT_ARGS | PO_REQUIRE_TYPES | PO_NO_FILESYSTEM);
+            child.loadModule(row.mod);
+            child.parse(sprintf("%%modern\nobject sub make(string p) { return new %s(p, {'headers': ('a',)}); }\n",
+                row.cls), "child_nofs");
+            *object obj;
+            *string err;
+            try {
+                obj = child.callFunction("make", row.p);
+            } catch (hash<ExceptionInfo> ex) {
+                err = ex.err;
+            }
+            assertEq("PERMISSION-DENIED", err, row.cls + ": a creator without file-system access");
+            # Destroy on the unrestricted host
+            delete obj;
+            assertUnchanged(row.p, row.existed, row.cls + " PO_NO_FILESYSTEM creator refused");
+        }
+    }
+
+    lendingToSandboxedProgramTest() {
+        string other_dir = tmp.path + DirSep + "borrower-allowed";
+        mkdir(other_dir);
+
+        # (a) Host creates provider and uses/commits it inside a narrower file policy (callWithFilesystemRoot on
+        # other_dir, which does not include tmp.path): open runs under the creator's rights (M1).
+        SandboxManager sm();
+        foreach hash<auto> row in ((
+            {"name": "Excel(path)", "p": makePath("lend-sb-ex-path.xlsx", False),
+             "make": AbstractDataProvider sub (string p) { return new ExcelWriteDataProvider(p, {"headers": ("a",)}); }},
+            {"name": "Excel(opts)", "p": makePath("lend-sb-ex-opts.xlsx", False),
+             "make": AbstractDataProvider sub (string p) { return new ExcelWriteDataProvider({"path": p, "headers": ("a",)}); }},
+            {"name": "Ods(path)", "p": makePath("lend-sb-ods-path.ods", False),
+             "make": AbstractDataProvider sub (string p) { return new OdsWriteDataProvider(p, {"headers": ("a",)}); }},
+            {"name": "Ods(opts)", "p": makePath("lend-sb-ods-opts.ods", False),
+             "make": AbstractDataProvider sub (string p) { return new OdsWriteDataProvider({"path": p, "headers": ("a",)}); }},
+        )) {
+            AbstractDataProvider dp = row.make(row.p);
+            sm.callWithFilesystemRoot(other_dir, QSEC_READ | QSEC_WRITE | QSEC_CREATE, sub () {
+                dp.createRecord({"a": 1});
+                dp.commit();
+            });
+            assertTrue(is_file(row.p), row.name + " committed inside narrower file policy wrote file");
+        }
+
+        # (b) Host creates provider and lends it to a PO_NO_FILESYSTEM Program: borrower writes and commits.
+        foreach hash<auto> row in ((
+            {"name": "Excel(nofs)", "p": makePath("lend-nofs-ex.xlsx", False),
+             "make": AbstractDataProvider sub (string p) { return new ExcelWriteDataProvider(p, {"headers": ("a",)}); }},
+            {"name": "Ods(nofs)", "p": makePath("lend-nofs-ods.ods", False),
+             "make": AbstractDataProvider sub (string p) { return new OdsWriteDataProvider(p, {"headers": ("a",)}); }},
+        )) {
+            AbstractDataProvider dp = row.make(row.p);
+            Program borrower(PO_NEW_STYLE | PO_STRICT_ARGS | PO_REQUIRE_TYPES | PO_NO_FILESYSTEM);
+            borrower.parse("%modern\nsub use_dp(object dp) { dp.createRecord({'a': 1}); dp.commit(); }\n",
+                "borrower_nofs");
+            borrower.callFunction("use_dp", dp);
+            assertTrue(is_file(row.p), row.name + " lent to PO_NO_FILESYSTEM borrower wrote file");
+        }
+    }
+
+    confinementAtCreationTest() {
+        string root_dir = tmp.path + DirSep + "confine-root";
+        string outside_dir = tmp.path + DirSep + "confine-outside";
+        mkdir(root_dir);
+        mkdir(outside_dir);
+        symlink(outside_dir, root_dir + DirSep + "escape");
+
+        SandboxManager sm();
+        foreach hash<auto> row in ((
+            {"name": "Excel(path)", "ext": "xlsx",
+             "make": AbstractDataProvider sub (string p) { return new ExcelWriteDataProvider(p, {"headers": ("a",)}); }},
+            {"name": "Excel(opts)", "ext": "xlsx",
+             "make": AbstractDataProvider sub (string p) { return new ExcelWriteDataProvider({"path": p, "headers": ("a",)}); }},
+            {"name": "Ods(path)", "ext": "ods",
+             "make": AbstractDataProvider sub (string p) { return new OdsWriteDataProvider(p, {"headers": ("a",)}); }},
+            {"name": "Ods(opts)", "ext": "ods",
+             "make": AbstractDataProvider sub (string p) { return new OdsWriteDataProvider({"path": p, "headers": ("a",)}); }},
+        )) {
+            string out_p = outside_dir + DirSep + "out-" + row.name + "." + row.ext;
+            string sym_p = root_dir + DirSep + "escape" + DirSep + "sym-" + row.name + "." + row.ext;
+            string ok_p = root_dir + DirSep + "ok-" + row.name + "." + row.ext;
+
+            sm.callWithFilesystemRoot(root_dir, QSEC_READ | QSEC_WRITE | QSEC_CREATE, sub () {
+                assertThrows("FILESYSTEM-ACCESS-DENIED", row.make, (out_p,),
+                    row.name + " outside root refused at creation");
+                assertThrows("FILESYSTEM-ACCESS-DENIED", row.make, (sym_p,),
+                    row.name + " symlink escaping root refused at creation");
+            });
+            assertFalse(is_file(out_p), row.name + " outside file not created");
+            assertFalse(is_file(sym_p), row.name + " symlink target not created");
+
+            # Inside root: creation succeeds and committing after confinement ends writes inside root
+            AbstractDataProvider ok_dp = sm.callWithFilesystemRoot(root_dir, QSEC_READ | QSEC_WRITE | QSEC_CREATE,
+                AbstractDataProvider sub () {
+                    return row.make(ok_p);
+                });
+            ok_dp.createRecord({"a": 1});
+            ok_dp.commit();
+            assertTrue(is_file(ok_p), row.name + " inside root committed after confinement");
+        }
+    }
+
+    #! Returns a writer of the given kind for a path
+    private static AbstractDataProvider makeWriter(string kind, string p) {
+        return kind == "xlsx" ? new ExcelWriteDataProvider(p, {"headers": ("a",)})
+            : new OdsWriteDataProvider(p, {"headers": ("a",)});
+    }
+
+    #! The file that was checked is written, also if its directory is exchanged for a link before the commit
+    replacedDirectoryTest() {
+        string root_dir = tmp.path + DirSep + "replace-root";
+        string outside_dir = tmp.path + DirSep + "replace-outside";
+        mkdir(root_dir);
+        mkdir(outside_dir);
+
+        SandboxManager sm();
+        foreach string kind in ("xlsx", "ods") {
+            string dir = root_dir + DirSep + kind;
+            string name = "out." + kind;
+            mkdir(dir);
+            code<AbstractDataProvider()> make = AbstractDataProvider sub () {
+                return makeWriter(kind, dir + DirSep + name);
+            };
+            AbstractDataProvider dp = sm.callWithFilesystemRoot(root_dir, QSEC_READ | QSEC_WRITE | QSEC_CREATE, make);
+            rename(dir, dir + "-old");
+            symlink(outside_dir, dir);
+            dp.createRecord({"a": 1});
+            dp.commit();
+            assertFalse(is_file(outside_dir + DirSep + name), kind + ": nothing outside of the root");
+            assertGt(0, hstat(dir + "-old" + DirSep + name).size, kind + ": the checked file is written");
+        }
+    }
+
+    #! Each further commit() raises the error of the one that failed, as the records are lost
+    failedCommitTest(string kind) {
+        string dir = tmp.path + DirSep + "missing-" + kind;
+        string p = dir + DirSep + "out." + kind;
+        AbstractDataProvider dp = makeWriter(kind, p);
+        dp.createRecord({"a": 1});
+        string err = getError(\dp.commit());
+        assertRegex("^[A-Z]", err, kind + ": the directory does not exist");
+        mkdir(dir);
+        assertEq(err, getError(\dp.commit()), kind + ": the same error again");
+        assertEq(err, getError(\dp.finishCreate()), kind + ": also from finishCreate()");
+        assertFalse(is_file(p), kind + ": no file");
+        # a write that was given up has no error any more
+        dp.rollback();
+        assertEq("", getError(\dp.commit()), kind + ": after rollback()");
+        assertFalse(is_file(p), kind + ": no file after rollback()");
+    }
+
+    #! Returns the error of a call, or an empty string
+    private static string getError(code c) {
+        try {
+            c();
+            return "";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err + ": " + ex.desc;
+        }
+    }
+}

@@ -201,13 +201,14 @@ class WriteProviderReleaseChecks {
     private checkFailure(string label, code make) {
         ReleaseTestOutputStream os(True);
         int calls;
+        *hash<ExceptionInfo> again;
         *hash<ExceptionInfo> ex = getError(sub () {
             AbstractDataProvider prov = make({"stream": os});
             prov.createRecord(rec);
             on_error {
                 calls = os.calls;
-                # nothing is written later
-                prov.commit();
+                # nothing is written later: the error is raised again
+                again = getError(\prov.commit());
             }
             prov.commit();
         });
@@ -216,6 +217,7 @@ class WriteProviderReleaseChecks {
         t.assertRegex("no space for the test|Failed to save", ex.desc, label);
         t.assertGt(0, calls, label);
         t.assertEq(calls, os.calls, label + ": nothing is written later");
+        t.assertEq(ex.err + ": " + ex.desc, again.err + ": " + again.desc, label + ": the same error again");
         t.assertNothing(ex.next, label);
 
         # a location gets the end of the data only if all of them were written, and its answer is the result of the call

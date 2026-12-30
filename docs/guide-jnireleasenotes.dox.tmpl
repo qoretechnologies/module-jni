@@ -48,8 +48,10 @@
     - <b>Behavior change</b>: a write data provider for Avro, EML, Excel, ICS, ODP, ODS, ODT, PowerPoint, VCF or Word files
       writes its file or stream only with \c commit() or \c finishCreate().  A provider that is released before leaves the
       file or stream as it was, and raises an exception if records were created with it and not given up with
-      \c rollback().  The location of the file is checked and bound when the provider is created
-      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+      \c rollback().  The location of the file is checked and bound when the provider is created.  If \c commit() fails,
+      each further call raises its error again until \c rollback() is called
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>,
+      <a href="https://github.com/qoretechnologies/qore/issues/9778">issue 9778</a>)
     - <b>Behavior change</b>: these write data providers, those for spreadsheets and JasperReports reports, a Kafka consumer
       data provider, a JMS session pool or polling data provider, and an OPC UA connection wrapper or server runtime
       cannot be copied.  A copy of another data provider no longer closes the connection or the file of the original when it

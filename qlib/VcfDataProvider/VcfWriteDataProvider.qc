@@ -207,10 +207,13 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
         get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps the
         part that was written.  No more records can be created after the call.
 
+        If the call fails, each further call raises the same error, until rollback() is called.
+
         Without an output path and stream, nothing is written.
     */
     commit() {
         if (!writer) {
+            output.checkWritten();
             return;
         }
         on_exit {

@@ -1,0 +1,429 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires QUnit
+%requires Util
+%requires DataProvider
+%requires FsUtil
+%requires jni
+%requires AvroDataProvider
+%requires OdpDataProvider
+%requires OdtDataProvider
+%requires PowerPointDataProvider
+%requires WordDataProvider
+%requires EmailDataProvider
+%requires VcfDataProvider
+%requires IcsDataProvider
+
+%exec-class DocumentWriteLifecycleTest
+
+const SeedBytes = binary("ORIGINAL");
+
+const AvroSchema = '{"type":"record","name":"Item","fields":[{"name":"a","type":"string"}]}';
+
+public class DocumentWriteLifecycleTest inherits QUnit::Test {
+    private {
+        TmpDir tmp;
+        list<hash<auto>> specs;
+    }
+
+    constructor() : Test("DocumentWriteLifecycleTest", "1.0") {
+        specs = (
+            {
+                "kind": "avro",
+                "ext": "avro",
+                "mod": "AvroDataProvider",
+                "cls": "AvroWriteDataProvider",
+                "err": "AVRO-WRITE-ERROR",
+                "rec": {"a": "hello"},
+                "make": AbstractDataProvider sub (string p) {
+                    return new AvroWriteDataProvider(p, AvroSchema, {"schema": AvroSchema});
+                },
+                "make_opts": AbstractDataProvider sub (string p) {
+                    return new AvroWriteDataProvider({"path": p, "schema": AvroSchema});
+                },
+                "child_expr": sprintf("new AvroWriteDataProvider({'path': p, 'schema': %y})", AvroSchema),
+            },
+            {
+                "kind": "odp",
+                "ext": "odp",
+                "mod": "OdpDataProvider",
+                "cls": "OdpWriteDataProvider",
+                "err": "ODP-WRITE-ERROR",
+                "rec": {"title": "T", "body": "B"},
+                "make": AbstractDataProvider sub (string p) {
+                    return new OdpWriteDataProvider(p);
+                },
+                "make_opts": AbstractDataProvider sub (string p) {
+                    return new OdpWriteDataProvider({"path": p});
+                },
+                "child_expr": "new OdpWriteDataProvider(p)",
+            },
+            {
+                "kind": "odt",
+                "ext": "odt",
+                "mod": "OdtDataProvider",
+                "cls": "OdtWriteDataProvider",
+                "err": "ODT-WRITE-ERROR",
+                "rec": {"text": "Hello"},
+                "make": AbstractDataProvider sub (string p) {
+                    return new OdtWriteDataProvider(p);
+                },
+                "make_opts": AbstractDataProvider sub (string p) {
+                    return new OdtWriteDataProvider({"path": p});
+                },
+                "child_expr": "new OdtWriteDataProvider(p)",
+            },
+            {
+                "kind": "pptx",
+                "ext": "pptx",
+                "mod": "PowerPointDataProvider",
+                "cls": "PowerPointWriteDataProvider",
+                "err": "POWERPOINT-WRITE-ERROR",
+                "rec": {"title": "T", "body": "B"},
+                "make": AbstractDataProvider sub (string p) {
+                    return new PowerPointWriteDataProvider(p);
+                },
+                "make_opts": AbstractDataProvider sub (string p) {
+                    return new PowerPointWriteDataProvider({"path": p});
+                },
+                "child_expr": "new PowerPointWriteDataProvider(p)",
+            },
+            {
+                "kind": "docx",
+                "ext": "docx",
+                "mod": "WordDataProvider",
+                "cls": "WordWriteDataProvider",
+                "err": "WORD-WRITE-ERROR",
+                "rec": {"text": "Hello"},
+                "make": AbstractDataProvider sub (string p) {
+                    return new WordWriteDataProvider(p);
+                },
+                "make_opts": AbstractDataProvider sub (string p) {
+                    return new WordWriteDataProvider({"path": p});
+                },
+                "child_expr": "new WordWriteDataProvider(p)",
+            },
+            {
+                "kind": "eml",
+                "ext": "eml",
+                "mod": "EmailDataProvider",
+                "cls": "EmlWriteDataProvider",
+                "err": "EML-WRITE-ERROR",
+                "rec": {"from": "a@example.com", "to": ("b@example.com",), "subject": "Hi", "body_text": "Hello"},
+                "make": AbstractDataProvider sub (string p) {
+                    return new EmlWriteDataProvider(p);
+                },
+                "make_opts": AbstractDataProvider sub (string p) {
+                    return new EmlWriteDataProvider({"path": p});
+                },
+                "child_expr": "new EmlWriteDataProvider(p)",
+            },
+            {
+                "kind": "vcf",
+                "ext": "vcf",
+                "mod": "VcfDataProvider",
+                "cls": "VcfWriteDataProvider",
+                "err": "VCF-WRITE-ERROR",
+                "rec": {"formatted_name": "Jane Doe", "given_name": "Jane", "family_name": "Doe"},
+                "make": AbstractDataProvider sub (string p) {
+                    return new VcfWriteDataProvider(p);
+                },
+                "make_opts": AbstractDataProvider sub (string p) {
+                    return new VcfWriteDataProvider({"path": p});
+                },
+                "child_expr": "new VcfWriteDataProvider(p)",
+            },
+            {
+                "kind": "ics",
+                "ext": "ics",
+                "mod": "IcsDataProvider",
+                "cls": "IcsWriteDataProvider",
+                "err": "ICS-WRITE-ERROR",
+                "rec": {"summary": "Meeting", "dtstart": 2026-01-01T10:00:00Z, "dtend": 2026-01-01T11:00:00Z},
+                "make": AbstractDataProvider sub (string p) {
+                    return new IcsWriteDataProvider(p);
+                },
+                "make_opts": AbstractDataProvider sub (string p) {
+                    return new IcsWriteDataProvider({"path": p});
+                },
+                "child_expr": "new IcsWriteDataProvider(p)",
+            },
+        );
+
+        addTestCase("Document write providers lifecycle (existing and missing)", \lifecycleTest());
+        addTestCase("Creator working directory bound at construction", \cwdBindingTest());
+        addTestCase("A refused creator in a restricted Program leaves the file untouched", \restrictedDestroyTest());
+        addTestCase("Host lends write providers to narrower file policy and no-filesystem programs (M1)",
+            \lendingTest());
+        addTestCase("Creation inside callWithFilesystemRoot enforces confinement up front (M2)",
+            \confinementTest());
+        addTestCase("The path of a confined creation is not replaced later", \replacedDirectoryTest());
+        foreach hash<auto> s in (specs) {
+            addTestCase("A commit that failed is not taken as complete: " + s.kind, \failedCommitTest(), (s,));
+        }
+
+        tmp = new TmpDir("jni-doc-write-");
+        on_exit delete tmp;
+        set_return_value(main());
+    }
+
+    private string makePath(string name, bool seed) {
+        string p = tmp.path + DirSep + name;
+        if (seed) {
+            File f();
+            f.open2(p, O_CREAT | O_WRONLY | O_TRUNC);
+            f.write(SeedBytes);
+            f.close();
+        }
+        return p;
+    }
+
+    private assertUnchanged(string p, bool existed, string label) {
+        if (existed) {
+            assertEq(SeedBytes, ReadOnlyFile::readBinaryFile(p), label + ": existing file unchanged");
+        } else {
+            assertFalse(is_file(p), label + ": missing file still missing");
+        }
+    }
+
+    lifecycleTest() {
+        foreach hash<auto> s in (specs) {
+            foreach bool existed in ((True, False)) {
+                string mode = existed ? "existing" : "missing";
+
+                # 1. Make and destroy without writing or finishing
+                {
+                    string p = makePath(sprintf("%s-%s-drop.%s", s.kind, mode, s.ext), existed);
+                    {
+                        AbstractDataProvider dp = s.make(p);
+                        assertUnchanged(p, existed, s.kind + "/" + mode + " after construct");
+                    }
+                    assertUnchanged(p, existed, s.kind + "/" + mode + " after destroy without finish");
+                }
+
+                # 2. Describe and destroy
+                {
+                    string p = makePath(sprintf("%s-%s-describe.%s", s.kind, mode, s.ext), existed);
+                    {
+                        AbstractDataProvider dp = s.make_opts(p);
+                        assertTrue(dp.getInfo().supports_create, s.kind + "/" + mode + " getInfo()");
+                        dp.getCreateRecordType();
+                        dp.getSummaryInfo();
+                        assertUnchanged(p, existed, s.kind + "/" + mode + " after describe");
+                    }
+                    assertUnchanged(p, existed, s.kind + "/" + mode + " after describe + destroy");
+                }
+
+                # 3. Write record then destroy without commit/finishCreate
+                {
+                    string p = makePath(sprintf("%s-%s-uncommitted.%s", s.kind, mode, s.ext), existed);
+                    {
+                        AbstractDataProvider dp = s.make(p);
+                        dp.createRecord(s.rec);
+                        assertUnchanged(p, existed, s.kind + "/" + mode + " after uncommitted record");
+                        # the lost record is reported
+                        assertThrows(s.err, "^1 record created with data provider .* is lost", sub () { delete dp; });
+                    }
+                    assertUnchanged(p, existed, s.kind + "/" + mode + " after uncommitted destroy");
+                }
+
+                # 4. Write record then rollback() + subsequent commit()/finishCreate() is a no-op
+                {
+                    string p = makePath(sprintf("%s-%s-cancel.%s", s.kind, mode, s.ext), existed);
+                    {
+                        AbstractDataProvider dp = s.make(p);
+                        dp.createRecord(s.rec);
+                        dp.rollback();
+                        dp.commit();
+                        dp.finishCreate();
+                    }
+                    assertUnchanged(p, existed, s.kind + "/" + mode + " after rollback");
+                }
+
+                # 5. First record + explicit commit() writes the file
+                {
+                    string p = makePath(sprintf("%s-%s-commit.%s", s.kind, mode, s.ext), existed);
+                    {
+                        AbstractDataProvider dp = s.make(p);
+                        dp.createRecord(s.rec);
+                        dp.commit();
+                    }
+                    assertTrue(is_file(p), s.kind + "/" + mode + " commit created/updated file");
+                    assertNeq(SeedBytes, ReadOnlyFile::readBinaryFile(p), s.kind + "/" + mode + " commit wrote output");
+                }
+
+                # 6. Empty finish (0 records + explicit finishCreate()) writes the file
+                {
+                    string p = makePath(sprintf("%s-%s-empty-finish.%s", s.kind, mode, s.ext), existed);
+                    {
+                        AbstractDataProvider dp = s.make(p);
+                        dp.finishCreate();
+                    }
+                    assertTrue(is_file(p), s.kind + "/" + mode + " empty finishCreate created/updated file");
+                    assertNeq(SeedBytes, ReadOnlyFile::readBinaryFile(p),
+                        s.kind + "/" + mode + " empty finishCreate wrote output");
+                }
+            }
+        }
+    }
+
+    cwdBindingTest() {
+        string dir_a = tmp.path + DirSep + "dir_a";
+        string dir_b = tmp.path + DirSep + "dir_b";
+        mkdir(dir_a);
+        mkdir(dir_b);
+        string orig_cwd = getcwd2();
+        on_exit chdir(orig_cwd);
+
+        foreach hash<auto> s in (specs) {
+            string rel = sprintf("rel-%s.%s", s.kind, s.ext);
+            chdir(dir_a);
+            AbstractDataProvider dp = s.make(rel);
+            chdir(dir_b);
+            dp.createRecord(s.rec);
+            dp.commit();
+            assertTrue(is_file(dir_a + DirSep + rel), s.kind + " relative path written in creator cwd");
+            assertFalse(is_file(dir_b + DirSep + rel), s.kind + " relative path not written in later cwd");
+        }
+    }
+
+    restrictedDestroyTest() {
+        foreach hash<auto> s in (specs) {
+            foreach bool existed in ((True, False)) {
+                string p = makePath(sprintf("restr-%s-%s.%s", s.kind, existed ? "ex" : "mi", s.ext), existed);
+                Program child(PO_NEW_STYLE | PO_STRICT_ARGS | PO_REQUIRE_TYPES | PO_NO_FILESYSTEM);
+                child.loadModule(s.mod);
+                child.parse(sprintf("%%modern\nobject sub make(string p) { return %s; }\n", s.child_expr),
+                    "child_" + s.kind);
+                *object obj;
+                *string err;
+                try {
+                    obj = child.callFunction("make", p);
+                } catch (hash<ExceptionInfo> ex) {
+                    err = ex.err;
+                }
+                assertEq("PERMISSION-DENIED", err, s.cls + ": a creator without file-system access");
+                delete obj;
+                assertUnchanged(p, existed, s.cls + " PO_NO_FILESYSTEM creator refused");
+            }
+        }
+    }
+
+    lendingTest() {
+        string other_dir = tmp.path + DirSep + "borrower-allowed";
+        mkdir(other_dir);
+        SandboxManager sm();
+
+        foreach hash<auto> s in (specs) {
+            # (a) Host creates provider and commits inside a narrower file policy (M1)
+            string p_sb = makePath(sprintf("lend-sb-%s.%s", s.kind, s.ext), False);
+            AbstractDataProvider dp_sb = s.make(p_sb);
+            sm.callWithFilesystemRoot(other_dir, QSEC_READ | QSEC_WRITE | QSEC_CREATE, sub () {
+                dp_sb.createRecord(s.rec);
+                dp_sb.commit();
+            });
+            assertTrue(is_file(p_sb), s.kind + " committed inside narrower file policy wrote file");
+
+            # (b) Host creates provider and lends it to a PO_NO_FILESYSTEM Program
+            string p_nofs = makePath(sprintf("lend-nofs-%s.%s", s.kind, s.ext), False);
+            AbstractDataProvider dp_nofs = s.make_opts(p_nofs);
+            Program borrower(PO_NEW_STYLE | PO_STRICT_ARGS | PO_REQUIRE_TYPES | PO_NO_FILESYSTEM);
+            borrower.parse("%modern\nsub use_dp(object dp, hash<auto> rec) { dp.createRecord(rec); dp.commit(); }\n",
+                "borrower_" + s.kind);
+            borrower.callFunction("use_dp", dp_nofs, s.rec);
+            assertTrue(is_file(p_nofs), s.kind + " lent to PO_NO_FILESYSTEM borrower wrote file");
+        }
+    }
+
+    confinementTest() {
+        string root_dir = tmp.path + DirSep + "confine-root";
+        string outside_dir = tmp.path + DirSep + "confine-outside";
+        mkdir(root_dir);
+        mkdir(outside_dir);
+        symlink(outside_dir, root_dir + DirSep + "escape");
+
+        SandboxManager sm();
+        foreach hash<auto> s in (specs) {
+            string out_p = outside_dir + DirSep + "out-" + s.kind + "." + s.ext;
+            string sym_p = root_dir + DirSep + "escape" + DirSep + "sym-" + s.kind + "." + s.ext;
+            string ok_p = root_dir + DirSep + "ok-" + s.kind + "." + s.ext;
+
+            sm.callWithFilesystemRoot(root_dir, QSEC_READ | QSEC_WRITE | QSEC_CREATE, sub () {
+                assertThrows("FILESYSTEM-ACCESS-DENIED", s.make, (out_p,),
+                    s.kind + " outside root refused at creation");
+                assertThrows("FILESYSTEM-ACCESS-DENIED", s.make_opts, (sym_p,),
+                    s.kind + " symlink escaping root refused at creation");
+            });
+            assertFalse(is_file(out_p), s.kind + " outside file not created");
+            assertFalse(is_file(sym_p), s.kind + " symlink target not created");
+
+            AbstractDataProvider ok_dp = sm.callWithFilesystemRoot(root_dir, QSEC_READ | QSEC_WRITE | QSEC_CREATE,
+                AbstractDataProvider sub () {
+                    return s.make(ok_p);
+                });
+            ok_dp.createRecord(s.rec);
+            ok_dp.commit();
+            assertTrue(is_file(ok_p), s.kind + " inside root committed after confinement");
+        }
+    }
+
+    #! The file that was checked is written, also if its directory is exchanged for a link before the commit
+    replacedDirectoryTest() {
+        string root_dir = tmp.path + DirSep + "replace-root";
+        string outside_dir = tmp.path + DirSep + "replace-outside";
+        mkdir(root_dir);
+        mkdir(outside_dir);
+
+        SandboxManager sm();
+        foreach hash<auto> s in (specs) {
+            string dir = root_dir + DirSep + s.kind;
+            string name = "out." + s.ext;
+            mkdir(dir);
+            code<AbstractDataProvider()> make = AbstractDataProvider sub () { return s.make(dir + DirSep + name); };
+            AbstractDataProvider dp = sm.callWithFilesystemRoot(root_dir, QSEC_READ | QSEC_WRITE | QSEC_CREATE, make);
+            rename(dir, dir + "-old");
+            symlink(outside_dir, dir);
+            dp.createRecord(s.rec);
+            dp.commit();
+            assertFalse(is_file(outside_dir + DirSep + name), s.kind + ": nothing outside of the root");
+            assertGt(0, hstat(dir + "-old" + DirSep + name).size, s.kind + ": the checked file is written");
+        }
+    }
+
+    #! Each further commit() raises the error of the one that failed, as the records are lost
+    failedCommitTest(hash<auto> s) {
+        string dir = tmp.path + DirSep + "missing-" + s.kind;
+        string p = dir + DirSep + "out." + s.ext;
+        AbstractDataProvider dp = s.make(p);
+        dp.createRecord(s.rec);
+        string err = getError(\dp.commit());
+        assertRegex("^[A-Z]", err, s.kind + ": the directory does not exist");
+        mkdir(dir);
+        assertEq(err, getError(\dp.commit()), s.kind + ": the same error again");
+        assertEq(err, getError(\dp.finishCreate()), s.kind + ": also from finishCreate()");
+        assertFalse(is_file(p), s.kind + ": no file");
+        # a write that was given up has no error any more
+        dp.rollback();
+        assertEq("", getError(\dp.commit()), s.kind + ": after rollback()");
+        assertFalse(is_file(p), s.kind + ": no file after rollback()");
+    }
+
+    #! Returns the error of a call, or an empty string
+    private static string getError(code c) {
+        try {
+            c();
+            return "";
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err + ": " + ex.desc;
+        }
+    }
+}
