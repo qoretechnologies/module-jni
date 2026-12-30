@@ -25,6 +25,16 @@
       a worksheet with many columns
       (<a href="https://github.com/qoretechnologies/qore/issues/10414">issue 10414</a>,
       <a href="https://github.com/qoretechnologies/qore/issues/10417">issue 10417</a>)
+    - Fixed: Java code that clears the class loader context of its thread and then calls
+      @ref org.qore.jni.QoreJavaApi.initQore() gets the global Java context of the module also in a process that %Qore
+      started; a Debug build of the module ended there with a failed assertion.  Java code that must not reach this
+      context gets an exception, and the context of its thread is not changed; this is also the case for a Java thread in
+      a process that Java started when the strict Java thread policy is set
+      (<a href="https://github.com/qoretechnologies/qore/issues/9419">issue 9419</a>)
+    - Fixed: Java can free the objects that %Qore code passes to a method, constructor, array or field when the call has
+      returned; before, Java kept them until the %Qore thread ended, so a thread that ran for a long time and passed
+      large values could end with a \c java.lang.OutOfMemoryError
+      (<a href="https://github.com/qoretechnologies/qore/issues/10443">issue 10443</a>)
     - Fixed: the @ref jnijdbc_driverguide "jdbc driver" rolls back an open transaction before it closes a connection,
       also after a failed commit or rollback and on a cancelled thread (see
       @ref jdbc_transaction_boundaries "transaction boundaries")
@@ -381,14 +391,14 @@
     - @ref cameldataproviderintro "CamelDataProvider" uses Apache Camel 4.22.3 LTS and keeps
       \c forceWrites=true by default for file producers (qore#9780)
     - the data providers use new versions of Java libraries, which include security fixes for
-      FreeMarker 2.3.35 and jsoup 1.24.1 (VcfDataProvider), ical4j 4.5.0 (IcsDataProvider), Netty
+      FreeMarker 2.3.35 and jsoup 1.24.1 (VcfDataProvider), ical4j 4.5.2 (IcsDataProvider), Netty
       4.1.142.Final (OpcUaDataProvider), Bouncy Castle 1.87 (OdsDataProvider and OpcUaDataProvider), org.json 20261213
-      (OdsDataProvider), Log4j API 2.25.6 (ExcelDataProvider), zstd-jni 1.6.0-2 (KafkaDataProvider) and Commons Lang
-      3.20.0 (AccessDataProvider, AvroDataProvider, ExcelDataProvider and IcsDataProvider) (qore#9745, qore#9752);
+      (OdsDataProvider), Log4j API 2.26.1 (ExcelDataProvider), zstd-jni 1.6.0-2 (KafkaDataProvider) and Commons Lang
+      3.22.0 (AccessDataProvider, AvroDataProvider, ExcelDataProvider and IcsDataProvider) (qore#9745, qore#9752);
       the time zone name \c "Pacific Standard Time" now has the rules of Los Angeles instead of those
       of the Pacific time in Canada
     - KafkaDataProvider uses the Kafka client 3.9.2 (CVE-2026-35554, CVE-2026-33558), snappy-java
-      1.1.10.12 (CVE-2026-90559, CVE-2026-93451, CVE-2026-108106, CVE-2026-116590) and lz4-java 1.16.0
+      1.1.10.13 (CVE-2026-90559, CVE-2026-93451, CVE-2026-108106, CVE-2026-116590) and lz4-java 1.16.0
       (CVE-2025-66566) from its maintained successor \c at.yawk.lz4 (qore#9752)
     - EmailDataProvider uses Angus Mail 2.0.5 (CVE-2025-7962) and Jakarta Mail API 2.1.5
     - OpcUaDataProvider uses Eclipse Milo 1.1.8, which contains Guava 33.7.2 (CVE-2026-102554)

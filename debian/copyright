@@ -633,17 +633,17 @@ Comment: org.yaml:snakeyaml:2.5
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/snakeyaml-2.5.jar.txt.
 
-Files: qlib/KafkaDataProvider/jar/snappy-java-1.1.10.12.jar
-       vendor/poms/snappy-java-1.1.10.12.pom
-       vendor/sources/snappy-java-1.1.10.12-sources.jar
+Files: qlib/KafkaDataProvider/jar/snappy-java-1.1.10.13.jar
+       vendor/poms/snappy-java-1.1.10.13.pom
+       vendor/sources/snappy-java-1.1.10.13-sources.jar
 Copyright: Copyright 2008 Taro L. Saito
            Copyright 2011 Taro L. Saito
-           Some portions of this file Copyright (c) 2004-2006 Intel Corportation
+           Copyright 2026 Taro L. Saito
 License: Apache-2.0
-Comment: org.xerial.snappy:snappy-java:1.1.10.12
- Upstream binary: https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.12/snappy-java-1.1.10.12.jar
+Comment: org.xerial.snappy:snappy-java:1.1.10.13
+ Upstream binary: https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.13/snappy-java-1.1.10.13.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/snappy-java-1.1.10.12.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/snappy-java-1.1.10.13.jar.txt.
 
 Files: qlib/ExcelDataProvider/jar/SparseBitSet-1.3.jar
        vendor/sources/sparsebitset-1.3.tar.gz
@@ -1412,20 +1412,20 @@ Comment: commons-io:commons-io:2.22.0
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/commons-io-2.22.0.jar.txt.
 
-Files: qlib/AccessDataProvider/jar/commons-lang3-3.20.0.jar
-       qlib/AvroDataProvider/jar/commons-lang3-3.20.0.jar
-       qlib/ExcelDataProvider/jar/commons-lang3-3.20.0.jar
-       qlib/IcsDataProvider/jar/commons-lang3-3.20.0.jar
-       qlib/JasperReportsDataProvider/jar/commons-lang3-3.20.0.jar
-       qlib/OdsDataProvider/jar/commons-lang3-3.20.0.jar
-       vendor/poms/commons-lang3-3.20.0.pom
-       vendor/sources/commons-lang3-3.20.0-sources.jar
-Copyright: Copyright 2001-2025 The Apache Software Foundation
+Files: qlib/AccessDataProvider/jar/commons-lang3-3.22.0.jar
+       qlib/AvroDataProvider/jar/commons-lang3-3.22.0.jar
+       qlib/ExcelDataProvider/jar/commons-lang3-3.22.0.jar
+       qlib/IcsDataProvider/jar/commons-lang3-3.22.0.jar
+       qlib/JasperReportsDataProvider/jar/commons-lang3-3.22.0.jar
+       qlib/OdsDataProvider/jar/commons-lang3-3.22.0.jar
+       vendor/poms/commons-lang3-3.22.0.pom
+       vendor/sources/commons-lang3-3.22.0-sources.jar
+Copyright: Copyright 2001-2026 The Apache Software Foundation
 License: Apache-2.0
-Comment: org.apache.commons:commons-lang3:3.20.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.20.0/commons-lang3-3.20.0.jar
+Comment: org.apache.commons:commons-lang3:3.22.0
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.22.0/commons-lang3-3.22.0.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/commons-lang3-3.20.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/commons-lang3-3.22.0.jar.txt.
 
 Files: qlib/AccessDataProvider/jar/commons-logging-1.2.jar
        vendor/poms/commons-logging-1.2.pom
@@ -1657,17 +1657,17 @@ Comment: com.google.errorprone:error_prone_annotations:2.21.1
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/error_prone_annotations-2.21.1.jar.txt.
 
-Files: qlib/VcfDataProvider/jar/ez-vcard-0.12.1.jar
-       vendor/poms/ez-vcard-0.12.1.pom
-       vendor/sources/ez-vcard-0.12.1-sources.jar
+Files: qlib/VcfDataProvider/jar/ez-vcard-0.12.3.jar
+       vendor/poms/ez-vcard-0.12.3.pom
+       vendor/sources/ez-vcard-0.12.3-sources.jar
 Copyright: Copyright (C) 2007 The Guava Authors
-           Copyright (c) 2012-2023, Michael Angstadt
+           Copyright (c) 2012-2026, Michael Angstadt
            Copyright 2011 George El-Haddad. All rights reserved.
 License: BSD-2-Clause and Apache-2.0
-Comment: com.googlecode.ez-vcard:ez-vcard:0.12.1
- Upstream binary: https://repo.maven.apache.org/maven2/com/googlecode/ez-vcard/ez-vcard/0.12.1/ez-vcard-0.12.1.jar
+Comment: com.googlecode.ez-vcard:ez-vcard:0.12.3
+ Upstream binary: https://repo.maven.apache.org/maven2/com/googlecode/ez-vcard/ez-vcard/0.12.3/ez-vcard-0.12.3.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/ez-vcard-0.12.1.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/ez-vcard-0.12.3.jar.txt.
 
 Files: qlib/FlywayDataProvider/jar/flyway-core-10.20.0.jar
        vendor/poms/flyway-core-10.20.0.pom
@@ -1714,9 +1714,9 @@ Comment: org.freemarker:freemarker:2.3.35
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/freemarker-2.3.35.jar.txt.
 
-Files: qlib/IcsDataProvider/jar/ical4j-4.5.0.jar
-       vendor/poms/ical4j-4.5.0.pom
-       vendor/sources/ical4j-4.5.0-sources.jar
+Files: qlib/IcsDataProvider/jar/ical4j-4.5.2.jar
+       vendor/poms/ical4j-4.5.2.pom
+       vendor/sources/ical4j-4.5.2-sources.jar
 Copyright: Copyright (c) 2004-2021, Ben Fortuna
            Copyright (c) 2004-2024, Ben Fortuna
            Copyright (c) 2010, Ben Fortuna
@@ -1733,10 +1733,10 @@ Copyright: Copyright (c) 2004-2021, Ben Fortuna
            Copyright (c) 2025, Ben Fortuna
            Copyright (c) 2026, Ben Fortuna
 License: BSD-3-Clause
-Comment: org.mnode.ical4j:ical4j:4.5.0
- Upstream binary: https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.0/ical4j-4.5.0.jar
+Comment: org.mnode.ical4j:ical4j:4.5.2
+ Upstream binary: https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.2/ical4j-4.5.2.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/ical4j-4.5.0.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/ical4j-4.5.2.jar.txt.
 
 Files: qlib/CamelDataProvider/jar/istack-commons-runtime-4.1.2.jar
        qlib/TikaDataProvider/jar/istack-commons-runtime-4.1.2.jar
@@ -1957,25 +1957,25 @@ Comment: com.github.albfernandez:juniversalchardet:2.5.2
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/juniversalchardet-2.5.2.jar.txt.
 
-Files: qlib/ExcelDataProvider/jar/log4j-api-2.25.6.jar
-       vendor/poms/log4j-api-2.25.6.pom
-       vendor/sources/log4j-api-2.25.6-sources.jar
+Files: qlib/ExcelDataProvider/jar/log4j-api-2.26.1.jar
+       vendor/poms/log4j-api-2.26.1.pom
+       vendor/sources/log4j-api-2.26.1-sources.jar
 Copyright: Copyright 1999-2026 The Apache Software Foundation
 License: Apache-2.0
-Comment: org.apache.logging.log4j:log4j-api:2.25.6
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-api/2.25.6/log4j-api-2.25.6.jar
+Comment: org.apache.logging.log4j:log4j-api:2.26.1
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-api/2.26.1/log4j-api-2.26.1.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/log4j-api-2.25.6.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/log4j-api-2.26.1.jar.txt.
 
-Files: qlib/ExcelDataProvider/jar/log4j-to-slf4j-2.25.6.jar
-       vendor/poms/log4j-to-slf4j-2.25.6.pom
-       vendor/sources/log4j-to-slf4j-2.25.6-sources.jar
+Files: qlib/ExcelDataProvider/jar/log4j-to-slf4j-2.26.1.jar
+       vendor/poms/log4j-to-slf4j-2.26.1.pom
+       vendor/sources/log4j-to-slf4j-2.26.1-sources.jar
 Copyright: Copyright 1999-2026 The Apache Software Foundation
 License: Apache-2.0
-Comment: org.apache.logging.log4j:log4j-to-slf4j:2.25.6
- Upstream binary: https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.25.6/log4j-to-slf4j-2.25.6.jar
+Comment: org.apache.logging.log4j:log4j-to-slf4j:2.26.1
+ Upstream binary: https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.26.1/log4j-to-slf4j-2.26.1.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/log4j-to-slf4j-2.25.6.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/log4j-to-slf4j-2.26.1.jar.txt.
 
 Files: qlib/OpcUaDataProvider/jar/milo-sdk-client-1.1.8.jar
        vendor/poms/milo-sdk-client-1.1.8.pom
@@ -2414,67 +2414,13 @@ Comment: org.slf4j:slf4j-api:1.7.30
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/slf4j-api-1.7.30.jar.txt.
 
-Files: qlib/IcsDataProvider/jar/slf4j-api-2.0.12.jar
-       vendor/poms/slf4j-api-2.0.12.pom
-       vendor/sources/slf4j-api-2.0.12-sources.jar
-Copyright: Copyright (c) 2004-2011 QOS.ch
-           Copyright (c) 2004-2019 QOS.ch
-           Copyright (c) 2004-2021 QOS.ch
-           Copyright (c) 2004-2022 QOS.ch
-           Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
-License: MIT
-Comment: org.slf4j:slf4j-api:2.0.12
- Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.12/slf4j-api-2.0.12.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/slf4j-api-2.0.12.jar.txt.
-
-Files: qlib/AvroDataProvider/jar/slf4j-api-2.0.13.jar
-       vendor/poms/slf4j-api-2.0.13.pom
-       vendor/sources/slf4j-api-2.0.13-sources.jar
-Copyright: Copyright (c) 2004-2011 QOS.ch
-           Copyright (c) 2004-2019 QOS.ch
-           Copyright (c) 2004-2021 QOS.ch
-           Copyright (c) 2004-2022 QOS.ch
-           Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
-License: MIT
-Comment: org.slf4j:slf4j-api:2.0.13
- Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.13/slf4j-api-2.0.13.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/slf4j-api-2.0.13.jar.txt.
-
-Files: qlib/ExcelDataProvider/jar/slf4j-api-2.0.16.jar
-       qlib/KafkaDataProvider/jar/slf4j-api-2.0.16.jar
-       vendor/poms/slf4j-api-2.0.16.pom
-       vendor/sources/slf4j-api-2.0.16-sources.jar
-Copyright: Copyright (c) 2004-2011 QOS.ch
-           Copyright (c) 2004-2019 QOS.ch
-           Copyright (c) 2004-2021 QOS.ch
-           Copyright (c) 2004-2022 QOS.ch
-           Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
-           Copyright (c) 2004-2024 QOS.ch
-License: MIT
-Comment: org.slf4j:slf4j-api:2.0.16
- Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/slf4j-api-2.0.16.jar.txt.
-
-Files: qlib/CamelDataProvider/jar/slf4j-api-2.0.18.jar
-       qlib/OpcUaDataProvider/jar/slf4j-api-2.0.18.jar
-       vendor/poms/slf4j-api-2.0.18.pom
-       vendor/sources/slf4j-api-2.0.18-sources.jar
-Copyright: Copyright (c) 2004-2011 QOS.ch
-           Copyright (c) 2004-2019 QOS.ch
-           Copyright (c) 2004-2021 QOS.ch
-           Copyright (c) 2004-2022 QOS.ch
-           Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
-           Copyright (c) 2004-2024 QOS.ch
-License: MIT
-Comment: org.slf4j:slf4j-api:2.0.18
- Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/slf4j-api-2.0.18.jar.txt.
-
-Files: qlib/TikaDataProvider/jar/slf4j-api-2.0.20.jar
+Files: qlib/AvroDataProvider/jar/slf4j-api-2.0.20.jar
+       qlib/CamelDataProvider/jar/slf4j-api-2.0.20.jar
+       qlib/ExcelDataProvider/jar/slf4j-api-2.0.20.jar
+       qlib/IcsDataProvider/jar/slf4j-api-2.0.20.jar
+       qlib/KafkaDataProvider/jar/slf4j-api-2.0.20.jar
+       qlib/OpcUaDataProvider/jar/slf4j-api-2.0.20.jar
+       qlib/TikaDataProvider/jar/slf4j-api-2.0.20.jar
        vendor/poms/slf4j-api-2.0.20.pom
        vendor/sources/slf4j-api-2.0.20-sources.jar
 Copyright: Copyright (c) 2004-2023 QOS.ch
@@ -2494,49 +2440,13 @@ Comment: org.slf4j:slf4j-nop:1.7.30
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/slf4j-nop-1.7.30.jar.txt.
 
-Files: qlib/IcsDataProvider/jar/slf4j-nop-2.0.12.jar
-       vendor/poms/slf4j-nop-2.0.12.pom
-       vendor/sources/slf4j-nop-2.0.12-sources.jar
-Copyright: Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
-License: MIT
-Comment: org.slf4j:slf4j-nop:2.0.12
- Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.12/slf4j-nop-2.0.12.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/slf4j-nop-2.0.12.jar.txt.
-
-Files: qlib/AvroDataProvider/jar/slf4j-nop-2.0.13.jar
-       vendor/poms/slf4j-nop-2.0.13.pom
-       vendor/sources/slf4j-nop-2.0.13-sources.jar
-Copyright: Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
-License: MIT
-Comment: org.slf4j:slf4j-nop:2.0.13
- Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.13/slf4j-nop-2.0.13.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/slf4j-nop-2.0.13.jar.txt.
-
-Files: qlib/ExcelDataProvider/jar/slf4j-nop-2.0.16.jar
-       qlib/KafkaDataProvider/jar/slf4j-nop-2.0.16.jar
-       vendor/poms/slf4j-nop-2.0.16.pom
-       vendor/sources/slf4j-nop-2.0.16-sources.jar
-Copyright: Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
-License: MIT
-Comment: org.slf4j:slf4j-nop:2.0.16
- Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.16/slf4j-nop-2.0.16.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/slf4j-nop-2.0.16.jar.txt.
-
-Files: qlib/CamelDataProvider/jar/slf4j-nop-2.0.18.jar
-       qlib/OpcUaDataProvider/jar/slf4j-nop-2.0.18.jar
-       vendor/poms/slf4j-nop-2.0.18.pom
-       vendor/sources/slf4j-nop-2.0.18-sources.jar
-Copyright: Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
-License: MIT
-Comment: org.slf4j:slf4j-nop:2.0.18
- Upstream binary: https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.18/slf4j-nop-2.0.18.jar
- Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/slf4j-nop-2.0.18.jar.txt.
-
-Files: qlib/TikaDataProvider/jar/slf4j-nop-2.0.20.jar
+Files: qlib/AvroDataProvider/jar/slf4j-nop-2.0.20.jar
+       qlib/CamelDataProvider/jar/slf4j-nop-2.0.20.jar
+       qlib/ExcelDataProvider/jar/slf4j-nop-2.0.20.jar
+       qlib/IcsDataProvider/jar/slf4j-nop-2.0.20.jar
+       qlib/KafkaDataProvider/jar/slf4j-nop-2.0.20.jar
+       qlib/OpcUaDataProvider/jar/slf4j-nop-2.0.20.jar
+       qlib/TikaDataProvider/jar/slf4j-nop-2.0.20.jar
        vendor/poms/slf4j-nop-2.0.20.pom
        vendor/sources/slf4j-nop-2.0.20-sources.jar
 Copyright: Copyright (c) 2004-2023 QOS.ch
@@ -2652,16 +2562,17 @@ Comment: org.glassfish.jaxb:txw2:4.0.9
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/txw2-4.0.9.jar.txt.
 
-Files: qlib/VcfDataProvider/jar/vinnie-2.0.2.jar
-       vendor/poms/vinnie-2.0.2.pom
-       vendor/sources/vinnie-2.0.2-sources.jar
+Files: qlib/VcfDataProvider/jar/vinnie-3.0.0.jar
+       vendor/poms/vinnie-3.0.0.pom
+       vendor/sources/vinnie-3.0.0-sources.jar
 Copyright: Copyright (c) 2012-2016, Michael Angstadt
            Copyright (c) 2016 Michael Angstadt
+           Copyright (c) 2026 Michael Angstadt
 License: MIT
-Comment: com.github.mangstadt:vinnie:2.0.2
- Upstream binary: https://repo.maven.apache.org/maven2/com/github/mangstadt/vinnie/2.0.2/vinnie-2.0.2.jar
+Comment: com.github.mangstadt:vinnie:3.0.0
+ Upstream binary: https://repo.maven.apache.org/maven2/com/github/mangstadt/vinnie/3.0.0/vinnie-3.0.0.jar
  Verbatim notices, including shaded dependencies, are installed in
- /usr/share/doc/qore-jni-module/third-party-notices/vinnie-2.0.2.jar.txt.
+ /usr/share/doc/qore-jni-module/third-party-notices/vinnie-3.0.0.jar.txt.
 
 Files: qlib/JasperReportsDataProvider/jar/woodstox-core-7.3.0.jar
        vendor/poms/woodstox-core-7.3.0.pom

@@ -1750,8 +1750,8 @@
         "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.22.0/commons-io-2.22.0.jar"
       }
     },
-    "commons-lang3-3.20.0.jar": {
-      "coordinate": "org.apache.commons:commons-lang3:3.20.0",
+    "commons-lang3-3.22.0.jar": {
+      "coordinate": "org.apache.commons:commons-lang3:3.22.0",
       "licenses": [
         {
           "distribution": "repo",
@@ -1760,18 +1760,18 @@
         }
       ],
       "paths": [
-        "qlib/AccessDataProvider/jar/commons-lang3-3.20.0.jar",
-        "qlib/AvroDataProvider/jar/commons-lang3-3.20.0.jar",
-        "qlib/ExcelDataProvider/jar/commons-lang3-3.20.0.jar",
-        "qlib/IcsDataProvider/jar/commons-lang3-3.20.0.jar",
-        "qlib/JasperReportsDataProvider/jar/commons-lang3-3.20.0.jar",
-        "qlib/OdsDataProvider/jar/commons-lang3-3.20.0.jar"
+        "qlib/AccessDataProvider/jar/commons-lang3-3.22.0.jar",
+        "qlib/AvroDataProvider/jar/commons-lang3-3.22.0.jar",
+        "qlib/ExcelDataProvider/jar/commons-lang3-3.22.0.jar",
+        "qlib/IcsDataProvider/jar/commons-lang3-3.22.0.jar",
+        "qlib/JasperReportsDataProvider/jar/commons-lang3-3.22.0.jar",
+        "qlib/OdsDataProvider/jar/commons-lang3-3.22.0.jar"
       ],
-      "sha256": "69e5c9fa35da7a51a5fd2099dfe56a2d8d32cf233e2f6d770e796146440263f4",
+      "sha256": "2ea88052c8662bf51874f4159467ba24b040b22dfd54d2596e11936896c76192",
       "upstream": {
-        "sha256": "69e5c9fa35da7a51a5fd2099dfe56a2d8d32cf233e2f6d770e796146440263f4",
-        "size": 713862,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.20.0/commons-lang3-3.20.0.jar"
+        "sha256": "2ea88052c8662bf51874f4159467ba24b040b22dfd54d2596e11936896c76192",
+        "size": 764703,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.22.0/commons-lang3-3.22.0.jar"
       }
     },
     "commons-logging-1.2.jar": {
@@ -1926,8 +1926,8 @@
         "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.21.1/error_prone_annotations-2.21.1.jar"
       }
     },
-    "ez-vcard-0.12.1.jar": {
-      "coordinate": "com.googlecode.ez-vcard:ez-vcard:0.12.1",
+    "ez-vcard-0.12.3.jar": {
+      "coordinate": "com.googlecode.ez-vcard:ez-vcard:0.12.3",
       "licenses": [
         {
           "name": "FreeBSD License",
@@ -1935,13 +1935,13 @@
         }
       ],
       "paths": [
-        "qlib/VcfDataProvider/jar/ez-vcard-0.12.1.jar"
+        "qlib/VcfDataProvider/jar/ez-vcard-0.12.3.jar"
       ],
-      "sha256": "cd748aa2a8e2de722b131a30daaf3c259361d92a3c7fc7d6b8b00f94d536ddd4",
+      "sha256": "76d3eecae0fa83e182dc66dd6ed6c4cfbcc085492b2343f05d529bb4d57d9bc3",
       "upstream": {
-        "sha256": "cd748aa2a8e2de722b131a30daaf3c259361d92a3c7fc7d6b8b00f94d536ddd4",
-        "size": 438514,
-        "url": "https://repo.maven.apache.org/maven2/com/googlecode/ez-vcard/ez-vcard/0.12.1/ez-vcard-0.12.1.jar"
+        "sha256": "76d3eecae0fa83e182dc66dd6ed6c4cfbcc085492b2343f05d529bb4d57d9bc3",
+        "size": 465840,
+        "url": "https://repo.maven.apache.org/maven2/com/googlecode/ez-vcard/ez-vcard/0.12.3/ez-vcard-0.12.3.jar"
       }
     },
     "flyway-core-10.20.0.jar": {
@@ -2020,8 +2020,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/freemarker/freemarker/2.3.35/freemarker-2.3.35.jar"
       }
     },
-    "ical4j-4.5.0.jar": {
-      "coordinate": "org.mnode.ical4j:ical4j:4.5.0",
+    "ical4j-4.5.2.jar": {
+      "coordinate": "org.mnode.ical4j:ical4j:4.5.2",
       "licenses": [
         {
           "distribution": "repo",
@@ -2030,13 +2030,13 @@
         }
       ],
       "paths": [
-        "qlib/IcsDataProvider/jar/ical4j-4.5.0.jar"
+        "qlib/IcsDataProvider/jar/ical4j-4.5.2.jar"
       ],
-      "sha256": "c51adf96d07ffbb944395c0066575108b1186945899081eacba0caa6da9a2e67",
+      "sha256": "ce95a03c9ff3554d56d8405ec3ffbc956985134ff942d2dcfd13fa99e8dd9f83",
       "upstream": {
-        "sha256": "c51adf96d07ffbb944395c0066575108b1186945899081eacba0caa6da9a2e67",
-        "size": 1695714,
-        "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.0/ical4j-4.5.0.jar"
+        "sha256": "ce95a03c9ff3554d56d8405ec3ffbc956985134ff942d2dcfd13fa99e8dd9f83",
+        "size": 1719696,
+        "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.2/ical4j-4.5.2.jar"
       }
     },
     "istack-commons-runtime-4.1.2.jar": {
@@ -2701,8 +2701,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.2/kafka-clients-3.9.2.jar"
       }
     },
-    "log4j-api-2.25.6.jar": {
-      "coordinate": "org.apache.logging.log4j:log4j-api:2.25.6",
+    "log4j-api-2.26.1.jar": {
+      "coordinate": "org.apache.logging.log4j:log4j-api:2.26.1",
       "licenses": [
         {
           "distribution": "repo",
@@ -2711,17 +2711,17 @@
         }
       ],
       "paths": [
-        "qlib/ExcelDataProvider/jar/log4j-api-2.25.6.jar"
+        "qlib/ExcelDataProvider/jar/log4j-api-2.26.1.jar"
       ],
-      "sha256": "601f1c52f6a0faf547917a70f488f7207cd18f201f3592b267bea42da7424a54",
+      "sha256": "f1810a4704ccce019d02bba029dc02a4f2ac0c997f647b465e7d409c1927f822",
       "upstream": {
-        "sha256": "601f1c52f6a0faf547917a70f488f7207cd18f201f3592b267bea42da7424a54",
-        "size": 349916,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-api/2.25.6/log4j-api-2.25.6.jar"
+        "sha256": "f1810a4704ccce019d02bba029dc02a4f2ac0c997f647b465e7d409c1927f822",
+        "size": 351428,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-api/2.26.1/log4j-api-2.26.1.jar"
       }
     },
-    "log4j-to-slf4j-2.25.6.jar": {
-      "coordinate": "org.apache.logging.log4j:log4j-to-slf4j:2.25.6",
+    "log4j-to-slf4j-2.26.1.jar": {
+      "coordinate": "org.apache.logging.log4j:log4j-to-slf4j:2.26.1",
       "licenses": [
         {
           "distribution": "repo",
@@ -2730,13 +2730,13 @@
         }
       ],
       "paths": [
-        "qlib/ExcelDataProvider/jar/log4j-to-slf4j-2.25.6.jar"
+        "qlib/ExcelDataProvider/jar/log4j-to-slf4j-2.26.1.jar"
       ],
-      "sha256": "b5d7cdc6dc84f08827bc39feb959256362b363ddffc96711e11ff286607dc51c",
+      "sha256": "6b10bc838a3c773b3fd02979c7ef4e7a443371fa89bda4415d89099bbee224df",
       "upstream": {
-        "sha256": "b5d7cdc6dc84f08827bc39feb959256362b363ddffc96711e11ff286607dc51c",
-        "size": 24174,
-        "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.25.6/log4j-to-slf4j-2.25.6.jar"
+        "sha256": "6b10bc838a3c773b3fd02979c7ef4e7a443371fa89bda4415d89099bbee224df",
+        "size": 24196,
+        "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.26.1/log4j-to-slf4j-2.26.1.jar"
       }
     },
     "lz4-java-1.16.0.jar": {
@@ -3284,84 +3284,6 @@
         "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/1.7.30/slf4j-api-1.7.30.jar"
       }
     },
-    "slf4j-api-2.0.12.jar": {
-      "coordinate": "org.slf4j:slf4j-api:2.0.12",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "MIT License",
-          "url": "http://www.opensource.org/licenses/mit-license.php"
-        }
-      ],
-      "paths": [
-        "qlib/IcsDataProvider/jar/slf4j-api-2.0.12.jar"
-      ],
-      "sha256": "a79502b8abdfbd722846a27691226a4088682d6d35654f9b80e2a9ccacf7ed47",
-      "upstream": {
-        "sha256": "a79502b8abdfbd722846a27691226a4088682d6d35654f9b80e2a9ccacf7ed47",
-        "size": 68115,
-        "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.12/slf4j-api-2.0.12.jar"
-      }
-    },
-    "slf4j-api-2.0.13.jar": {
-      "coordinate": "org.slf4j:slf4j-api:2.0.13",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "MIT License",
-          "url": "http://www.opensource.org/licenses/mit-license.php"
-        }
-      ],
-      "paths": [
-        "qlib/AvroDataProvider/jar/slf4j-api-2.0.13.jar"
-      ],
-      "sha256": "e7c2a48e8515ba1f49fa637d57b4e2f590b3f5bd97407ac699c3aa5efb1204a9",
-      "upstream": {
-        "sha256": "e7c2a48e8515ba1f49fa637d57b4e2f590b3f5bd97407ac699c3aa5efb1204a9",
-        "size": 68605,
-        "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.13/slf4j-api-2.0.13.jar"
-      }
-    },
-    "slf4j-api-2.0.16.jar": {
-      "coordinate": "org.slf4j:slf4j-api:2.0.16",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "MIT License",
-          "url": "http://www.opensource.org/licenses/mit-license.php"
-        }
-      ],
-      "paths": [
-        "qlib/ExcelDataProvider/jar/slf4j-api-2.0.16.jar",
-        "qlib/KafkaDataProvider/jar/slf4j-api-2.0.16.jar"
-      ],
-      "sha256": "a12578dde1ba00bd9b816d388a0b879928d00bab3c83c240f7013bf4196c579a",
-      "upstream": {
-        "sha256": "a12578dde1ba00bd9b816d388a0b879928d00bab3c83c240f7013bf4196c579a",
-        "size": 69435,
-        "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar"
-      }
-    },
-    "slf4j-api-2.0.18.jar": {
-      "coordinate": "org.slf4j:slf4j-api:2.0.18",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "MIT",
-          "url": "https://opensource.org/license/mit"
-        }
-      ],
-      "paths": [
-        "qlib/CamelDataProvider/jar/slf4j-api-2.0.18.jar",
-        "qlib/OpcUaDataProvider/jar/slf4j-api-2.0.18.jar"
-      ],
-      "sha256": "44508fd1576500688c790b190acdd16fec4f8c79a3e0b900afd70503cf055f55",
-      "upstream": {
-        "sha256": "44508fd1576500688c790b190acdd16fec4f8c79a3e0b900afd70503cf055f55",
-        "size": 69982,
-        "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18.jar"
-      }
-    },
     "slf4j-api-2.0.20.jar": {
       "coordinate": "org.slf4j:slf4j-api:2.0.20",
       "licenses": [
@@ -3372,6 +3294,12 @@
         }
       ],
       "paths": [
+        "qlib/AvroDataProvider/jar/slf4j-api-2.0.20.jar",
+        "qlib/CamelDataProvider/jar/slf4j-api-2.0.20.jar",
+        "qlib/ExcelDataProvider/jar/slf4j-api-2.0.20.jar",
+        "qlib/IcsDataProvider/jar/slf4j-api-2.0.20.jar",
+        "qlib/KafkaDataProvider/jar/slf4j-api-2.0.20.jar",
+        "qlib/OpcUaDataProvider/jar/slf4j-api-2.0.20.jar",
         "qlib/TikaDataProvider/jar/slf4j-api-2.0.20.jar"
       ],
       "sha256": "7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439",
@@ -3400,84 +3328,6 @@
         "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/1.7.30/slf4j-nop-1.7.30.jar"
       }
     },
-    "slf4j-nop-2.0.12.jar": {
-      "coordinate": "org.slf4j:slf4j-nop:2.0.12",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "MIT License",
-          "url": "http://www.opensource.org/licenses/mit-license.php"
-        }
-      ],
-      "paths": [
-        "qlib/IcsDataProvider/jar/slf4j-nop-2.0.12.jar"
-      ],
-      "sha256": "828d622a52538efd2a460552d8cc345a7a19a9fd686390ced8040e30462897f2",
-      "upstream": {
-        "sha256": "828d622a52538efd2a460552d8cc345a7a19a9fd686390ced8040e30462897f2",
-        "size": 4939,
-        "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.12/slf4j-nop-2.0.12.jar"
-      }
-    },
-    "slf4j-nop-2.0.13.jar": {
-      "coordinate": "org.slf4j:slf4j-nop:2.0.13",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "MIT License",
-          "url": "http://www.opensource.org/licenses/mit-license.php"
-        }
-      ],
-      "paths": [
-        "qlib/AvroDataProvider/jar/slf4j-nop-2.0.13.jar"
-      ],
-      "sha256": "8962a107b4a8bdf80b6c17e470cd3614ad3329643833ff5cf0c60c7dce9deaac",
-      "upstream": {
-        "sha256": "8962a107b4a8bdf80b6c17e470cd3614ad3329643833ff5cf0c60c7dce9deaac",
-        "size": 4940,
-        "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.13/slf4j-nop-2.0.13.jar"
-      }
-    },
-    "slf4j-nop-2.0.16.jar": {
-      "coordinate": "org.slf4j:slf4j-nop:2.0.16",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "MIT License",
-          "url": "http://www.opensource.org/licenses/mit-license.php"
-        }
-      ],
-      "paths": [
-        "qlib/ExcelDataProvider/jar/slf4j-nop-2.0.16.jar",
-        "qlib/KafkaDataProvider/jar/slf4j-nop-2.0.16.jar"
-      ],
-      "sha256": "deca6c04ed35515a0a911fa44c0e836bee92c0c59d2e8fa9bab8ffbc464a9ba7",
-      "upstream": {
-        "sha256": "deca6c04ed35515a0a911fa44c0e836bee92c0c59d2e8fa9bab8ffbc464a9ba7",
-        "size": 4982,
-        "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.16/slf4j-nop-2.0.16.jar"
-      }
-    },
-    "slf4j-nop-2.0.18.jar": {
-      "coordinate": "org.slf4j:slf4j-nop:2.0.18",
-      "licenses": [
-        {
-          "distribution": "repo",
-          "name": "MIT",
-          "url": "https://opensource.org/license/mit"
-        }
-      ],
-      "paths": [
-        "qlib/CamelDataProvider/jar/slf4j-nop-2.0.18.jar",
-        "qlib/OpcUaDataProvider/jar/slf4j-nop-2.0.18.jar"
-      ],
-      "sha256": "40e6be27d583d884183ca466cd20203112691f2a075a650e9e8d5c2e51aa5f49",
-      "upstream": {
-        "sha256": "40e6be27d583d884183ca466cd20203112691f2a075a650e9e8d5c2e51aa5f49",
-        "size": 4982,
-        "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.18/slf4j-nop-2.0.18.jar"
-      }
-    },
     "slf4j-nop-2.0.20.jar": {
       "coordinate": "org.slf4j:slf4j-nop:2.0.20",
       "licenses": [
@@ -3488,6 +3338,12 @@
         }
       ],
       "paths": [
+        "qlib/AvroDataProvider/jar/slf4j-nop-2.0.20.jar",
+        "qlib/CamelDataProvider/jar/slf4j-nop-2.0.20.jar",
+        "qlib/ExcelDataProvider/jar/slf4j-nop-2.0.20.jar",
+        "qlib/IcsDataProvider/jar/slf4j-nop-2.0.20.jar",
+        "qlib/KafkaDataProvider/jar/slf4j-nop-2.0.20.jar",
+        "qlib/OpcUaDataProvider/jar/slf4j-nop-2.0.20.jar",
         "qlib/TikaDataProvider/jar/slf4j-nop-2.0.20.jar"
       ],
       "sha256": "6522080396fb339e99bae40d329a06d18d3190dc864020ac4ca943519d0fd85b",
@@ -3516,8 +3372,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.5/snakeyaml-2.5.jar"
       }
     },
-    "snappy-java-1.1.10.12.jar": {
-      "coordinate": "org.xerial.snappy:snappy-java:1.1.10.12",
+    "snappy-java-1.1.10.13.jar": {
+      "coordinate": "org.xerial.snappy:snappy-java:1.1.10.13",
       "licenses": [
         {
           "distribution": "repo",
@@ -3526,13 +3382,13 @@
         }
       ],
       "paths": [
-        "qlib/KafkaDataProvider/jar/snappy-java-1.1.10.12.jar"
+        "qlib/KafkaDataProvider/jar/snappy-java-1.1.10.13.jar"
       ],
-      "sha256": "1c03ce77b3f2e926c25a952612e372404d80bc88c6c8052bede964804fabd732",
+      "sha256": "4294712aff08eabe2c077a89c6c5b61421ab42f8a5ab367b7cc0ef27aa0c84e1",
       "upstream": {
-        "sha256": "1c03ce77b3f2e926c25a952612e372404d80bc88c6c8052bede964804fabd732",
-        "size": 2448671,
-        "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.12/snappy-java-1.1.10.12.jar"
+        "sha256": "4294712aff08eabe2c077a89c6c5b61421ab42f8a5ab367b7cc0ef27aa0c84e1",
+        "size": 2462020,
+        "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.13/snappy-java-1.1.10.13.jar"
       }
     },
     "stax2-api-4.3.1.jar": {
@@ -3726,8 +3582,8 @@
         "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.9/txw2-4.0.9.jar"
       }
     },
-    "vinnie-2.0.2.jar": {
-      "coordinate": "com.github.mangstadt:vinnie:2.0.2",
+    "vinnie-3.0.0.jar": {
+      "coordinate": "com.github.mangstadt:vinnie:3.0.0",
       "licenses": [
         {
           "name": "MIT License",
@@ -3735,13 +3591,13 @@
         }
       ],
       "paths": [
-        "qlib/VcfDataProvider/jar/vinnie-2.0.2.jar"
+        "qlib/VcfDataProvider/jar/vinnie-3.0.0.jar"
       ],
-      "sha256": "f75c47679f85d8bb2a8508338c77fbe4d75520e551c3b93fde5cf93f7c5e59c4",
+      "sha256": "377fa6f0c944f735691258ba46446ce9018404c82644d4bbd8418f815ee52d4d",
       "upstream": {
-        "sha256": "f75c47679f85d8bb2a8508338c77fbe4d75520e551c3b93fde5cf93f7c5e59c4",
-        "size": 51317,
-        "url": "https://repo.maven.apache.org/maven2/com/github/mangstadt/vinnie/2.0.2/vinnie-2.0.2.jar"
+        "sha256": "377fa6f0c944f735691258ba46446ce9018404c82644d4bbd8418f815ee52d4d",
+        "size": 63012,
+        "url": "https://repo.maven.apache.org/maven2/com/github/mangstadt/vinnie/3.0.0/vinnie-3.0.0.jar"
       }
     },
     "woodstox-core-7.3.0.jar": {
@@ -4385,10 +4241,10 @@
       "size": 20275,
       "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.22.0/commons-io-2.22.0.pom"
     },
-    "poms/commons-lang3-3.20.0.pom": {
-      "sha256": "7ca83b2709c1e7a9e03b576cd41422190379489a80866e542f8c8b955411a2aa",
-      "size": 32571,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.20.0/commons-lang3-3.20.0.pom"
+    "poms/commons-lang3-3.22.0.pom": {
+      "sha256": "f2d1b011aa010af1b40c7c7ac3067914ca101f13da7f9cf6fc6771c8a9e82518",
+      "size": 35594,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.22.0/commons-lang3-3.22.0.pom"
     },
     "poms/commons-logging-1.2.pom": {
       "sha256": "c91ab5aa570d86f6fd07cc158ec6bc2c50080402972ee9179fe24100739fbb20",
@@ -4430,10 +4286,10 @@
       "size": 1832,
       "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.21.1/error_prone_annotations-2.21.1.pom"
     },
-    "poms/ez-vcard-0.12.1.pom": {
-      "sha256": "790382cb10f8cf6dfe87c6e5aa3ce92138b5d1fd0d8fd7c85dc87d72add90b3a",
-      "size": 11642,
-      "url": "https://repo.maven.apache.org/maven2/com/googlecode/ez-vcard/ez-vcard/0.12.1/ez-vcard-0.12.1.pom"
+    "poms/ez-vcard-0.12.3.pom": {
+      "sha256": "3fd0f7522bb3a3e483cb320851e4d14f3db9a01003d4cf7697589cb1d12bc760",
+      "size": 14283,
+      "url": "https://repo.maven.apache.org/maven2/com/googlecode/ez-vcard/ez-vcard/0.12.3/ez-vcard-0.12.3.pom"
     },
     "poms/flyway-core-10.20.0.pom": {
       "sha256": "00e3bb893518642625db15efb3c2ea6473dcd60bfc08310e3ceb35332bdf761a",
@@ -4455,10 +4311,10 @@
       "size": 3447,
       "url": "https://repo.maven.apache.org/maven2/org/freemarker/freemarker/2.3.35/freemarker-2.3.35.pom"
     },
-    "poms/ical4j-4.5.0.pom": {
-      "sha256": "7d61391be38c9026bc40e190016c1418cef76f917fcae08c31f6152d512823b6",
+    "poms/ical4j-4.5.2.pom": {
+      "sha256": "5800387d1e3a80084735b95eb668d37a0a498503033dbaf0e010482c598174a4",
       "size": 2840,
-      "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.0/ical4j-4.5.0.pom"
+      "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.2/ical4j-4.5.2.pom"
     },
     "poms/istack-commons-runtime-4.1.2.pom": {
       "sha256": "1222a290beddb6f6e92bc999bcebc3696fcd6d72215856d224727a7bc2dc3aca",
@@ -4670,15 +4526,15 @@
       "size": 2196,
       "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.1/kotlinx-coroutines-core-jvm-1.8.1.pom"
     },
-    "poms/log4j-api-2.25.6.pom": {
-      "sha256": "1f94d519233af82c803e6dfb56ed21c1478b01055dd94c17991521712b7a5764",
+    "poms/log4j-api-2.26.1.pom": {
+      "sha256": "c8ab868f9c532233bd12f311cea90a3f6de65ea07a7aa470c3e2bbf83b5c79fb",
       "size": 4513,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-api/2.25.6/log4j-api-2.25.6.pom"
+      "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-api/2.26.1/log4j-api-2.26.1.pom"
     },
-    "poms/log4j-to-slf4j-2.25.6.pom": {
-      "sha256": "d7caad25cb672115940d3bb2b18488044c9ae83a2c798bfe4e64abb0ab484cd0",
+    "poms/log4j-to-slf4j-2.26.1.pom": {
+      "sha256": "188222c33c5f51c2bf19384d837bbf2d630415229edc4cd8480e208261065b93",
       "size": 5482,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.25.6/log4j-to-slf4j-2.25.6.pom"
+      "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.26.1/log4j-to-slf4j-2.26.1.pom"
     },
     "poms/lz4-java-1.16.0.pom": {
       "sha256": "6a6c64c0da414dad7a0f89a120546ff179928156ed6c80c8b74b3c28dd8f3581",
@@ -4820,26 +4676,6 @@
       "size": 3835,
       "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/1.7.30/slf4j-api-1.7.30.pom"
     },
-    "poms/slf4j-api-2.0.12.pom": {
-      "sha256": "51d879a5998f5822740dcf5522c0ed6971ad5c4a5ea30b70f5b546093e6b4263",
-      "size": 2826,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.12/slf4j-api-2.0.12.pom"
-    },
-    "poms/slf4j-api-2.0.13.pom": {
-      "sha256": "51805cfda80ca2ac82041b906d9865d39e9823e358a0eeb62379dfed475c1571",
-      "size": 2826,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.13/slf4j-api-2.0.13.pom"
-    },
-    "poms/slf4j-api-2.0.16.pom": {
-      "sha256": "b1a00f5b1c4dbe62b805d65d23911a6f77063889d7cb1e86fe8389d6190473f7",
-      "size": 2826,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.pom"
-    },
-    "poms/slf4j-api-2.0.18.pom": {
-      "sha256": "6c2c7f2c02774cc2b7b619fbd2df7873cdad29718926e44754b87f70d1eb43cb",
-      "size": 2826,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18.pom"
-    },
     "poms/slf4j-api-2.0.20.pom": {
       "sha256": "2e625c3f553cddd49f8554cea9926cbf70673b3d6833464f0c5a02f4d9130594",
       "size": 2826,
@@ -4849,26 +4685,6 @@
       "sha256": "a8f035c5fbc4f2e5c7b623b7af4cc1f1e37c235002aa37189ba64ebe280e3d66",
       "size": 790,
       "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/1.7.30/slf4j-nop-1.7.30.pom"
-    },
-    "poms/slf4j-nop-2.0.12.pom": {
-      "sha256": "882d5da50acac66844795a29a08053770483a6c5600cd21f15bdd9292f8c2bb2",
-      "size": 1076,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.12/slf4j-nop-2.0.12.pom"
-    },
-    "poms/slf4j-nop-2.0.13.pom": {
-      "sha256": "3b8bdf7b4be159234e4c8f2ff66e44668581a570d827081ed8a7b4c118f3d7f7",
-      "size": 1076,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.13/slf4j-nop-2.0.13.pom"
-    },
-    "poms/slf4j-nop-2.0.16.pom": {
-      "sha256": "96d538b89508cc781afa1d3334c891519aaaaf5cbcb43a349198fc2a5abb0f1c",
-      "size": 1294,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.16/slf4j-nop-2.0.16.pom"
-    },
-    "poms/slf4j-nop-2.0.18.pom": {
-      "sha256": "bbc4116e093dac21bba7acc44e372d288bf2309b9bf0313f3c92d346cde40e79",
-      "size": 1294,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.18/slf4j-nop-2.0.18.pom"
     },
     "poms/slf4j-nop-2.0.20.pom": {
       "sha256": "3cee6394352190ba1cdde7bf3704532434d5563d5343e4f3016c977acd0162ee",
@@ -4880,10 +4696,10 @@
       "size": 21032,
       "url": "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.5/snakeyaml-2.5.pom"
     },
-    "poms/snappy-java-1.1.10.12.pom": {
-      "sha256": "a7de2e8f79201ac427a360d9583dd5c1c07a6d000d5f131f4ba7e61afab70774",
+    "poms/snappy-java-1.1.10.13.pom": {
+      "sha256": "475e5607cac7f29de39a3bec95698b191c02482fd3fc4b7ac1692acf0dbdf124",
       "size": 2644,
-      "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.12/snappy-java-1.1.10.12.pom"
+      "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.13/snappy-java-1.1.10.13.pom"
     },
     "poms/stax2-api-4.3.1.pom": {
       "sha256": "df8752f96fecefbe3640930ac791c4eee2c397e674d6ced59f4f5a0a5447914c",
@@ -4935,10 +4751,10 @@
       "size": 1864,
       "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.9/txw2-4.0.9.pom"
     },
-    "poms/vinnie-2.0.2.pom": {
-      "sha256": "6a91a2139a3cae8126c509cf65d136d49c35cb032b581ac1a56cb6a649cc0245",
-      "size": 7441,
-      "url": "https://repo.maven.apache.org/maven2/com/github/mangstadt/vinnie/2.0.2/vinnie-2.0.2.pom"
+    "poms/vinnie-3.0.0.pom": {
+      "sha256": "bd502838af7090a7e63886c79d325f1f4c419427faafb96de1d94c09e35d0fdd",
+      "size": 10706,
+      "url": "https://repo.maven.apache.org/maven2/com/github/mangstadt/vinnie/3.0.0/vinnie-3.0.0.pom"
     },
     "poms/woodstox-core-7.3.0.pom": {
       "sha256": "f9b90a9e408e97307fb38a51e9bce43b9e419b4d8a68b05da14c3d42bc3d463d",
@@ -5425,10 +5241,10 @@
       "size": 610277,
       "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.22.0/commons-io-2.22.0-sources.jar"
     },
-    "sources/commons-lang3-3.20.0-sources.jar": {
-      "sha256": "eec245e820ec2800a1780cf756aefb427c1c6170e06902e67ac15b6910ce6335",
-      "size": 772728,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.20.0/commons-lang3-3.20.0-sources.jar"
+    "sources/commons-lang3-3.22.0-sources.jar": {
+      "sha256": "29c4bf0ff125a0d02364527a7f8580137d582fa2e0751395c08e193822057dc6",
+      "size": 822149,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.22.0/commons-lang3-3.22.0-sources.jar"
     },
     "sources/commons-logging-1.2-sources.jar": {
       "sha256": "44347acfe5860461728e9cb33251e97345be36f8a0dfd5c5130c172559455f41",
@@ -5470,10 +5286,10 @@
       "size": 36146,
       "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.21.1/error_prone_annotations-2.21.1-sources.jar"
     },
-    "sources/ez-vcard-0.12.1-sources.jar": {
-      "sha256": "fead6ef840f6440845f0d38db4989a9947b4babf12b6a9fd3d7259250233ba6e",
-      "size": 473618,
-      "url": "https://repo.maven.apache.org/maven2/com/googlecode/ez-vcard/ez-vcard/0.12.1/ez-vcard-0.12.1-sources.jar"
+    "sources/ez-vcard-0.12.3-sources.jar": {
+      "sha256": "30c745b2f59752df98b29ebd0853b4fd5960211c00ad20723264000794602e70",
+      "size": 469247,
+      "url": "https://repo.maven.apache.org/maven2/com/googlecode/ez-vcard/ez-vcard/0.12.3/ez-vcard-0.12.3-sources.jar"
     },
     "sources/flyway-core-10.20.0-sources.jar": {
       "sha256": "e7f03fb5b5bce6d62ad653425f0cd808b6142aee7cd697bdbdcd1942f18589af",
@@ -5495,10 +5311,10 @@
       "size": 1409650,
       "url": "https://repo.maven.apache.org/maven2/org/freemarker/freemarker/2.3.35/freemarker-2.3.35-sources.jar"
     },
-    "sources/ical4j-4.5.0-sources.jar": {
-      "sha256": "e2c51f71cf9d0725b7361854df987954f1d30bf0bdb4c21d393d3dbbfbffe28a",
-      "size": 1584272,
-      "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.0/ical4j-4.5.0-sources.jar"
+    "sources/ical4j-4.5.2-sources.jar": {
+      "sha256": "3ea60593950e078781c159cb917314904cbf61cda6756e358fc03d8726797477",
+      "size": 1603710,
+      "url": "https://repo.maven.apache.org/maven2/org/mnode/ical4j/ical4j/4.5.2/ical4j-4.5.2-sources.jar"
     },
     "sources/istack-commons-runtime-4.1.2-sources.jar": {
       "sha256": "395597030176cf4186495a26c024bbba2f74c1f4b0f1c655063be605862846fd",
@@ -5725,15 +5541,15 @@
       "size": 391402,
       "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.1/kotlinx-coroutines-core-jvm-1.8.1-sources.jar"
     },
-    "sources/log4j-api-2.25.6-sources.jar": {
-      "sha256": "5cbfac01f17d9bc9b6c5e6861110775efed97c0aeb6e363bc9cea6088d520673",
-      "size": 297295,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-api/2.25.6/log4j-api-2.25.6-sources.jar"
+    "sources/log4j-api-2.26.1-sources.jar": {
+      "sha256": "d136436fb50076930f99aa5f45a83c661f71b84c4bb99d08ba3850ff794281bd",
+      "size": 296253,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-api/2.26.1/log4j-api-2.26.1-sources.jar"
     },
-    "sources/log4j-to-slf4j-2.25.6-sources.jar": {
-      "sha256": "98a2e8623d11bd8628cecdc2a29863fda119d4663ea5fc9c6d4300afd5168bea",
-      "size": 18561,
-      "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.25.6/log4j-to-slf4j-2.25.6-sources.jar"
+    "sources/log4j-to-slf4j-2.26.1-sources.jar": {
+      "sha256": "ac5192ac793502d9c2ec1f963ec741b49092daf5d6cf9384c4f2967ece372560",
+      "size": 18565,
+      "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-to-slf4j/2.26.1/log4j-to-slf4j-2.26.1-sources.jar"
     },
     "sources/lz4-java-1.16.0-sources.jar": {
       "sha256": "400be8245a5fb033ed912ee1451873956c016efa56758cf2d9f43a31e929cb09",
@@ -5875,26 +5691,6 @@
       "size": 58727,
       "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/1.7.30/slf4j-api-1.7.30-sources.jar"
     },
-    "sources/slf4j-api-2.0.12-sources.jar": {
-      "sha256": "f05052e5924887edee5ba8228d210e763f85032e2b58245a37fa71e049950787",
-      "size": 74718,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.12/slf4j-api-2.0.12-sources.jar"
-    },
-    "sources/slf4j-api-2.0.13-sources.jar": {
-      "sha256": "84f366caa66ddaa9d204e5525580b562271663c05970f056815a1be8489e8b52",
-      "size": 74950,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.13/slf4j-api-2.0.13-sources.jar"
-    },
-    "sources/slf4j-api-2.0.16-sources.jar": {
-      "sha256": "d938ad56953d65bd0806f75d17535fa32b1fc5078051212e0b010f69ec43f8cb",
-      "size": 76426,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16-sources.jar"
-    },
-    "sources/slf4j-api-2.0.18-sources.jar": {
-      "sha256": "192e007cf7f2be41d40574e44521fc0b7ce55e01f13dbe0fa8707c8ae3329075",
-      "size": 77045,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18-sources.jar"
-    },
     "sources/slf4j-api-2.0.20-sources.jar": {
       "sha256": "565e509928d095e20c5d93ca5e3a528e98fc7410c3ca4e84b05ccfadf21b40ba",
       "size": 77456,
@@ -5904,26 +5700,6 @@
       "sha256": "7512b30fe03418babadecf11cab4f49d8b76cb3bf968f1bccc4f1843b4828c77",
       "size": 5759,
       "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/1.7.30/slf4j-nop-1.7.30-sources.jar"
-    },
-    "sources/slf4j-nop-2.0.12-sources.jar": {
-      "sha256": "9421d6218a24fedfcd6735aa9cfab555aa752d5ff74b55152dc94daeba361924",
-      "size": 3550,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.12/slf4j-nop-2.0.12-sources.jar"
-    },
-    "sources/slf4j-nop-2.0.13-sources.jar": {
-      "sha256": "a569c573fb1e58ee49ab973c91510fd2c30c1574e13d5005bea4c9bf85ed198c",
-      "size": 3550,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.13/slf4j-nop-2.0.13-sources.jar"
-    },
-    "sources/slf4j-nop-2.0.16-sources.jar": {
-      "sha256": "aa322d7f9cd8527c4818736e8ec982e5aa67323871abacbb32ed6cd76914b35e",
-      "size": 3592,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.16/slf4j-nop-2.0.16-sources.jar"
-    },
-    "sources/slf4j-nop-2.0.18-sources.jar": {
-      "sha256": "4e58703f602ff6eead128fba75364d67eea70f4ac685f5f919d368e7d9b89b73",
-      "size": 3681,
-      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/2.0.18/slf4j-nop-2.0.18-sources.jar"
     },
     "sources/slf4j-nop-2.0.20-sources.jar": {
       "sha256": "eac77201f8af17867f3463923efad1f18d638804835a06534766e4b44cb23ee0",
@@ -5935,10 +5711,10 @@
       "size": 209697,
       "url": "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.5/snakeyaml-2.5-sources.jar"
     },
-    "sources/snappy-java-1.1.10.12-sources.jar": {
-      "sha256": "e1824abac0dd76c849b8b67291d6e465cd02306a211d562a34e73c83cc0b5ef2",
-      "size": 2437782,
-      "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.12/snappy-java-1.1.10.12-sources.jar"
+    "sources/snappy-java-1.1.10.13-sources.jar": {
+      "sha256": "7a10046e651c3480afc36d0570d3022f4b50ed311592943aff063a950fe7c1e7",
+      "size": 2453234,
+      "url": "https://repo.maven.apache.org/maven2/org/xerial/snappy/snappy-java/1.1.10.13/snappy-java-1.1.10.13-sources.jar"
     },
     "sources/sparsebitset-1.3.tar.gz": {
       "sha256": "89185d3014d24411af433d7d8abae1b42c2bc7b73e7dcb625481071f8d4b7f17",
@@ -5995,10 +5771,10 @@
       "size": 69818,
       "url": "https://repo.maven.apache.org/maven2/org/glassfish/jaxb/txw2/4.0.9/txw2-4.0.9-sources.jar"
     },
-    "sources/vinnie-2.0.2-sources.jar": {
-      "sha256": "f3e79c6380cf5e545f7223190c8bd3b23c6add24a950db09875eb858730c37ef",
-      "size": 55356,
-      "url": "https://repo.maven.apache.org/maven2/com/github/mangstadt/vinnie/2.0.2/vinnie-2.0.2-sources.jar"
+    "sources/vinnie-3.0.0-sources.jar": {
+      "sha256": "d0ca1a100d761f1fd30b636d29b378531f0abf7561b1612b8ba730bac97140ea",
+      "size": 61843,
+      "url": "https://repo.maven.apache.org/maven2/com/github/mangstadt/vinnie/3.0.0/vinnie-3.0.0-sources.jar"
     },
     "sources/woodstox-core-7.3.0-sources.jar": {
       "sha256": "b90255fb33154a1fd7440a268e420f071bdb6aa0ddce04c3a6fc09757ef6c3e5",

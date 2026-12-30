@@ -83,8 +83,8 @@
 %module-cmd(jni) global-add-relative-classpath ./jar/jakarta.xml.bind-api-4.0.5.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/jaxb-core-4.0.9.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/jaxb-runtime-4.0.9.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/slf4j-api-2.0.18.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/slf4j-nop-2.0.18.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/slf4j-api-2.0.20.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/slf4j-nop-2.0.20.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/snakeyaml-2.5.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/txw2-4.0.9.jar
 

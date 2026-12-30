@@ -196,6 +196,35 @@ class JavaProviderProfileBuildTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertIn("checksum mismatch", result.stdout)
 
+    def test_source_without_git_metadata_uses_the_checksum_inventory(self):
+        shutil.rmtree(self.source / ".git")
+        self.configure_success("OFF")
+        self.assert_validation_succeeded(self.build_validation())
+        with zipfile.ZipFile(self.dependency, "w") as archive:
+            archive.writestr("fixture", b"changed dependency")
+        result = self.build_validation()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("checksum mismatch", result.stdout)
+
+    def test_git_check_without_git_metadata_names_the_option(self):
+        shutil.rmtree(self.source / ".git")
+        result = self.configure("OFF", "-DQORE_JAVA_PROVIDER_SOURCE_ARCHIVE=OFF")
+        self.assertEqual(0, result.returncode, result.stdout)
+        result = self.build_validation()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("-DQORE_JAVA_PROVIDER_SOURCE_ARCHIVE=ON", result.stdout)
+
+    def test_worktree_checks_the_committed_jars(self):
+        # the metadata of a linked worktree is a file
+        metadata = self.base / "metadata"
+        (self.source / ".git").rename(metadata)
+        (self.source / ".git").write_text(f"gitdir: {metadata}\n", encoding="utf-8")
+        self.succeed("git", "-C", str(self.source), "rm", "--quiet", "--cached", "-r", "qlib/ExampleDataProvider/jar")
+        self.configure_success("OFF")
+        result = self.build_validation()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("dependency JAR is not in the source inventory", result.stdout)
+
     def test_reconfigure_between_source_and_aot_builds(self):
         for aot in ("OFF", "ON", "OFF"):
             with self.subTest(aot=aot):

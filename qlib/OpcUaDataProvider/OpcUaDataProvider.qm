@@ -45,8 +45,8 @@
 %module-cmd(jni) global-add-relative-classpath ./jar/bcutil-jdk18on-1.87.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/strict-machine-1.0.0.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/jspecify-1.0.1.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/slf4j-api-2.0.18.jar
-%module-cmd(jni) global-add-relative-classpath ./jar/slf4j-nop-2.0.18.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/slf4j-api-2.0.20.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/slf4j-nop-2.0.20.jar
 # the address-space parser, which the server classes in the jar below use too
 %module-cmd(jni) global-add-relative-classpath ../OpcUaAddressSpace/jar/qore-dataprovider-opcua-address-space.jar
 # first-party OPC UA schema resolver (compiled from src/java/org/qore/dataprovider/opcua)

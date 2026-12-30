@@ -27,6 +27,15 @@ public class QoreJavaApi {
         exception being raised.
 
         This method is also safe to call when the Qore library and the jni module have been initialized already.
+
+        If the current thread has no class loader context (a thread with no context to inherit, or one whose context
+        was cleared with QoreURLClassLoader.clearCurrentContext() or QoreURLClassLoader.clearContext()), in a process
+        started by Java or by %Qore alike, the context of the thread is set to the system class loader, whose Program
+        is the global Java context Program of the \c jni module.  That Program is trusted: Java code that cannot reach
+        it, because a sandbox governs the %Qore code that called Java, or because the thread was started by Java once
+        such code has called Java in the process (or once the strict Java thread policy was set), or because its origin
+        cannot be determined once such code has called Java, gets an exception instead, and the context of the thread
+        is not changed (qoretechnologies/qore#9419).
      */
     public static void initQore() throws Throwable {
         //System.out.println("DBG: QoreJavaApi::initQore()");

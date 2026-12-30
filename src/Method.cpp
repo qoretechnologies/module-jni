@@ -308,8 +308,8 @@ bool BaseMethod::checkInterfaceVarArgs(Env& env, jobjectArray paramTypesArray) {
     return false;
 }
 
-std::vector<jvalue> BaseMethod::convertArgs(Env& env, const QoreListNode* args, size_t arg_offset,
-        JniExternalProgramData* jpc) const {
+std::vector<jvalue> BaseMethod::convertArgs(Env& env, std::vector<LocalReference<jobject>>& refs,
+        const QoreListNode* args, size_t arg_offset, JniExternalProgramData* jpc) const {
     assert(arg_offset == 0 || (args != nullptr && args->size() >= arg_offset));
 
     size_t paramCount = paramTypes.size();
@@ -335,7 +335,9 @@ std::vector<jvalue> BaseMethod::convertArgs(Env& env, const QoreListNode* args, 
     for (size_t index = 0; index < paramCount; ++index) {
         // the variable arguments are passed as an array
         if (varargs && (index == (paramCount - 1))) {
-            jargs[index].l = getVarargsArray(env, args, arg_offset, argCount, jpc);
+            refs.reserve(paramCount);
+            refs.emplace_back(getVarargsArray(env, args, arg_offset, argCount, jpc));
+            jargs[index].l = refs.back();
             break;
         }
         // a call may leave out the last parameters of a method that has no overload taking fewer arguments (see
@@ -370,7 +372,10 @@ std::vector<jvalue> BaseMethod::convertArgs(Env& env, const QoreListNode* args, 
             case Type::Reference:
             default:
                 assert(paramTypes[index].first == Type::Reference);
-                jargs[index].l = QoreToJava::toObject(env, qv, paramTypes[index].second, jpc);
+                // memory is allocated before the object exists, and only for a call that passes an object
+                refs.reserve(paramCount);
+                refs.emplace_back(QoreToJava::toObject(env, qv, paramTypes[index].second, jpc));
+                jargs[index].l = refs.back();
                 break;
         }
     }
@@ -422,8 +427,10 @@ LocalReference<jobjectArray> BaseMethod::convertArgsToArray(Env& env, const Qore
         // a call may leave out the last parameters of a method that has no overload taking fewer arguments (see
         // BaseMethod::getPartialArgsFlags()); a missing argument has no value, which is passed as null (qore#7990)
         QoreValue qv = (args && index < argCount) ? args->retrieveEntry(index + arg_offset) : QoreValue();
-        env.setObjectArrayElement(jargs, index + array_offset, QoreToJava::toObject(env, qv, paramTypes[index].second,
-            jpc));
+        // the array holds the object; the local reference is released here, as a thread that Java did not start has no
+        // Java frame whose end would release it
+        env.setObjectArrayElement(jargs, index + array_offset,
+            LocalReference<jobject>(QoreToJava::toObject(env, qv, paramTypes[index].second, jpc)));
     }
 
     return jargs;
@@ -530,7 +537,8 @@ QoreValue BaseMethod::invoke(jobject object, const QoreListNode* args, QoreProgr
     if (!jpc) {
         // make a standard Java call; there will be no Java context for security access though
         try {
-            std::vector<jvalue> jargs = convertArgs(env, args, offset, jpc);
+            std::vector<LocalReference<jobject>> refs;
+            std::vector<jvalue> jargs = convertArgs(env, refs, args, offset, jpc);
             switch (retValType) {
                 case Type::Boolean:
                     return JavaToQore::convert(env.callBooleanMethod(object, id, jargs.data()));
@@ -634,14 +642,6 @@ QoreValue BaseMethod::invokeStatic(const QoreListNode* args, QoreProgram* pgm, i
     //printd(5, "BaseMethod::invokeStatic() with jpc context; args: %d\n", (int)(args ? args->size() : 0));
     return JavaToQore::convertToQore(env.callStaticObjectMethod(jpc->getDynamicApi(), jpc->getInvokeMethodId(),
         &jargs[0]), pgm, jpc->getCompatTypes());
-}
-
-QoreValue BaseMethod::newInstance(const QoreListNode* args, QoreProgram* pgm) {
-    JniContextProgramHolder ctx_holder;
-    JniExternalProgramData* jpc = jni_get_context_unconditional(pgm, ctx_holder);
-    Env env;
-    std::vector<jvalue> jargs = convertArgs(env, args, 0, jpc);
-    return JavaToQore::convertToQore(env.newObject(cls->getJavaObject(), id, jargs.data()), pgm, jpc->getCompatTypes());
 }
 
 LocalReference<jobject> BaseMethod::newQoreInstance(const QoreListNode* args, JniExternalProgramData* jpc) {

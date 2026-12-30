@@ -183,9 +183,9 @@ module JdbcDataProvider {
     classpath, create a new connection.  The \c driver_class member and the URL, whose properties can name classes
     for the driver to load, are fixed in the same way (\c CONNECTION-OPTION-ERROR, before any class is loaded); the
     credentials (\c user and \c password) are not.  An entry that is not one of the creator's (in the \c classpath
-    option of a data provider created from options, or in data provider or runtime options of a connection) is checked against
-    the calling code's policy; entries are matched by their text, so one that equals an entry of the creator's is the
-    creator's, whoever gives it.
+    option of a data provider created from options, or in data provider or runtime options of a connection) is checked
+    against the calling code's policy; entries are matched by their text, so one that equals an entry of the creator's
+    is the creator's, whoever gives it.
     The entries are resolved when they are added, under the creator's policy: a relative entry against the JVM's
     current directory then, and a wildcard entry (\c dir/\c *) to the jars that its directory holds then, so for a
     creator with no sandbox policy (the host), the directory of a wildcard entry is part of its grant, also with the
