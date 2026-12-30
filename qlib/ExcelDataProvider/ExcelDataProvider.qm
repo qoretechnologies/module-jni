@@ -756,6 +756,8 @@ module ExcelDataProvider {
       @ref ExcelDataProvider::ExcelWorksheetReadDataProvider "ExcelWorksheetReadDataProvider" uses the file of the
       original, which is deleted with the last of them; before, the deletion of a copy closed the file of the original
     - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" cannot be copied (\c EXCEL-WRITE-ERROR)
+    - the \c fill-template action replaces the text of a cell that holds its text in the worksheet itself (an inline
+      string, as streaming writers create it); such a cell kept the text of the template
 
     @section ExcelDataProvider_v1_7 ExcelDataProvider v1.7
     - .xlsx workbooks with more than 100,000 characters that XML has as entities, such as "&amp;", are read with

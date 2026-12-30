@@ -27,6 +27,20 @@ def named(root, key, formula):
     return node
 
 
+def inline_targets(sheet):
+    """Give the target cells inline strings, as streaming writers do for every text"""
+    for address in ("B3", "A6", "B6", "C6"):
+        c = sheet.find(f".//{S}c[@r='{address}']")
+        for child in list(c):
+            c.remove(child)
+        c.set("t", "inlineStr")
+        ET.SubElement(ET.SubElement(c, S + "is"), S + "t").text = "Placeholder"
+
+
+if mode == "prepare-inline-strings":
+    altered("inline-strings", "xl/worksheets/sheet1.xml", inline_targets)
+    sys.exit(0)
+
 if mode == "prepare":
     with (directory / "oversize.xlsx").open("wb") as f:
         f.truncate(16 * 1024 * 1024 + 1)
@@ -106,15 +120,37 @@ def verify(name, count):
         assert any(n.get("formatCode") == "yyyy-mm-dd" for n in xml(out, "xl/styles.xml").iter(S + "numFmt"))
 
 
+def verify_scalar(name):
+    with ZipFile(directory / name) as out:
+        sheet = xml(out, "xl/worksheets/sheet1.xml")
+        strings = ["".join(si.itertext()) for si in xml(out, "xl/sharedStrings.xml")]
+        assert cell(sheet, "B3").get("t") == "b" and value(cell(sheet, "B3"), strings) == "1"
+        assert cell(sheet, "C6").get("t") == "b" and value(cell(sheet, "C6"), strings) == "0"
+        assert cell(sheet, "B6").find(S + "v") is None
+        assert cell(sheet, "A6").find(S + "f") is None and value(cell(sheet, "A6"), strings) == "=1+2"
+
+
+def verify_replaced(name):
+    """Nothing is left of the inline strings, and the cells keep their styles"""
+    with ZipFile(fixture) as src, ZipFile(directory / name) as out:
+        data = out.read("xl/worksheets/sheet1.xml")
+        assert b"Placeholder" not in data, name
+        source, sheet = xml(src, "xl/worksheets/sheet1.xml"), ET.fromstring(data)
+        for address in ("B3", "A6", "B6", "C6"):
+            c = cell(sheet, address)
+            assert c.find(S + "is") is None and c.get("t") != "inlineStr", (name, address)
+            assert c.get("s", "0") == cell(source, address).get("s", "0"), (name, address)
+
+
+if mode == "verify-inline-strings":
+    for part in ("filled", "empty", "scalar"):
+        verify_replaced(f"inline-strings-{part}.xlsx")
+    verify("inline-strings-filled.xlsx", 3)
+    verify("inline-strings-empty.xlsx", 0)
+    verify_scalar("inline-strings-scalar.xlsx")
+    sys.exit(0)
+
 verify("inline.xlsx", 3)
 verify("location.xlsx", 3)
 verify("empty.xlsx", 0)
-
-
-with ZipFile(directory / "scalar.xlsx") as out:
-    sheet = xml(out, "xl/worksheets/sheet1.xml")
-    strings = ["".join(si.itertext()) for si in xml(out, "xl/sharedStrings.xml")]
-    assert cell(sheet, "B3").get("t") == "b" and value(cell(sheet, "B3"), strings) == "1"
-    assert cell(sheet, "C6").get("t") == "b" and value(cell(sheet, "C6"), strings) == "0"
-    assert cell(sheet, "B6").find(S + "v") is None
-    assert cell(sheet, "A6").find(S + "f") is None and value(cell(sheet, "A6"), strings) == "=1+2"
+verify_scalar("scalar.xlsx")

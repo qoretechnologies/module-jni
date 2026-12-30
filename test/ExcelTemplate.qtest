@@ -72,6 +72,7 @@ class ExcelTemplateTest inherits QUnit::Test {
         FileLocationHandler::registerHandler("xlsxtemplatewrite", dest = new ExcelTemplateTestLocation(dir.path + "/out.xlsx", True));
         addTestCase("inspect writable targets", \discover());
         addTestCase("fill and reopen workbooks", \render());
+        addTestCase("replace inline strings", \inlineStrings());
         addTestCase("validate before opening a destination", \invalidMappings());
         addTestCase("reject protected and unsupported templates", \unsupported());
         addTestCase("apply the Excel sandbox policy", \sandboxPolicy());
@@ -126,6 +127,25 @@ class ExcelTemplateTest inherits QUnit::Test {
         FileLocationHandler::writeFileToLocation(dir.path + "/scalar.xlsx", scalar.data);
         packageCheck("verify");
         assertEq(original, ReadOnlyFile::readBinaryFile(fixture));
+    }
+
+    #! A target cell can hold its text in the cell itself, as in the workbooks that the Excel write actions create
+    inlineStrings() {
+        packageCheck("prepare-inline-strings");
+        string template = dir.path + "/inline-strings.xlsx";
+        hash<auto> scalar = {
+            "Partner": True,
+            "Shipments": ({"Shipment ID": "=1+2", "Ship date": NULL, "Units": False},),
+        };
+        foreach hash<auto> i in ({
+            "filled": mappings(),
+            "empty": {"Partner": "=literal", "Shipments": ()},
+            "scalar": scalar,
+        }.pairIterator()) {
+            hash<auto> rv = runAction("fill-template", {"template_path": template, "mappings": i.value});
+            FileLocationHandler::writeFileToLocation(sprintf("%s/inline-strings-%s.xlsx", dir.path, i.key), rv.data);
+        }
+        packageCheck("verify-inline-strings");
     }
 
     invalidMappings() {
