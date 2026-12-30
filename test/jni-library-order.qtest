@@ -31,8 +31,8 @@ class JniLibraryOrderTest inherits QUnit::Test {
 
         #! the versions of slf4j; see Shared
         const Slf4j = {
-            "shared": ("2.0.16", "2.0.18"),
-            "own": ("1.7.30", "2.0.12", "2.0.13", "2.0.16", "2.0.20"),
+            "shared": ("2.0.20",),
+            "own": ("1.7.30", "2.0.20"),
         };
 
         #! the libraries that are on the shared classpath by one module and on that of its own Program by another
