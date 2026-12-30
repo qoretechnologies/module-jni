@@ -271,8 +271,7 @@ static QoreValue jdbc_read_blob(Env& env, jobject blob, int64 max_size, Exceptio
     // needed; the bytes read are in [0, size)
     size_t cap = static_cast<size_t>(len > 0 ? std::min(len, JDBC_LOB_RESERVE_MAX) : JDBC_LOB_CHUNK);
     size_t size = 0;
-    if (rv->preallocate(cap)) {
-        xsink->outOfMemory();
+    if (jni_preallocate(**rv, cap, xsink, "read a large object")) {
         return QoreValue();
     }
     int64 pos = 1;
@@ -301,8 +300,7 @@ static QoreValue jdbc_read_blob(Env& env, jobject blob, int64 max_size, Exceptio
             if (len > 0) {
                 cap = std::min(cap, static_cast<size_t>(std::max<int64>(len, size + n)));
             }
-            if (rv->preallocate(cap)) {
-                xsink->outOfMemory();
+            if (jni_preallocate(**rv, cap, xsink, "read a large object")) {
                 return QoreValue();
             }
         }
@@ -386,7 +384,7 @@ static QoreValue jdbc_read_clob(Env& env, jobject clob, int64 max_size, Exceptio
         }
         return rv.release();
     } catch (std::bad_alloc&) {
-        xsink->outOfMemory();
+        jni_raise_no_memory(xsink, "read a large object");
         return QoreValue();
     }
 }

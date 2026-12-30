@@ -2012,7 +2012,10 @@ static jbyteArray JNICALL qore_url_classloader_get_cached_class(JNIEnv* jenv, jc
 
     // decompress class data
     SimpleRefHolder<BinaryNode> b(new BinaryNode);
-    b->preallocate(i->second.len);
+    ExceptionSink xsink;
+    if (jni_preallocate(**b, i->second.len, &xsink, "load a class of the module")) {
+        throw XsinkException(xsink);
+    }
     unsigned size = i->second.len;
     [[maybe_unused]] int rc = BZ2_bzBuffToBuffDecompress((char*)b->getPtr(), &size, (char*)i->second.byte_code,
         i->second.compressed_len, 0, 0);
