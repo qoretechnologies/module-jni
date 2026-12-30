@@ -205,16 +205,13 @@ public class OdsDataProviderTest inherits QUnit::Test {
     }
 
     private {
+        # the files of this run, deleted with the test
+        TmpDir tmp_dir("qore-ods-test-");
         string test_data_dir;
     }
 
     constructor() : Test("OdsDataProviderTest", "1.0", \ARGV) {
-        # Get absolute path for test data directory
-        string script_dir = get_script_dir();
-        if (script_dir == ".") {
-            script_dir = getcwd();
-        }
-        test_data_dir = script_dir + "/ods-test-data";
+        test_data_dir = tmp_dir.path;
 
         addTestCase("test setup", \testSetup());
         addTestCase("basic read from path", \testBasicReadPath());
@@ -326,7 +323,7 @@ public class OdsDataProviderTest inherits QUnit::Test {
 
     #! the file of a provider is closed if the last reference to the provider ends in code that it was lent to
     closeLentTest() {
-        binary data = ReadOnlyFile::readBinaryFile(get_script_dir() + "/ods-test-data/data-types.ods");
+        binary data = ReadOnlyFile::readBinaryFile(test_data_dir + "/data-types.ods");
         # the temporary files that the Java class makes for its data exist until it is closed
         code count = int sub () {
             return elements getTempFiles("qore-odsfile-");
@@ -374,7 +371,7 @@ public class OdsDataProviderTest inherits QUnit::Test {
             delete c;
             assertEq(before, count(), i.key + ": the file is removed");
             # copied before the original was used
-            foreach hash<auto> opts in ({"data": data}, {"path": get_script_dir() + "/ods-test-data/data-types.ods"}) {
+            foreach hash<auto> opts in ({"data": data}, {"path": test_data_dir + "/data-types.ods"}) {
                 string desc = i.key + ": unused original with " + opts.firstKey();
                 AbstractDataProvider dp0 = i.value(opts + {"header_names": True});
                 object c0 = dp0.copy();
@@ -388,11 +385,6 @@ public class OdsDataProviderTest inherits QUnit::Test {
     }
 
     testSetup() {
-        # Create test data directory and files
-        if (!is_dir(test_data_dir)) {
-            mkdir(test_data_dir);
-        }
-
         # Create all test ODS files
         OdsTestHelper::createSimpleOds(test_data_dir + "/simple.ods");
         OdsTestHelper::createMultiSheetOds(test_data_dir + "/multi-sheet.ods");

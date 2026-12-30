@@ -81,16 +81,13 @@ class DerivedEmlWriter inherits EmlWriteDataProvider {
 
 public class EmailDataProviderTest inherits QUnit::Test {
     private {
+        # the files of this run, deleted with the test
+        TmpDir tmp_dir("qore-email-test-");
         string test_data_dir;
     }
 
     constructor() : Test("EmailDataProviderTest", "1.0", \ARGV) {
-        # Get absolute path for test data directory
-        string script_dir = get_script_dir();
-        if (script_dir == ".") {
-            script_dir = getcwd();
-        }
-        test_data_dir = script_dir + "/email-test-data";
+        test_data_dir = tmp_dir.path;
 
         addTestCase("test setup", \testSetup());
         addTestCase("EML: read plain text from path", \testEmlReadPlainTextPath());
@@ -128,11 +125,6 @@ public class EmailDataProviderTest inherits QUnit::Test {
     }
 
     testSetup() {
-        # Create test data directory
-        if (!is_dir(test_data_dir)) {
-            mkdir(test_data_dir);
-        }
-
         # Create test EML files
         EmailTestHelper::createSimpleEml(test_data_dir + "/simple.eml");
         EmailTestHelper::createHtmlEml(test_data_dir + "/html.eml");

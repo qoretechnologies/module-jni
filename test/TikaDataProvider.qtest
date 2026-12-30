@@ -33,6 +33,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
+%requires FsUtil
 %requires DataProvider
 %requires jni
 %requires TikaDataProvider
@@ -81,16 +82,13 @@ class TikaFixtureLocation inherits AbstractFileLocationHandler {
 
 public class TikaDataProviderTest inherits QUnit::Test {
     private {
+        # the files of this run, deleted with the test
+        TmpDir tmp_dir("qore-tika-test-");
         string test_data_dir;
     }
 
     constructor() : Test("TikaDataProviderTest", "1.0", \ARGV) {
-        string script_dir = get_script_dir();
-        if (script_dir == ".") {
-            script_dir = getcwd();
-        }
-        test_data_dir = script_dir + "/tika-test-data";
-        mkdir_ex(test_data_dir, 0755, True);
+        test_data_dir = tmp_dir.path;
 
         FileLocationHandler::registerHandler("tikafixture", new TikaFixtureLocation());
         addTestCase("digital and textless PDF actions", \testPdfActions());

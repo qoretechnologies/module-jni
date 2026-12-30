@@ -50,16 +50,13 @@
 
 public class AccessDataProviderTest inherits QUnit::Test {
     private {
+        # the files of this run, deleted with the test
+        TmpDir tmp_dir("qore-access-test-");
         string test_data_dir;
     }
 
     constructor() : Test("AccessDataProviderTest", "1.0", \ARGV) {
-        # Get absolute path for test data directory
-        string script_dir = get_script_dir();
-        if (script_dir == ".") {
-            script_dir = getcwd();
-        }
-        test_data_dir = script_dir + "/access-test-data";
+        test_data_dir = tmp_dir.path;
 
         addTestCase("test setup", \testSetup());
         addTestCase("basic read from path", \testBasicReadPath());
@@ -84,11 +81,6 @@ public class AccessDataProviderTest inherits QUnit::Test {
     }
 
     testSetup() {
-        # Create test data directory and files
-        if (!is_dir(test_data_dir)) {
-            mkdir(test_data_dir);
-        }
-
         # Create all test Access files
         AccessTestHelper::createSimpleAccdb(test_data_dir + "/simple.accdb");
         AccessTestHelper::createEmptyTableAccdb(test_data_dir + "/empty-table.accdb");

@@ -49,6 +49,7 @@
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
 %requires QUnit
 %requires Util
+%requires FsUtil
 %requires DataProvider
 %requires jni
 %requires VisioDataProvider
@@ -60,16 +61,13 @@
 
 public class VisioDataProviderTest inherits QUnit::Test {
     private {
+        # the files of this run, deleted with the test
+        TmpDir tmp_dir("qore-visio-test-");
         string test_data_dir;
     }
 
     constructor() : Test("VisioDataProviderTest", "1.0", \ARGV) {
-        # Get absolute path for test data directory
-        string script_dir = get_script_dir();
-        if (script_dir == ".") {
-            script_dir = getcwd();
-        }
-        test_data_dir = script_dir + "/visio-test-data";
+        test_data_dir = tmp_dir.path;
 
         addTestCase("test setup", \testSetup());
         addTestCase("basic read from path", \testBasicReadPath());
@@ -91,11 +89,6 @@ public class VisioDataProviderTest inherits QUnit::Test {
     }
 
     testSetup() {
-        # Create test data directory and files
-        if (!is_dir(test_data_dir)) {
-            mkdir(test_data_dir);
-        }
-
         # Create all test Visio files
         VisioTestHelper::createSimpleVisio(test_data_dir + "/simple.vsdx");
         VisioTestHelper::createMultiPageVisio(test_data_dir + "/multi-page.vsdx");
