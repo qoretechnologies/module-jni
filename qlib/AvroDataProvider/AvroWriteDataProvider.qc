@@ -234,13 +234,14 @@ public class AvroWriteDataProvider inherits DataProvider::AbstractDataProvider {
         if (!writer) {
             return;
         }
+        # taken out first: the writer is not used again if it cannot be closed, or if code of the output calls this
+        # provider
+        AvroWriter w = remove writer;
         on_exit {
-            # taken out first: the writer is not used again if it cannot be closed
-            AvroWriter w = remove writer;
             w.close();
             delete w;
         }
-        output.write(sub (OutputStream os) { writer.writeToStream(os); });
+        output.write(sub (OutputStream os) { w.writeToStream(os); });
     }
 
     #! Gives up the records: nothing is written

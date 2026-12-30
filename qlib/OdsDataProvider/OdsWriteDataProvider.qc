@@ -823,13 +823,14 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
         if (!writer) {
             return;
         }
+        # taken out first: the writer is not used again if it cannot be closed, or if code of the output calls this
+        # provider
+        OdsWriter w = remove writer;
         on_exit {
-            # taken out first: the writer is not used again if it cannot be closed
-            OdsWriter w = remove writer;
             Priv::JavaObjectCloser::close(w);
             delete w;
         }
-        output.write(sub (OutputStream os) { writer.writeToStream(os); });
+        output.write(sub (OutputStream os) { w.writeToStream(os); });
     }
 
     #! Gives up the records: nothing is written

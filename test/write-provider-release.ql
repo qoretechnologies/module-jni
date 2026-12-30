@@ -66,6 +66,7 @@ class WriteProviderReleaseChecks {
             checkStream(i.key, i.value);
             checkData(i.key, i.value);
             checkFailure(i.key, i.value);
+            checkReentry(i.key, i.value);
             checkCreator(i.key, i.value);
             checkCopies(i.key, i.value);
         }
@@ -253,6 +254,31 @@ class WriteProviderReleaseChecks {
         prov.createRecord(rec);
         t.assertThrows("FILE-OPEN2-ERROR", \prov.commit());
         t.assertNothing(getError(sub () { delete prov; }), label);
+    }
+
+    # code of the output can call the provider while the data are written: they are written once, and no call fails
+    private checkReentry(string label, code make) {
+        BinaryOutputStream control();
+        use(make, {"stream": control}, sub (AbstractDataProvider prov) {
+            prov.createRecord(rec);
+            prov.commit();
+        });
+        # the data can hold the time, so their size is compared
+        int size = control.getData().size();
+        foreach string method in ("commit", "rollback", "finishCreate") {
+            string l = sprintf("%s: %s() while the data are written", label, method);
+            ReleaseTestOutputStream os(False);
+            use(make, {"stream": os}, sub (AbstractDataProvider prov) {
+                prov.createRecord(rec);
+                os.on_first_write = sub () { call_object_method(prov, method); };
+                on_exit remove os.on_first_write;
+                t.assertNothing(getError(\prov.commit()), l);
+                t.assertNothing(getError(\prov.commit()), l + ", and commit() again");
+            });
+            t.assertEq(1, os.reentered, l);
+            t.assertTrue(os.size > size / 2 && os.size < size * 3 / 2,
+                sprintf("%s: %d bytes, expected about %d", l, os.size, size));
+        }
     }
 
     # the location belongs to the code that creates the provider
@@ -446,6 +472,12 @@ class ReleaseTestOutputStream inherits OutputStream {
 
         #! The number of calls of close()
         int closed = 0;
+
+        #! Called by the first call of write(), if set
+        *code on_first_write;
+
+        #! The number of calls of on_first_write
+        int reentered = 0;
     }
 
     private {
@@ -460,6 +492,10 @@ class ReleaseTestOutputStream inherits OutputStream {
         ++calls;
         if (refuse) {
             throw "TEST-STREAM-ERROR", "no space for the test";
+        }
+        if (on_first_write && !reentered) {
+            ++reentered;
+            on_first_write();
         }
         size += data.size();
     }
