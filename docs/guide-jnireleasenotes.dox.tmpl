@@ -45,10 +45,15 @@
     - Fixed: a string of up to six bytes that %Qore stores in the value itself is read correctly when it is bound to
       a statement of the \c jdbc driver, given as its \c lob-max-size or \c no-process-defaults option, or given as
       an entry of a @ref Jni::org::qore::jni::CreatorClasspath "CreatorClasspath" object
-    - Fixed: a write data provider for Avro, EML, Excel, ICS, ODP, ODS, ODT, PowerPoint, VCF or Word files that is
-      released without a record does not write its file or stream any more, so a provider that is made only to get
-      information about it does not replace a file; \c commit() and \c finishCreate() still write a file without records
+    - <b>Behavior change</b>: a write data provider for Avro, EML, Excel, ICS, ODP, ODS, ODT, PowerPoint, VCF or Word files
+      writes its file or stream only with \c commit() or \c finishCreate().  A provider that is released before leaves the
+      file or stream as it was, and raises an exception if records were created with it and not given up with
+      \c rollback().  The location of the file is checked and bound when the provider is created
       (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+    - <b>Behavior change</b>: these write data providers, those for spreadsheets and JasperReports reports, a Kafka consumer
+      data provider, a JMS session pool or polling data provider, and an OPC UA connection wrapper or server runtime
+      cannot be copied.  A copy of another data provider no longer closes the connection or the file of the original when it
+      is deleted; see the release notes of the modules
     - The @ref avrodataproviderintro "AvroDataProvider", @ref odpdataproviderintro "OdpDataProvider" and
       @ref odtdataproviderintro "OdtDataProvider" modules have limits for the size of the documents that they read: a
       document of more than 256 MiB, or that expands to more than 1 GiB or has more than 20,000,000 elements, is now
@@ -84,6 +89,8 @@
       is never aborted, and fails at once with \c MQTT-CONNECT-REFUSED while an abort is in progress or Paho's
       connect thread of an aborted connect is still alive), and an error of the reconnect that no provider's error
       handler receives is logged with the client's logger
+    - Fixed: an MqttDataProvider client whose disconnect failed when it was released no longer stays connected, which
+      kept the process from exiting: it is disconnected forcibly and closed
     - Fixed: an MqttDataProvider client's connect (a send or the start of events while it is disconnected, or a
       reconnect attempt) no longer waits forever when it starts while Paho's callback thread of the earlier
       connection still runs a handler of the providers' events, also when the handler itself sends: Paho 1.2.5 never
@@ -130,12 +137,33 @@
       in a child Program, which starts with a copy of its parent's classes (see @ref jni_same_name_classes); an object
       of one could get the %Qore class of the other, and its method calls failed with \c JNI-ERROR
       (<a href="https://github.com/qoretechnologies/qore/issues/8072">qore#8072</a>)
-    - Fixed: the Java class of a %Python module with a \c clone() function (such as PyTorch), or of a class with a
-      static \c clone() method, was refused by the JVM ("Duplicate method name")
+    - Documented which Java class the code of a child %Program gets for a %Qore class whose path the parent %Program has
+      as well (see @ref jni_child_program_classes)
+      (<a href="https://github.com/qoretechnologies/qore/issues/10387">issue 10387</a>)
+    - Fixed: when a parent %Program was deleted, Java code in a child %Program that has a class of its own at the same
+      path still got the Java class of the deleted %Program, whose use raised a \c JNI-ERROR exception; it now gets the
+      Java class of the child's class (see @ref jni_child_program_classes)
+    - Fixed: Java and Kotlin code compiled at run time had a copy of its own of a \c pythonmod class, and of a \c qore
+      class of the root namespace that the %Program used in Java already, so that a cast of an object of such a class
+      failed with a \c ClassCastException; it now uses the class of the %Program (see @ref jni_child_program_classes)
+      (<a href="https://github.com/qoretechnologies/qore/issues/10384">issue 10384</a>)
+    - Fixed: the JVM refused the Java class of a %Python module with a \c clone() function (such as PyTorch), and of a
+      class with a static method over an inherited method that is not public or over an abstract method of an interface
+      ("Duplicate method name")
       (<a href="https://github.com/qoretechnologies/qore/issues/10365">issue 10365</a>)
+    - Fixed: the Java class of an object made by %Python code is now the one that Java code imports,
+      <tt>pythonmod.</tt><i>module</i><tt>.</tt><i>class</i>, so casts and \c instanceof work; it was
+      <tt>qore.Python.</tt><i>module</i><tt>.</tt><i>class</i> if no Java class had been loaded for the %Python class
+      before. Code that compares or stores such class names must use the new name (see
+      @ref jni_python_object_classes)
+      (<a href="https://github.com/qoretechnologies/qore/issues/10374">issue 10374</a>)
+    - Fixed: when several threads needed the Java class of the same %Qore or %Python class for the first time, one of
+      them could get a \c LinkageError ("attempted duplicate class definition")
     - Fixed: the \c qjavac compiler imported a %Python package without classes of its own a second time in the %Python
       interpreter of another Program, which fails for a library that can be imported only once in a process
       (<a href="https://github.com/qoretechnologies/qore/issues/10366">issue 10366</a>)
+    - Fixed: listing the Java classes of a %Python module without public symbols (ex: with an empty \c __all__) with
+      <tt>python.</tt><i>module</i> gives an empty list; it could end the process
     - Fixed: a @ref org.qore.jni.QoreURLClassLoader "QoreURLClassLoader" created with a parent class loader got a
       \c LinkageError ("attempted duplicate class definition") for the Java class of a %Qore or %Python
       class that the parent had loaded
@@ -459,6 +487,9 @@
     - fixed KafkaDataProvider: the Kafka client of a producer data provider is closed when the provider and its copies
       are deleted; its thread and connections were kept until the process ended; the client of a producer or consumer
       data provider is closed also when the last reference to it ends in a sandboxed %Program
+    - fixed the CamelDataProvider, ExcelDataProvider, JakartaJmsDataProvider, JdbcDataProvider, MqttDataProvider,
+      OdsDataProvider and OpcUaDataProvider modules: the client, session or file of a data provider is closed also when
+      the last reference to the provider ends in a sandboxed %Program that it was lent to
 
     - when a KafkaDataProvider consumer stops because a record cannot be read or because there is not enough memory, the
       error gives the topic, the partition and the offset (see @ref jni_kafka_records).
@@ -698,10 +729,10 @@
         lent the provider created the child; the child providers and copies now make their own clients when they
         connect, as the provider does
       - the refusals of qore#7944 (the getters, the \c private:internal and \c transient members and the
-        serialization refusals) protect the creator's credentials from code restricted by parse options and from
-        code that a restricting sandbox governs; a sandbox that trusts the code with uncontrolled APIs lets it read
-        the internals of objects with the reflection module (a rule of %Qore, qore#7737), so it is not a credential
-        boundary
+        serialization refusals) protect the creator's credentials from code that a restricting sandbox governs;
+        the reflection module lets code that is restricted only by parse options, or whose sandbox trusts it with
+        uncontrolled APIs, read the internals of objects (rules of %Qore, qore#7938 and qore#7737), so neither of
+        them is a credential boundary
     - <b>Behavior change</b> (qore#7738): \c org.qore.jni.QoreJavaDynamicApi.lookup(), which returned a lookup
       object for the class loader of the Program whose copy of the class it was called on, has been removed; nothing
       in the module used it

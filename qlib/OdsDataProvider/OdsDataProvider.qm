@@ -68,12 +68,15 @@
 %module-cmd(jni) import org.qore.dataprovider.ods.OdsWriter
 
 module OdsDataProvider {
-    version = "1.5";
+    version = "1.6";
     desc = "user module providing a data provider API for reading and writing ODS spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JavaObjectCloser::init();
+
         # register the data provider factories
         DataProvider::registerFactory(new OdsReadDataProviderFactory());
         DataProvider::registerFactory(new OdsWriteDataProviderFactory());
@@ -539,6 +542,25 @@ module OdsDataProvider {
 */
 
 /** @page odsdataproviderreleasenotes OdsDataProvider Release Notes
+
+    @section OdsDataProvider_v1_6 OdsDataProvider Module Version 1.6
+    - a @ref OdsDataProvider::OdsWriteDataProvider "OdsWriteDataProvider" writes its file or stream only with
+      \c commit() or \c finishCreate(), which also write a file without records.  A provider that is released before leaves
+      its file or stream as it was
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+    - <b>Behavior change</b>: if records were created with a provider that is released without \c commit() and
+      \c finishCreate(), the release raises \c ODS-WRITE-ERROR; before, it wrote the file or stream.  Call \c rollback() to
+      give up the records
+    - the location of an output file is checked when the provider is created, with the access and the directory of the
+      code that creates it, and is opened with them when the data are written; if writing fails, a remote location
+      does not get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps
+      the part that was written
+    - the file of a provider is closed, and its temporary files are deleted, also when the last reference to the
+      provider ends in code that it was lent to and that a sandbox refuses uncontrolled APIs
+    - a copy of a @ref OdsDataProvider::OdsReadDataProvider "OdsReadDataProvider" or a
+      @ref OdsDataProvider::OdsWorksheetReadDataProvider "OdsWorksheetReadDataProvider" uses the file of the
+      original, which is deleted with the last of them; before, the deletion of a copy closed the file of the original
+    - a @ref OdsDataProvider::OdsWriteDataProvider "OdsWriteDataProvider" cannot be copied (\c ODS-WRITE-ERROR)
 
     @section OdsDataProvider_v1_5 OdsDataProvider Module Version 1.5
     - spreadsheets with more than 100,000 characters that XML has as entities, such as "&amp;", are read with

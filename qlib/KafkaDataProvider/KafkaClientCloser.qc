@@ -127,4 +127,104 @@ class KafkaClientCloser {
         }
     }
 }
+
+#! The state of a consumer that a data provider and its polling thread share
+/** The thread can end after the provider: a time limit can end the wait of the provider's destructor.  So the thread
+    closes the consumer and reports its end with this object, not with the provider
+*/
+class KafkaConsumerState {
+    private:internal {
+        QoreKafkaConsumer consumer;
+        Mutex m();
+        #! True from before the polling thread is started until it has closed the consumer
+        bool started = False;
+        #! True if the provider is being deleted
+        bool stopping = False;
+        bool closed = False;
+        #! True while a call that can still be refused closes the consumer; see close()
+        bool closing = False;
+    }
+
+    constructor(QoreKafkaConsumer consumer) {
+        self.consumer = consumer;
+    }
+
+    #! Returns True if the calling code is to start the polling thread
+    bool begin() {
+        AutoLock al(m);
+        if (started || closed) {
+            return False;
+        }
+        return started = True;
+    }
+
+    #! The polling thread has ended or could not be started
+    end() {
+        AutoLock al(m);
+        started = False;
+    }
+
+    bool isStarted() {
+        AutoLock al(m);
+        return started;
+    }
+
+    #! The provider is being deleted; returns True if there is a polling thread, which closes the consumer
+    bool stop() {
+        AutoLock al(m);
+        stopping = True;
+        return started;
+    }
+
+    bool isStopping() {
+        AutoLock al(m);
+        return stopping;
+    }
+
+    #! Closes the consumer whatever the calling code may do; the caller defers the cancellation of the thread
+    /** The consumer is closed once, but also if a call in another thread, which can still be refused, is closing it:
+        Kafka accepts a second close
+
+        @return a description of the error, if there was one
+    */
+    *string closeForGood() {
+        {
+            AutoLock al(m);
+            if (closed && !closing) {
+                return;
+            }
+            closed = True;
+            closing = False;
+        }
+        return KafkaClientCloser::close(consumer);
+    }
+
+    #! Closes the consumer once
+    /** If the calling code may not close the consumer, the error is raised, and the consumer can still be closed
+    */
+    close() {
+        {
+            AutoLock al(m);
+            if (closed) {
+                return;
+            }
+            closed = True;
+            closing = True;
+        }
+        # for example refused by the sandbox of the calling code: the consumer is still to be closed
+        on_error defer_thread_cancel(sub () {
+            AutoLock al(m);
+            # not if the consumer was closed for good meanwhile
+            if (closing) {
+                closing = False;
+                closed = False;
+            }
+        });
+        consumer.done();
+        on_success defer_thread_cancel(sub () {
+            AutoLock al(m);
+            closing = False;
+        });
+    }
+}
 }

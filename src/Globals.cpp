@@ -274,6 +274,8 @@ jmethodID Globals::methodQoreURLClassLoaderGetCurrent;
 jmethodID Globals::methodQoreURLClassLoaderCheckInProgress;
 jmethodID Globals::methodQoreURLClassLoaderClearProgramPtr;
 jmethodID Globals::methodQoreURLClassLoaderClearContext;
+jmethodID Globals::methodQoreURLClassLoaderIsClassOfDeletedProgram;
+jmethodID Globals::methodQoreURLClassLoaderGetDeletedParentCount;
 jmethodID Globals::methodQoreURLClassLoaderRegisterSharedDynamicClass;
 
 GlobalReference<jclass> Globals::classJavaClassBuilder;
@@ -2439,6 +2441,10 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
         if (class_ptr && dbg_jni_context_gate_set.load(std::memory_order_acquire)) {
             dbg_jni_run_context_gate(DbgJniGatePoint::IssuedClass);
         }
+        // a test loads the class that is being defined in another thread (qore#10387)
+        if (!class_ptr && dbg_jni_context_gate_set.load(std::memory_order_acquire)) {
+            dbg_jni_run_context_gate(DbgJniGatePoint::Generate);
+        }
 #endif
         // the namespace path, the Java name and the module name are NUL-terminated strings in Qore, at whose first NUL
         // character they would be cut: a name with one is refused (qore#6738)
@@ -2462,19 +2468,6 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
         if (class_ptr && !JniIssuedClassHelper::isIssued(reinterpret_cast<const void*>(class_ptr), pgm)) {
             jni_throw_runtime_exception(*env, "a Qore class pointer can only be given by the jni module's own code");
             return nullptr;
-        }
-        // the Python module of a pythonmod.<module>.<path> class is imported into the Program first, as the listing
-        // of its package imports it: Java code that loads the class without listing its package (code compiled in
-        // another process, run by a JVM with QoreURLClassLoader) would otherwise not find it.  As in the listing, it
-        // is imported before this function takes the Program's parse lock, as Python code runs while it is imported
-        // (a module command or a compile in the Program that generates the class can hold that lock already, as for
-        // the listing)
-        if (python && module) {
-            Env::GetStringUtfChars pymod(env, module);
-            pymod.name("module name", "module names");
-            if (import_python_module_for_class(env, java_pgm.get(), pymod.c_str(), qpath)) {
-                return nullptr;
-            }
         }
         // the parse lock is taken immediately after: when the Program is current and not entered, it is what keeps
         // the Program from being torn down while its definitions are read; it is re-entrant, and the byte code
@@ -2543,6 +2536,60 @@ static jbyteArray JNICALL qore_url_classloader_generate_byte_code(JNIEnv* jenv, 
     }
     return nullptr;
 } JNI_NATIVE_CATCH(jenv, nullptr)
+
+static void JNICALL qore_url_classloader_import_python_module(JNIEnv* jenv, jobject class_loader, jlong ptr,
+        jstring nspath, jstring module) try {
+    // Qore code called by Java code is not part of the conversion of a constant's value (qore#7703)
+    JniConstantScopeSuspend constant_scope_suspend;
+    Env env(jenv);
+    if (!ptr) {
+        jni_throw_runtime_exception(*env, "the class loader has no Qore Program");
+        return;
+    }
+    // must ensure that the thread is attached before calling Qore APIs
+    QoreThreadAttachHelper attach_helper;
+    try {
+        attach_helper.attach();
+    } catch (Exception& e) {
+        jni_throw_runtime_exception(*env, "Unable to attach thread to Qore");
+        return;
+    }
+
+    ExceptionSink xsink;
+    try {
+        QoreString qpath;
+        {
+            Env::GetStringUtfChars jqpath(env, nspath);
+            // with its length, so that a NUL character is refused
+            qpath.concat(jqpath.c_str(), jqpath.size());
+        }
+        jni_check_name(qpath.c_str(), qpath.size(), "Qore namespace path", "Qore namespace paths");
+        Env::GetStringUtfChars pymod(env, module);
+        pymod.name("module name", "module names");
+        // the Program pointer is the class loader's, which Java passed: the Program can have been deleted, and is
+        // validated, held and entered (see JniJavaProgramRef)
+        JniJavaProgramRef java_pgm(env, xsink, ptr, class_loader, JniOriginRule::ClassLoading);
+        // the Program's parse lock is not taken here, as Python code runs while the module is imported (a module
+        // command or a compile in the Program that generates the class can hold that lock already, as for the listing
+        // of a package)
+        import_python_module_for_class(env, java_pgm.get(), pymod.c_str(), qpath);
+    } catch (jni::JavaException& e) {
+        e.convert(&xsink);
+        QoreToJava::wrapException(env, xsink);
+    } catch (jni::Exception& e) {
+        e.convert(&xsink);
+        QoreToJava::wrapException(env, xsink);
+    } catch (const std::bad_alloc& e) {
+        // translate OOM C++ exception to a Java exception
+        jni_throw_out_of_memory(*env, e.what());
+    } catch (const std::exception& e) {
+        // translate unknown C++ exceptions to a Java exception
+        jni_throw_error(*env, e.what());
+    } catch (...) {
+        // translate unknown C++ exception to a Java exception
+        jni_throw_error(*env, "Unknown exception type");
+    }
+} JNI_NATIVE_CATCH(jenv)
 
 typedef std::map<const char*, const QoreListNode*, ltstr> mod_dep_map_t;
 static bool is_module(const QoreNamespace* parent, const char* name, const QoreHashNode* all_mod_info,
@@ -3026,7 +3073,8 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
             ns_path.replaceAll(".", "::");
             ns = pgm->findNamespace(ns_path.c_str());
 #if QORE_VERSION_CODE >= 10013
-            if (python && !module) {
+            // importing a Python module without public symbols creates no namespace: there are no classes to list
+            if (ns && python && !module) {
                 ValueHolder pm(ns->getReferencedKeyValue("python_module"), nullptr);
                 std::string python_module;
                 if (pm && pm->getType() == NT_STRING) {
@@ -3656,6 +3704,35 @@ static jobject JNICALL qore_url_classloader_get_canonical_loader(JNIEnv* jenv, j
     }
     return loader;
 } JNI_NATIVE_CATCH(jenv, nullptr)
+
+// tells a class loader whether its Program has a Qore class for a Java name; false in case of an error, so that the class
+// of the parent class loader is used
+static jboolean JNICALL qore_url_classloader_has_own_class(JNIEnv* jenv, jobject jthis, jstring jname) try {
+    if (!jname) {
+        return JNI_FALSE;
+    }
+    Env::JniUtfChars utf(jenv, jname);
+    if (!utf.get()) {
+        return JNI_FALSE;
+    }
+    // as in qore_url_classloader_get_canonical_loader()
+    QoreThreadAttachHelper attach_helper;
+    try {
+        attach_helper.attach();
+    } catch (Exception& e) {
+        return JNI_FALSE;
+    }
+    try {
+        Env env(jenv);
+        Env::ModifiedUtf8 name(utf.get());
+        if (!jni_has_nul(name.c_str(), name.size()) && Globals::hasOwnClass(env, jthis, name.c_str())) {
+            return JNI_TRUE;
+        }
+    } catch (...) {
+        // the class of the parent is used
+    }
+    return JNI_FALSE;
+} JNI_NATIVE_CATCH(jenv, JNI_FALSE)
 
 // tells a class loader whether the code that calls it can reach the Program \a ptr, the Program of the class loader
 // or of its parent: for code that a sandbox governs, only if that is the Program of the calling code (qore#6845).  A
@@ -4333,6 +4410,11 @@ static JNINativeMethod qoreURLClassLoaderNativeMethods[] = {
         reinterpret_cast<void*>(qore_url_classloader_generate_byte_code),
     },
     {
+        const_cast<char*>("importPythonModule0"),
+        const_cast<char*>("(JLjava/lang/String;Ljava/lang/String;)V"),
+        reinterpret_cast<void*>(qore_url_classloader_import_python_module),
+    },
+    {
         const_cast<char*>("getClassesInNamespace0"),
         const_cast<char*>("(JLjava/lang/String;Ljava/lang/String;ZZZLjava/util/ArrayList;)V"),
         reinterpret_cast<void*>(qore_url_classloader_get_classes_in_namespace),
@@ -4401,6 +4483,11 @@ static JNINativeMethod qoreURLClassLoaderNativeMethods[] = {
         const_cast<char*>("getCanonicalLoader0"),
         const_cast<char*>("(Ljava/lang/String;)Lorg/qore/jni/QoreURLClassLoader;"),
         reinterpret_cast<void*>(qore_url_classloader_get_canonical_loader),
+    },
+    {
+        const_cast<char*>("hasOwnClass0"),
+        const_cast<char*>("(Ljava/lang/String;)Z"),
+        reinterpret_cast<void*>(qore_url_classloader_has_own_class),
     },
 };
 
@@ -4790,6 +4877,48 @@ jobject Globals::getCanonicalLoader(Env& env, jobject this_loader, const char* b
     return nullptr;
 }
 
+bool Globals::hasOwnClass(Env& env, jobject this_loader, const char* bin_name) {
+    if (strncmp(bin_name, "qore.", 5)) {
+        return false;
+    }
+    std::string qpath;
+    for (const char* p = bin_name + 5; *p; ++p) {
+        if (*p == '.') {
+            qpath.append("::");
+        } else {
+            qpath.push_back(*p);
+        }
+    }
+
+    std::optional<JniJavaProgramRef> holder;
+    QoreProgram* pgm = getClassLoaderProgram(env, this_loader, holder);
+    if (!pgm) {
+        return false;
+    }
+
+    size_t pos = qpath.rfind("::");
+    std::string name = pos == std::string::npos ? qpath : qpath.substr(pos + 2);
+    bool functions = name == JniImportedFunctionClassName;
+    if (functions || name == JniImportedConstantClassName) {
+        // the functions and constants of the Qore namespace are the same in all Programs
+        if (!qpath.compare(0, 6, "Qore::")) {
+            return false;
+        }
+        const QoreNamespace* ns = pos == std::string::npos
+            ? pgm->getRootNS()
+            : const_cast<const QoreProgram*>(pgm)->findNamespace(QoreString(qpath.substr(0, pos)));
+        if (!ns) {
+            return false;
+        }
+        return functions ? QoreNamespaceFunctionIterator(*ns).next() : QoreNamespaceConstantIterator(*ns).next();
+    }
+
+    ExceptionSink xsink;
+    const QoreClass* cls = pgm->findClass(qpath.c_str(), &xsink);
+    xsink.clear();
+    return cls;
+}
+
 jobject Globals::getModuleClassLoader(const char* name) {
     if (!name || !*name) {
         return nullptr;
@@ -5018,6 +5147,10 @@ void Globals::defineQoreURLClassLoader(Env& env) {
         "(Ljava/lang/String;)Z");
     methodQoreURLClassLoaderClearProgramPtr = env.getMethod(classQoreURLClassLoader, "clearProgramPtrIntern", "()V");
     methodQoreURLClassLoaderClearContext = env.getMethod(classQoreURLClassLoader, "clearContext", "()V");
+    methodQoreURLClassLoaderIsClassOfDeletedProgram = env.getStaticMethod(classQoreURLClassLoader,
+        "isClassOfDeletedProgramIntern", "(Ljava/lang/Class;)Z");
+    methodQoreURLClassLoaderGetDeletedParentCount = env.getMethod(classQoreURLClassLoader,
+        "getDeletedParentCountIntern", "()I");
     methodQoreURLClassLoaderRegisterSharedDynamicClass = env.getMethod(classQoreURLClassLoader,
         "registerSharedDynamicClassIntern", "(Ljava/lang/String;)V");
 

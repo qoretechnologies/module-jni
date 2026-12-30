@@ -42,12 +42,15 @@
 %requires FileLocationHandler
 
 module MqttDataProvider {
-    version = "3.0";
+    version = "3.1";
     desc = "user module providing a data provider API for MQTT servers";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JavaObjectCloser::init(\Priv::close_mqtt_object());
+
         # register connection schemes
         ConnectionSchemeCache::registerScheme("mqttssl", MqttConnection::ConnectionScheme);
         ConnectionSchemeCache::registerScheme("mqtttcp", MqttConnection::ConnectionScheme);
@@ -394,6 +397,13 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 */
 
 /** @page mqttdataproviderreleasenotes MqttDataProvider Release Notes
+
+    @section MqttDataProvider_v3_1 MqttDataProvider v3.1
+    - fixed a bug where a client whose disconnect failed when it was released stayed connected, and the threads of the
+      Paho client kept the process from exiting; such a client is now disconnected forcibly and closed
+    - the client of a provider is disconnected also when the last reference to the provider ends in code that it was
+      lent to and that a sandbox refuses uncontrolled APIs, if the time limit of the sandbox has expired, or if the
+      thread was cancelled
 
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
 

@@ -274,6 +274,8 @@ public:
     DLLLOCAL static jmethodID methodQoreURLClassLoaderCheckInProgress;            // boolean checkInProgress(String)
     DLLLOCAL static jmethodID methodQoreURLClassLoaderClearProgramPtr;            // void ClearProgramPtr()
     DLLLOCAL static jmethodID methodQoreURLClassLoaderClearContext;               // void clearContext()
+    DLLLOCAL static jmethodID methodQoreURLClassLoaderIsClassOfDeletedProgram;    // static boolean isClassOfDeletedProgramIntern(Class)
+    DLLLOCAL static jmethodID methodQoreURLClassLoaderGetDeletedParentCount;      // int getDeletedParentCountIntern()
     DLLLOCAL static jmethodID methodQoreURLClassLoaderRegisterSharedDynamicClass; // void registerSharedDynamicClassIntern(String)
 
     DLLLOCAL static GlobalReference<jclass> classJavaClassBuilder;                // org.qore.jni.JavaClassBuilder
@@ -828,6 +830,14 @@ public:
         @param bin_name the Java binary name being resolved
     */
     DLLLOCAL static jobject getCanonicalLoader(Env& env, jobject this_loader, const char* bin_name);
+
+    //! Returns true if the Program of the class loader has a Qore class for the Java name qore.<path>
+    /** Also for the special classes with the functions and the constants of a namespace: true if the Program has any in
+        the namespace.
+
+        @return false also if the Program of the class loader has been deleted
+    */
+    DLLLOCAL static bool hasOwnClass(Env& env, jobject this_loader, const char* bin_name);
 
     //! Returns the QoreURLClassLoader of the named user module's owning Program.
     /** User modules (.qm files) live in a dedicated QoreProgram that is the canonical home for

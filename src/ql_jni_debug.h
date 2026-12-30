@@ -103,6 +103,9 @@ enum class DbgJniGatePoint {
     //! that a test can change a connection's member between the check of the connection's options and their use
     //! (qore#8326)
     ClassOption,
+    //! in the byte code generator, before it takes any lock, when Java loads a class without a class pointer, so that
+    //! a test can load the class that is being defined in another thread (qore#10387)
+    Generate,
 };
 
 //! Runs the one-shot gate set with Jni::dbg_jni_set_context_gate() if it was set by the current thread for the point

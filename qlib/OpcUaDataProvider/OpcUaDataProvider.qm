@@ -109,12 +109,15 @@
 %requires FileLocationHandler >= 3.13
 %requires Util
 module OpcUaDataProvider {
-    version = "1.11.1";
+    version = "1.12.0";
     desc = "user module providing a data provider API for OPC UA servers";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JavaObjectCloser::init(\Priv::close_opcua_object());
+
         # register connection schemes
         ConnectionSchemeCache::registerScheme("opcua", OpcUaConnection::ConnectionScheme);
         ConnectionSchemeCache::registerScheme("opcuatcp", OpcUaConnection::ConnectionScheme);
@@ -634,6 +637,15 @@ OpcUaDataProvider opcua({
 */
 
 /** @page opcuadataproviderreleasenotes OpcUaDataProvider Release Notes
+
+    @section opcuadataproviderv1120 OpcUaDataProvider Module Version 1.12.0
+    - the client of a provider is disconnected, and a server is stopped, also when the last reference ends in code that
+      the object was lent to and that a sandbox refuses uncontrolled APIs
+    - the object that OpcUaConnection::get() returns disconnects the client that the connection made for it also if
+      another client has been assigned to its \c client member
+    - an @ref OpcUaDataProvider::OpcUaConnectionWrapper "OpcUaConnectionWrapper" and an
+      @ref OpcUaDataProvider::OpcUaServerRuntime "OpcUaServerRuntime" cannot be copied (\c OPCUA-COPY-ERROR); before, the
+      deletion of a copy disconnected the client or stopped the server of the original
 
     @section opcuadataproviderv1111 OpcUaDataProvider Module Version 1.11.1
     - NodeSet2 files with more than 100,000 characters that XML has as entities, such as "&amp;", are read with

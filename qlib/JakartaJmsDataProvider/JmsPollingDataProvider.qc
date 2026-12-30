@@ -67,10 +67,10 @@ public const JMS_MESSAGE_REJECTED_ERR = "JMS-MESSAGE-REJECTED";
     listener connection and session, authenticated with the credentials of their creator; the members that hold them are
     \c transient (qore#7944).
 
-    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
-    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
-    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
-    reflection module, so it is not a credential boundary
+    @note The credentials are protected from code that a restricting sandbox governs.  The reflection module lets
+    code that is restricted only by parse options (such as \c PO_NO_FILESYSTEM) read the internals of objects, and a
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) does so,
+    too, so neither of them is a credential boundary
 */
 public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::DelayedObservable {
     public {
@@ -105,6 +105,9 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
 
         #! The time in milliseconds to wait after a receive error before receiving again
         const ReceiveErrorDelayMs = 1000;
+
+        #! How long a deletion with an expired limit waits for the receive thread after it closed the resources, in ms
+        const DestructorWaitMs = 1000;
     }
 
     private:internal {
@@ -172,8 +175,34 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         parent_provider = parent;
     }
 
+    private:internal {
+        #! The unique hash of the object that receives the messages, and stops that
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
+        # if an expired limit ends the wait for the receive thread, that thread cannot close the resources of an object
+        # that no longer exists: they are closed here, which also ends a receive call.  The thread is then given a
+        # moment to end; an observer that it is in cannot hold up the deletion longer.  A cancellation cannot end the
+        # wait, as Qore defers it while a destructor of trusted code runs
+        on_error defer_thread_cancel(sub () {
+            closeResources();
+            loop_counter.waitForZero(DestructorWaitMs);
+        });
         stop();
+    }
+
+    #! Refused: its listener has a single owner
+    /** @throw JMS-COPY-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "JMS-COPY-ERROR", sprintf("a %s cannot be copied: its listener has a single owner", self.className());
     }
 
     string getName() {
@@ -331,10 +360,13 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
 
     #! Stops the receive thread, which closes the resources
     /** Waits for the receive thread to end, unless called from it; idempotent
+
+        The thread is also told to stop if the calling thread was cancelled or a limit of its sandbox has expired; only
+        the wait for it, which can be handling a message in an observer, ends then
     */
     private stop() {
-        Counter cnt;
-        {
+        *Counter cnt;
+        defer_thread_cancel(sub () {
             AutoLock al(m);
             if (!running) {
                 return;
@@ -346,15 +378,17 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
                 return;
             }
             cnt = loop_counter;
+        });
+        if (cnt) {
+            cnt.waitForZero();
         }
-        cnt.waitForZero();
     }
 
     #! Closes the consumer, the session and the connection
     private closeResources() {
         if (consumer) {
             try {
-                consumer.close();
+                Priv::JavaObjectCloser::close(consumer);
             } catch () {
                 # ignore
             }
@@ -362,7 +396,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         }
         if (listener_session) {
             try {
-                listener_session.close();
+                Priv::JavaObjectCloser::close(listener_session);
             } catch () {
                 # ignore
             }
@@ -370,7 +404,7 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
         }
         if (listener_conn) {
             try {
-                listener_conn.close();
+                Priv::JavaObjectCloser::close(listener_conn);
             } catch () {
                 # ignore
             }
@@ -391,13 +425,16 @@ public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::
     private receiveLoop() {
         Counter cnt = loop_counter;
         on_exit {
+            # last: a deletion that waits for this thread goes on then, so nothing uses this object afterwards
+            on_exit cnt.dec();
+            on_exit defer_thread_cancel(sub () {
+                AutoLock al(m);
+                # the provider can be started again
+                running = False;
+                stopping = False;
+            });
             # a message received but not committed is rolled back by closing the session
-            closeResources();
-            AutoLock al(m);
-            # the provider can be started again
-            running = False;
-            stopping = False;
-            cnt.dec();
+            defer_thread_cancel(\closeResources());
             debug("JMS: Stopped listening");
         }
 

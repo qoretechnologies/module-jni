@@ -57,12 +57,15 @@
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelWriter
 
 module ExcelDataProvider {
-    version = "1.7";
+    version = "1.8";
     desc = "user module providing a data provider API for reading and writing Excel spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
     license = "MIT";
     init = sub () {
+        # before any caller's code runs
+        Priv::JavaObjectCloser::init();
+
         # register the data provider factories
         DataProvider::registerFactory(new ExcelReadDataProviderFactory());
         DataProvider::registerFactory(new ExcelWriteDataProviderFactory());
@@ -734,6 +737,27 @@ module ExcelDataProvider {
 */
 
 /** @page exceldataproviderreleasenotes ExcelDataProvider Release Notes
+
+    @section ExcelDataProvider_v1_8 ExcelDataProvider v1.8
+    - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" writes its file or stream only with
+      \c commit() or \c finishCreate(), which also write a file without records.  A provider that is released before leaves
+      its file or stream as it was
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+    - <b>Behavior change</b>: if records were created with a provider that is released without \c commit() and
+      \c finishCreate(), the release raises \c EXCEL-WRITE-ERROR; before, it wrote the file or stream.  Call \c rollback() to
+      give up the records
+    - the location of an output file is checked when the provider is created, with the access and the directory of the
+      code that creates it, and is opened with them when the data are written; if writing fails, a remote location
+      does not get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps
+      the part that was written
+    - A provider's file and readers are closed, and their temporary files are deleted, also when the last reference to
+      the provider ends in code that it was lent to and that a sandbox refuses uncontrolled APIs.
+    - a copy of a @ref ExcelDataProvider::ExcelReadDataProvider "ExcelReadDataProvider" or a
+      @ref ExcelDataProvider::ExcelWorksheetReadDataProvider "ExcelWorksheetReadDataProvider" uses the file of the
+      original, which is deleted with the last of them; before, the deletion of a copy closed the file of the original
+    - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" cannot be copied (\c EXCEL-WRITE-ERROR)
+    - the \c fill-template action replaces the text of a cell that holds its text in the worksheet itself (an inline
+      string, as streaming writers create it); such a cell kept the text of the template
 
     @section ExcelDataProvider_v1_7 ExcelDataProvider v1.7
     - .xlsx workbooks with more than 100,000 characters that XML has as entities, such as "&amp;", are read with

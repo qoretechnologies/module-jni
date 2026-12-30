@@ -1,0 +1,63 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# The Java class of a Qore class with a static method that has the name and the parameters of an inherited method that
+# a Java class could override: the class also got the inherited method beside the static one, and the JVM refused it
+# with a ClassFormatError ("Duplicate method name"; qore#10365).  See also test/jni-pythonmod-runtime-import.qtest for
+# the methods of java.lang.Object and classes of Python modules.
+
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires jni
+%requires QUnit
+
+%module-cmd(jni) import java.util.function.Supplier
+%module-cmd(jni) import java.lang.reflect.Modifier
+
+%exec-class JniStaticOverInheritedTest
+
+# the method is "protected Object value()" in Java
+class ProtectedBase {
+    private auto value() {
+        return "normal";
+    }
+}
+
+class StaticOverProtected inherits ProtectedBase {
+    static auto value() {
+        return "static";
+    }
+}
+
+# java.util.function.Supplier declares "Object get()", which is abstract
+class StaticOverInterface inherits Supplier {
+    static auto get() {
+        return "static";
+    }
+}
+
+class JniStaticOverInheritedTest inherits QUnit::Test {
+    constructor() : QUnit::Test("static methods over inherited Java methods", "1.0", \ARGV) {
+        addTestCase("a method of a base class that is not public", \protectedTest());
+        addTestCase("an abstract method of a Java interface", \interfaceTest());
+        set_return_value(main());
+    }
+
+    protectedTest() {
+        checkStatic("StaticOverProtected", "value");
+    }
+
+    interfaceTest() {
+        checkStatic("StaticOverInterface", "get");
+    }
+
+    private checkStatic(string cls_name, string method_name) {
+        object loader = get_class_loader();
+        object cls = loader.loadClass("qore." + cls_name);
+        assertEq("qore." + cls_name, cls.getName());
+        object method = cls.getDeclaredMethod(method_name);
+        assertTrue(Modifier::isStatic(method.getModifiers()));
+        assertEq("static", method.invoke(NOTHING));
+    }
+}

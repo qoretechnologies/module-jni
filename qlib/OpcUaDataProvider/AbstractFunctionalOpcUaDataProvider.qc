@@ -28,10 +28,10 @@ public namespace OpcUaDataProvider {
 /** Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the OPC UA client, the connection
     options and the OPC UA subscription; the members that hold them are \c transient (qore#7944).
 
-    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
-    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
-    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
-    reflection module, so it is not a credential boundary
+    @note The credentials are protected from code that a restricting sandbox governs.  The reflection module lets
+    code that is restricted only by parse options (such as \c PO_NO_FILESYSTEM) read the internals of objects, and a
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) does so,
+    too, so neither of them is a credential boundary
 */
 public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvider,
         DataProvider::DelayedObservable {
@@ -657,7 +657,18 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         discard_oldest = checked_opts.discard_oldest ?? True;
     }
 
+    private:internal {
+        #! The unique hash of the object that has the subscription, and ends it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         stop();
     }
 
@@ -667,6 +678,8 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     copy() {
         remove subscription;
         monitored_item_listeners = ();
+        # last: from here on, the destructor releases what the copy holds itself
+        owner = self.uniqueHash();
     }
 
     #! Called when all observers have been added to the object
@@ -684,8 +697,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
         if (opcClient()) {
             try {
                 # bounded so a dead server cannot hang stop()/teardown
-                awaitFutureWithDeadline(opcClient().disconnectAsync(), getConnectTimeout(opcOpts().connect_timeout),
-                    sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
+                Priv::JavaObjectCloser::close(opcClient(), getConnectTimeout(opcOpts().connect_timeout));
                 debug("OPC UA: Disconnected from %y", Priv::ConnectionUrlMasker::maskUrl(url));
             } catch () {
                 # ignore all disconnect errors during stop/destructor

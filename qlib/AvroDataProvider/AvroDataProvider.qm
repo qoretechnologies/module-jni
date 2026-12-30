@@ -29,7 +29,7 @@
 # supports using the DataProvider module
 %requires(reexport) DataProvider >= 3.12
 %requires DocumentInputLimits
-%requires FileLocationHandler
+%requires FileLocationHandler >= 3.6
 %requires Util
 
 %module-cmd(jni) add-relative-classpath ./jar/qore-dataprovider-avro.jar
@@ -49,7 +49,7 @@
 %module-cmd(jni) import org.qore.dataprovider.avro.AvroWriter
 
 module AvroDataProvider {
-    version = "1.3";
+    version = "1.4";
     desc = "user module providing a data provider API for reading and writing Apache Avro data files";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -321,6 +321,21 @@ AvroReadDataProvider dp("input.avro", {"max_size": 1024 * 1024, "max_uncompresse
 */
 
 /** @page avrodataproviderreleasenotes AvroDataProvider Release Notes
+
+    @section AvroDataProvider_v1_4 AvroDataProvider Module Version 1.4
+    - a @ref AvroDataProvider::AvroWriteDataProvider "AvroWriteDataProvider" writes its file or stream only with
+      \c commit() or \c finishCreate(), which also write a file without records.  A provider that is released before leaves
+      its file or stream as it was
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+    - <b>Behavior change</b>: if records were created with a provider that is released without \c commit() and
+      \c finishCreate(), the release raises \c AVRO-WRITE-ERROR; before, it wrote the file or stream.  Call \c rollback() to
+      give up the records
+    - the location of an output file is checked when the provider is created, with the access and the directory of the
+      code that creates it, and is opened with them when the data are written; if writing fails, a remote location
+      does not get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps
+      the part that was written
+    - a @ref AvroDataProvider::AvroWriteDataProvider "AvroWriteDataProvider" cannot be copied
+      (\c AVRO-WRITE-ERROR)
 
     @section AvroDataProvider_v1_3 AvroDataProvider Module Version 1.3
     - added the \c max_size, \c max_uncompressed_size and \c max_items options with the limits of the file

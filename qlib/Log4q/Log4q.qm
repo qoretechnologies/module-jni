@@ -7,7 +7,7 @@
 %requires reflection
 
 module Log4q {
-    version = "1.0";
+    version = "1.1";
     desc = "Forwards Log4j 2 Core events to Qore Logger";
     author = "Qore Technologies, s.r.o.";
     url = "https://github.com/qoretechnologies/module-jni";
@@ -106,6 +106,15 @@ sandboxed_program.callFunction("attach_logging", application.newLogRegistration(
 Log4qRegistration registration(sandboxed_program.callFunction("get_logger"), application.newLogRegistration());
 on_exit registration.close();
     @endcode
+
+    @section log4qreleasenotes Release Notes
+
+    @subsection log4q_v1_1 Log4q v1.1
+    - a refused copy of a @ref Log4q::Log4qRegistration "Log4qRegistration" (\c LOG4Q-COPY-ERROR) no longer closes the
+      registration of the original when it is deleted
+
+    @subsection log4q_v1_0 Log4q v1.0
+    - initial release
 */
 
 public namespace Log4q {
@@ -303,6 +312,11 @@ public namespace Log4q {
     public class Log4qRegistration {
         private:internal {
             *Log4qAttachment attachment;
+
+            #! The unique hash of the object that made the attachment, and closes it
+            /** The destructor also runs for a copy that was refused, which has the members of the original
+            */
+            transient string owner = self.uniqueHash();
         }
 
         /** Attaches the unused registration returned by the application's Log4qAppender.forLogger()
@@ -338,7 +352,9 @@ public namespace Log4q {
             reported to the appender's Log4j error handler.
         */
         destructor() {
-            closeAttachment();
+            if (owner == self.uniqueHash()) {
+                closeAttachment();
+            }
         }
 
         /** Detaches the appender and waits for admitted deliveries, except when called from the delivery itself

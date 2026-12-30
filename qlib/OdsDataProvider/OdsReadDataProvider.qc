@@ -376,7 +376,7 @@ public class OdsReadDataProvider inherits DataProvider::AbstractDataProvider {
             and an input stream can only be read once, so it is copied to a file, in bounded memory, and opened from
             there
         */
-        *OdsFile file;
+        *Priv::OdsFileHolder file;
 
         #! Serializes copying the input on first use
         Mutex data_lock();
@@ -608,19 +608,29 @@ public class OdsReadDataProvider inherits DataProvider::AbstractDataProvider {
         @return the document file
     */
     private OdsFile getWorkbookFile() {
+        return getFileHolder().getFile();
+    }
+
+    #! Returns the holder of the document file, copying the input to the file on first use
+    private:internal Priv::OdsFileHolder getFileHolder() {
         AutoLock al(data_lock);
         if (!file) {
-            file = new OdsFile(exists data ? new BinaryInputStream(data) : i);
+            file = new Priv::OdsFileHolder(new OdsFile(exists data ? new BinaryInputStream(data) : i));
             remove i;
             remove data;
         }
         return file;
     }
 
-    #! Deletes the document file once the worksheet providers using it are also destroyed
-    destructor() {
-        if (file) {
-            file.close();
+    #! A copy has the file together with the original, and an iterator of its own
+    /** An input stream can only be read once: if it was not read yet, it is copied to the file now, for both
+    */
+    copy(OdsReadDataProvider old) {
+        # the iterator has a position
+        remove it;
+        if (i) {
+            remove i;
+            file = old.getFileHolder();
         }
     }
 

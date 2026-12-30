@@ -30,12 +30,13 @@ public namespace JdbcDataProvider {
     to the code that the provider was lent to, and to sandboxed code; the members that hold it are \c private:internal.
 
     Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the open JDBC connection of their
-    creator; the members that hold them are \c transient (qore#7944).
+    creator; the members that hold them are \c transient (qore#7944).  A copy uses the connection of the original, which
+    closes it when it is deleted.
 
-    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_DATABASE or
-    \c PO_NO_FILESYSTEM) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
-    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
-    reflection module, so it is not a credential boundary
+    @note The credentials are protected from code that a restricting sandbox governs.  The reflection module lets
+    code that is restricted only by parse options (such as \c PO_NO_DATABASE) read the internals of objects, and a
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) does so,
+    too, so neither of them is a credential boundary
 */
 public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
     #! Refuses the serialization of the object (qore#7944)
@@ -186,13 +187,24 @@ public class JdbcDataProvider inherits DataProvider::AbstractDataProvider {
         executor = new JdbcQueryExecutor(connection);
     }
 
+    private:internal {
+        #! The unique hash of the object that made the connection, and closes it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     #! Closes the JDBC connection
     /** If auto-commit was turned off for the connection, an open transaction is rolled back first; this waits for the
         answer of the server; the socket timeout of the driver limits the wait, if one is set.  The connection is also
         closed if the last reference to the provider ends in code that the provider was lent to, whatever that code is
-        restricted from
+        restricted from, unless the module itself was loaded by code that a sandbox refuses uncontrolled APIs
     */
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         if (connection) {
             Priv::JdbcConnectionCloser::close(connection);
         }

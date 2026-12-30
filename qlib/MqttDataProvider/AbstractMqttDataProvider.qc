@@ -31,10 +31,10 @@ public namespace MqttDataProvider {
     Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the MQTT client and the connection
     options with the credentials of their creator; the members that hold them are \c transient (qore#7944).
 
-    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
-    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
-    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
-    reflection module, so it is not a credential boundary
+    @note The credentials are protected from code that a restricting sandbox governs.  The reflection module lets
+    code that is restricted only by parse options (such as \c PO_NO_FILESYSTEM) read the internals of objects, and a
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) does so,
+    too, so neither of them is a credential boundary
 */
 public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvider {
     #! Refuses the serialization of the object (qore#7944)
@@ -138,8 +138,19 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         logger = prev.logger;
     }
 
+    private:internal {
+        #! The unique hash of the object that holds the share of the client and the callback handler
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     #! Releases the client; it is disconnected when the last provider that shares it releases it (qore#7967)
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         releaseClient();
     }
 
@@ -151,6 +162,8 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
         remove mqtt_callback;
         # the copy has a lock of its own
         cb_lck = new Mutex();
+        # last: from here on, the destructor releases what the copy holds itself
+        owner = self.uniqueHash();
     }
 
     #! Sets the logger; it also logs the disconnect of the shared client, if this provider releases it last
@@ -239,23 +252,28 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     private:internal releaseClient() {
         # private:internal: a subclass, which restricted code can declare, cannot release the host's client
         *Priv::MqttSharedClient c;
-        *Priv::MqttHandlerRegistration reg;
-        {
-            cb_lck.lock();
-            on_exit cb_lck.unlock();
-            # not delete, which would destroy the client for the other providers that share it
-            c = remove client;
-            reg = remove mqtt_callback;
-        }
-        if (!c) {
-            return;
-        }
-        # without the lock: the release of the last share disconnects the client, which waits for the broker, and a
-        # handler on the client's callback thread can stop the provider's events (qore#7967)
-        if (reg) {
-            c.unregisterHandler(reg);
-        }
-        c.setReleaseLogger(logger);
+        # the share is also released if the thread was cancelled or a limit of its sandbox has expired, when a lock
+        # cannot be taken otherwise: that is delivered afterwards.  The share itself ends at the end of this method
+        # and not here, as the client's destructor calls the logger, which is code from outside this module
+        defer_thread_cancel(sub () {
+            *Priv::MqttHandlerRegistration reg;
+            {
+                cb_lck.lock();
+                on_exit cb_lck.unlock();
+                # not delete, which would destroy the client for the other providers that share it
+                c = remove client;
+                reg = remove mqtt_callback;
+            }
+            if (!c) {
+                return;
+            }
+            # without the lock: the release of the last share disconnects the client, which waits for the broker, and
+            # a handler on the client's callback thread can stop the provider's events (qore#7967)
+            if (reg) {
+                c.unregisterHandler(reg);
+            }
+            c.setReleaseLogger(logger);
+        });
     }
 
     #! Returns how the payload of a received message is decoded

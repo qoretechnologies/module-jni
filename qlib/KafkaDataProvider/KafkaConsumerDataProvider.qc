@@ -65,10 +65,10 @@ public namespace KafkaDataProvider {
     authenticated with the credentials of their creator, and its connection; the members that hold them are \c transient
     (qore#7944).
 
-    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
-    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
-    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
-    reflection module, so it is not a credential boundary
+    @note The credentials are protected from code that a restricting sandbox governs.  The reflection module lets
+    code that is restricted only by parse options (such as \c PO_NO_FILESYSTEM) read the internals of objects, and a
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) does so,
+    too, so neither of them is a credential boundary
 */
 public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDataProviderBase,
         DataProvider::DelayedObservable {
@@ -284,15 +284,14 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
         #! The consumer: QoreKafkaConsumer.getConsumer() gives the Kafka client, authenticated with the host's
         #! credentials, so subclasses, which restricted code can declare, cannot read it (qore#7866)
         transient QoreKafkaConsumer cons;
+
+        #! What the polling thread and the calls that stop it share; the thread holds it itself for its last steps
+        transient Priv::KafkaConsumerState state;
     }
 
     private {
         Mutex event_m();
         WaitGroup event_wg();
-        bool events_started = False;
-        bool events_closed = False;
-        #! True while a call that can still be refused closes the consumer; see closeConsumer()
-        bool events_closing = False;
 
         #! The initial delay in milliseconds before a refused record is delivered again
         int refusal_delay_ms = DefaultRefusalDelayMs;
@@ -393,12 +392,31 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
         cons = Priv::create_client(src, QoreKafkaConsumer sub () {
             return new QoreKafkaConsumer(copts ?? {}, EVENT_KAFKA_MESSAGE);
         }, copts."bootstrap.servers");
+        state = new Priv::KafkaConsumerState(cons);
+    }
+
+    private:internal {
+        #! The unique hash of the object that made the consumer, and closes it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
     }
 
     destructor() {
-        if (cons) {
-            stopEventsIntern(True);
+        if (owner != self.uniqueHash()) {
+            return;
         }
+        if (state) {
+            stopForGood();
+        }
+    }
+
+    #! Refused: its consumer has a single owner
+    /** @throw KAFKA-COPY-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "KAFKA-COPY-ERROR", sprintf("a %s cannot be copied: its consumer has a single owner", self.className());
     }
 
     string getName() {
@@ -414,39 +432,63 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
     /** This method is meant to trigger event generation
     */
     observersReady() {
-        {
-            AutoLock al(event_m);
-            if (events_started || events_closed) {
-                return;
-            }
-            events_started = True;
-            event_wg.add();
-        }
+        # held by the thread itself: if a time limit ends the wait of the destructor, this object is gone before the
+        # thread has ended, or even before it has started, and the thread still closes the consumer and reports its end
+        Priv::KafkaConsumerState st = state;
+        QoreKafkaConsumer consumer = cons;
+        WaitGroup wg = event_wg;
+        bool started = False;
         # if the thread cannot be started, for example as the thread limit of the calling code's sandbox is reached,
-        # nothing reports its end: a stop that waits for it closes the consumer itself (see stopEventsIntern())
-        on_error defer_thread_cancel(sub () {
-            {
-                AutoLock al(event_m);
-                events_started = False;
+        # nothing reports its end: a stop that waits for it closes the consumer itself (see stopEvents())
+        on_error {
+            if (started) {
+                defer_thread_cancel(sub () {
+                    st.end();
+                    wg.done();
+                });
             }
-            event_wg.done();
+        }
+        defer_thread_cancel(sub () {
+            started = st.begin();
+            if (started) {
+                wg.add();
+            }
         });
+        if (!started) {
+            return;
+        }
         background sub () {
             # stopEvents() and the destructor wait for this, so it is done whatever happens before
-            on_exit event_wg.done();
+            on_exit wg.done();
             # the consumer is given up here for good, also if this thread runs under the sandbox of the code that
             # started it, and also if the thread is cancelled.  With the cancellation deferred, this thread still ends:
             # the client leaves its group within its own close timeout, and its wait in Java cannot be cancelled anyway
-            on_exit defer_thread_cancel(sub () {
-                closeConsumer(True);
-                AutoLock al(event_m);
-                events_started = False;
-            });
+            on_exit {
+                *string err;
+                defer_thread_cancel(sub () {
+                    err = st.closeForGood();
+                    st.end();
+                });
+                if (err) {
+                    try {
+                        logCloseError(err);
+                    } catch (hash<ExceptionInfo> ex) {
+                        # a provider that is already deleted has no logger any more
+                        if (!st.isStopping()) {
+                            rethrow;
+                        }
+                    }
+                }
+            }
+            if (st.isStopping()) {
+                return;
+            }
             try {
-                cons.start();
+                # if the provider is deleted from here on, the consumer has been told to stop: the loop is not entered
+                consumer.start();
                 # consecutive refusals; gives the back-off before the next delivery
                 int refusals = 0;
-                while (cons.isRunning()) {
+                while (consumer.isRunning()) {
                     int rc = deliverRecords(pollRecords(1000));
                     if (rc > 0) {
                         refusals = 0;
@@ -613,77 +655,46 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
     /** Stops polling for new events
     */
     stopEvents() {
-        stopEventsIntern(False);
+        if (state.isStarted()) {
+            cons.stop();
+            event_wg.wait();
+        }
+        # the polling thread has closed the consumer, unless it could not be started
+        state.close();
     }
 
-    #! Stops polling for new events and closes the consumer
-    /** @param destroy if @ref True, the provider is being deleted: the consumer is closed also if the last reference to
-        the provider ended in code under a sandbox that refuses uncontrolled APIs
-
-        If the calling code may not stop or close the consumer, the error is raised, and the consumer can still be
-        closed
+    #! Stops polling and closes the consumer when the provider is deleted
+    /** The consumer is closed also if the last reference to the provider ended in code under a sandbox that refuses
+        uncontrolled APIs, whose time limit has expired, or in a cancelled thread: a time limit or a cancellation is
+        delivered after the consumer has been closed or, if a thread polls, after that thread has been told to stop; the
+        thread then closes the consumer.  The wait for the thread can be interrupted, and the thread then ends without
+        this object
     */
-    private:internal stopEventsIntern(bool destroy) {
+    private:internal stopForGood() {
         bool wait;
-        {
-            AutoLock al(event_m);
-            wait = events_started;
-        }
+        *string err;
+        defer_thread_cancel(sub () {
+            wait = state.stop();
+            err = wait ? Priv::KafkaClientCloser::close(cons, True) : state.closeForGood();
+        });
+        logCloseError(err);
         if (!wait) {
-            closeConsumer(destroy);
             return;
-        }
-        if (destroy) {
-            closeForGood(True);
-        } else {
-            cons.stop();
         }
         event_wg.wait();
         # the polling thread has closed the consumer, unless it could not be started
-        closeConsumer(destroy);
+        defer_thread_cancel(sub () {
+            err = state.closeForGood();
+        });
+        logCloseError(err);
     }
 
-    #! Stops or closes the consumer when the provider is deleted or its polling thread ends
-    private:internal closeForGood(bool stop) {
-        if (*string err = Priv::KafkaClientCloser::close(cons, stop)) {
-            LoggerWrapper::debug("KafkaConsumerDataProvider: error closing the Kafka client: %s", err);
-        }
-    }
-
-    #! Closes the consumer once
-    /** @param for_good if @ref True, the consumer is closed whatever the calling code may do, and no exception is
-        raised; it is closed also if a call in another thread, which can still be refused, is closing it: Kafka
-        accepts a second close
+    #! Logs an error closing the consumer
+    /** Called without a deferred cancellation, as the logger can run other code
     */
-    private:internal closeConsumer(bool for_good = False) {
-        bool close;
-        {
-            AutoLock al(event_m);
-            close = !events_closed || (for_good && events_closing);
-            events_closed = True;
-            if (close) {
-                events_closing = !for_good;
-            }
-        }
-        if (close) {
-            if (for_good) {
-                closeForGood(False);
-            } else {
-                # for example refused by the sandbox of the calling code: the consumer is still to be closed
-                on_error defer_thread_cancel(sub () {
-                    AutoLock al(event_m);
-                    # not if the consumer was closed for good meanwhile
-                    if (events_closing) {
-                        events_closing = False;
-                        events_closed = False;
-                    }
-                });
-                cons.done();
-                on_success defer_thread_cancel(sub () {
-                    AutoLock al(event_m);
-                    events_closing = False;
-                });
-            }
+    private:internal logCloseError(*string err) {
+        if (err) {
+            LoggerWrapper::debug("KafkaConsumerDataProvider: error closing the Kafka client: %s", err);
         }
     }
 

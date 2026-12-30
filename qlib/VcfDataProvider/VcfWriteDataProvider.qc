@@ -25,6 +25,10 @@
 #! the VcfDataProvider namespace. All classes used in the VcfDataProvider module should be inside this namespace
 public namespace VcfDataProvider {
 #! Provides a data provider for writing vCard (.vcf) contact files
+/** The file or stream is written only with commit() or
+    @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()"; a provider that is released with records that
+    were neither written nor given up with rollback() raises an exception
+*/
 public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
     public {
         #! Provider info
@@ -60,11 +64,8 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
     private:internal {
         # private:internal: a subclass, which code restricted from the file system can declare, cannot read or
         # change them (qore#7811)
-        #! The output path
-        *string path;
-
-        #! The output stream
-        *OutputStream stream;
+        #! The output: the path, the stream, or neither
+        Priv::WriteProviderOutput output;
 
         #! The name of the object
         string name;
@@ -94,7 +95,7 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
             error("VCF-WRITE-OPTION-ERROR", "cannot provide \"path\" option when path is given as first "
                 "argument");
         }
-        self.path = path;
+        output = new Priv::WriteProviderOutput(path);
         name = path;
         setupWriter();
     }
@@ -117,7 +118,7 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
             error("VCF-WRITE-OPTION-ERROR", "cannot provide \"stream\" option when stream is given as first "
                 "argument");
         }
-        self.stream = stream;
+        output = new Priv::WriteProviderOutput(NOTHING, stream);
         name = sprintf("vcf-stream=%s", stream.uniqueHash());
         setupWriter();
     }
@@ -137,13 +138,14 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
                 error("VCF-WRITE-OPTION-ERROR", "cannot provide both \"stream\" and \"path\" options; use either "
                     "one or the other");
             }
-            path = copts.path;
-            name = path;
+            output = new Priv::WriteProviderOutput(copts.path);
+            name = copts.path;
         } else if (copts.stream) {
-            stream = copts.stream;
-            name = sprintf("vcf-stream=%s", stream.uniqueHash());
+            output = new Priv::WriteProviderOutput(NOTHING, copts.stream);
+            name = sprintf("vcf-stream=%s", copts.stream.uniqueHash());
         } else {
             # No path or stream - user will use getData() to retrieve binary data
+            output = new Priv::WriteProviderOutput();
             name = "vcf-data";
         }
         setupWriter();
@@ -159,17 +161,28 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
         return name;
     }
 
-    #! Releases the writer
-    /** A provider that created no record does not change its file or stream: it may have been made to get information;
-        call commit() to write a file without records
+    #! Destroys the provider; nothing is written
+    /** The file or stream stays as it was, unless commit() or
+        @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()" was called
+
+        @throw VCF-WRITE-ERROR there is an output path or stream, and records were created that were neither written
+        nor returned by a call, and that were not given up with rollback(); not raised for an object of a derived
+        class, nor if an exception raised after the creation of the provider ends its scope
     */
     destructor() {
-        if (created) {
-            commit();
-        } else if (writer) {
-            writer.close();
-            delete writer;
+        # the writer holds only memory, so it is not closed: the code that the provider was lent to may be refused Java
+        # calls
+        remove writer;
+        if (output && Class::getClass(self).getPathName() == "VcfDataProvider::VcfWriteDataProvider") {
+            output.checkLost("VCF-WRITE-ERROR", name);
         }
+    }
+
+    #! Refused: its output has a single owner
+    /** @throw VCF-WRITE-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "VCF-WRITE-ERROR", sprintf("a %s cannot be copied: its output has a single owner", self.className());
     }
 
     #! Creates a single record in the data provider
@@ -183,11 +196,18 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
     private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
         writer.writeContact(rec);
         ++created;
+        output.recordCreated();
         return rec;
     }
 
     #! Commits (writes) the VCF file
-    /** Call this method when you are done writing records to ensure the file is written.
+    /** Call this method when all records were created; without it or
+        @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()", nothing is written.  All errors of the
+        output are raised, also those of a transfer in the background; if the call fails, a remote location does not
+        get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps the
+        part that was written.  No more records can be created after the call.
+
+        Without an output path and stream, nothing is written.
     */
     commit() {
         if (!writer) {
@@ -197,15 +217,17 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
             writer.close();
             delete writer;
         }
-        if (path) {
-            OutputStreamWrapper os = FileLocationHandler::getOutputStreamForLocation(path);
-            on_exit {
-                os.close();
-                os.waitForIo();
-            }
-            writer.writeToStream(os);
-        } else if (stream) {
-            writer.writeToStream(stream);
+        output.write(sub (OutputStream os) { writer.writeToStream(os); });
+    }
+
+    #! Gives up the records: nothing is written
+    /** No more records can be created after the call
+    */
+    rollback() {
+        output.setDone();
+        if (writer) {
+            writer.close();
+            delete writer;
         }
     }
 
@@ -214,7 +236,7 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
         otherwise no value is returned
     */
     private *hash<GeneratedDataInfo> finishCreateImpl() {
-        if (path || stream) {
+        if (output.hasOutput()) {
             commit();
             return;
         }
@@ -235,7 +257,9 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
         if (!writer) {
             throw "VCF-WRITE-ERROR", "writer has already been committed";
         }
-        return writer.getBytes();
+        binary rv = writer.getBytes();
+        output.setDone();
+        return rv;
     }
 
     #! Returns the number of records created

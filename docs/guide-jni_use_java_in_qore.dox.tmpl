@@ -1420,6 +1420,32 @@ System::out.println("testing...");
     idempotent.  Registering after two loaders have already defined the name raises an error because an existing JVM
     class-identity split cannot be repaired.  Do not register a name whose Qore definitions differ between Programs.
 
+    @subsection jni_child_program_classes Java Classes of Qore Classes in Child Programs
+
+    A child @ref Qore::Program "Program" and its parent have one Java class for each
+    \c qore.<i>Namespace</i>.<i>Class</i> name: if the parent has a %Qore class at the path, Java code in the child
+    gets the Java class of the parent's %Qore class, also if the child declares a class of its own at the same path.
+    It cannot be otherwise: Java identifies a class by its name and class loader, so a Java class of the parent whose
+    methods name such a class could not be used with the class of the child.
+
+    Give a class that Java code uses in a child %Program a namespace path that the parent does not have:
+    @code{.py}
+# the parent declares ::Order, which Java code imports as qore.Order; the child declares its own class as:
+namespace MyChild {
+    class Order {
+    }
+}
+# Java code in the child imports it as qore.MyChild.Order
+    @endcode
+
+    Java code that is compiled at run time with @ref org.qore.jni.compiler.QoreJavaCompiler "QoreJavaCompiler" or
+    @ref org.qore.jni.compiler.QoreKotlinCompiler "QoreKotlinCompiler" uses the Java class that the %Program has for a
+    class of a %Python module, although a compiler has a class loader of its own: an object that the %Program made can
+    be cast to the imported class.  The same applies to a \c qore class that Java code of the %Program used before the
+    compilation; a \c qore.<i>Class</i> class of the root namespace that it did not use before is made for the
+    compiled code alone.  A class whose byte code was given to the compiler (ex: with \c injectClass()) is the
+    compiler's own, and so is the class of a child %Program at a path that the parent has as well.
+
     @subsection jni_same_name_classes Java Classes of the Same Name from Different Class Loaders
 
     As in Java, a Java class is identified by its name and its class loader: classes of the same name from different

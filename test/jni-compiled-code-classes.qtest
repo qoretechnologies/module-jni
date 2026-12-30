@@ -1,0 +1,262 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires jni
+%requires QUnit
+
+%try-module python
+%define NoPython
+%endtry
+
+%module-cmd(jni) add-relative-classpath ../build/qore-jni.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.QoreURLClassLoader
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+
+%exec-class JniCompiledCodeClassesTest
+
+# each case has its own classes, as a Java class that is made once stays
+class CompiledProgramFirst {
+    int get() { return 1; }
+}
+class CompiledCast {
+    int get() { return 3; }
+}
+class CompiledBase {
+    string who() { return "base"; }
+}
+class CompiledInjected {
+    int get() { return 4; }
+}
+class CompiledByName {
+    int get() { return 6; }
+}
+class CompiledInChild {
+    string who() { return "parent"; }
+}
+class CompiledForChild {
+    string who() { return "parent"; }
+}
+class CompiledByteCode {
+    int get() { return 5; }
+}
+namespace CompiledNs {
+    class Inner {
+        int get() { return 7; }
+    }
+}
+
+#! Java code that is compiled at run time uses the Java classes of its Program (qore#10384)
+/** A compiler has a class loader of its own, whose parent is the one of the Program.  If both define a class of the
+    same name, an object of one cannot be cast to the other.
+*/
+class JniCompiledCodeClassesTest inherits QUnit::Test {
+    constructor() : QUnit::Test("JNI classes of the Program in code compiled at run time", "1.0", \ARGV) {
+        addTestCase("the Program uses the class first", \programFirstTest());
+        addTestCase("a class in a namespace", \namespaceTest());
+        addTestCase("objects are passed in both directions", \castTest());
+        addTestCase("a compiled subclass", \subclassTest());
+        addTestCase("a class that was injected into the compiler", \injectedTest());
+        addTestCase("a class that was compiled with a name of the Program", \compiledNameTest());
+        addTestCase("a child Program with a class at a path of its parent", \childTest());
+        addTestCase("code that a Program compiles for a child Program", \definedInChildTest());
+        addTestCase("the compiler can read the byte code", \byteCodeTest());
+        addTestCase("a class that the Program does not have", \missingTest());
+        addTestCase("a class of a Python module that compiled code uses first", \pythonTest());
+        addTestCase("a Python object in compiled code", \pythonCastTest());
+        set_return_value(main());
+    }
+
+    #! Returns the Java class that the class loader of this Program gives for the name
+    private object load(string name) {
+        return get_class_loader().loadClass(name);
+    }
+
+    private object newCompiler() {
+        # the constructor has overloads that take one argument, so the options are given (qore#7990)
+        return new QoreJavaCompiler(get_class_loader(), NOTHING);
+    }
+
+    #! Compiles a class that uses the given class
+    private object compileUser(string name, string java_name, *object compiler) {
+        compiler = compiler ?? newCompiler();
+        return compiler.compile({
+            name: sprintf("public class %s {
+    public static Class<?> cls() { return %s.class; }
+    public static Object make() throws Throwable { return new %s(); }
+    public static boolean isInstance(Object o) { return o instanceof %s; }
+    public static String take(Object o) { return ((%s)o).getClass().getName(); }
+}
+", name, java_name, java_name, java_name, java_name),
+        }){name}.cls;
+    }
+
+    private auto call(object cls, string method) {
+        return cls.getMethod(method).invoke(NOTHING);
+    }
+
+    private auto call(object cls, string method, auto arg) {
+        return cls.getMethod(method, load("java.lang.Object")).invoke(NOTHING, arg);
+    }
+
+    #! Checks that both Java classes are the same one
+    private assertSameClass(object expected, object actual, string msg) {
+        assertEq(expected.getName(), actual.getName(), msg + ": name");
+        assertTrue(expected.equals(actual), msg);
+    }
+
+    programFirstTest() {
+        object own = load("qore.CompiledProgramFirst");
+        assertSameClass(own, call(compileUser("ProgramFirst1", "qore.CompiledProgramFirst"), "cls"), "compiled code");
+        assertSameClass(own, call(compileUser("ProgramFirst2", "qore.CompiledProgramFirst"), "cls"),
+            "code of a second compiler");
+    }
+
+    namespaceTest() {
+        object first = call(compileUser("NamespaceUser", "qore.CompiledNs.Inner"), "cls");
+        assertSameClass(first, load("qore.CompiledNs.Inner"), "the Program");
+    }
+
+    castTest() {
+        object user = compileUser("CastUser", "qore.CompiledCast");
+        # an object that the Program's class loader made
+        object own = load("qore.CompiledCast").getDeclaredConstructor().newInstance();
+        assertEq("qore.CompiledCast", call(user, "take", own));
+        # an object of compiled code
+        object other = compileUser("CastUser2", "qore.CompiledCast");
+        assertTrue(call(user, "isInstance", call(other, "make")));
+        assertEq("qore.CompiledCast", call(user, "take", call(other, "make")));
+    }
+
+    subclassTest() {
+        object own = load("qore.CompiledBase");
+        object cls = newCompiler().compile({
+            "CompiledDerived": "public class CompiledDerived extends qore.CompiledBase {
+    public CompiledDerived() throws Throwable { }
+    public static String run() throws Throwable { return \"derived \" + new CompiledDerived().who(); }
+}
+",
+        })."CompiledDerived".cls;
+        assertSameClass(own, cls.getSuperclass(), "the superclass");
+        assertEq("derived base", call(cls, "run"));
+    }
+
+    injectedTest() {
+        # byte code that is given to a compiler is its own class also for a name of the Program
+        object own = load("qore.CompiledInjected");
+        binary code = get_class_loader().generateByteCode("qore.CompiledInjected");
+        object compiler = newCompiler();
+        compiler.injectClass("qore.CompiledInjected", code);
+        object cls = call(compileUser("InjectedUser", "qore.CompiledInjected", compiler), "cls");
+        assertEq("qore.CompiledInjected", cls.getName());
+        assertFalse(own.equals(cls), "the injected class is used");
+        # another compiler has the class of the Program
+        assertSameClass(own, call(compileUser("InjectedUser2", "qore.CompiledInjected"), "cls"), "another compiler");
+    }
+
+    compiledNameTest() {
+        # source code with the name of a class of the Program makes a class of the compiler
+        object own = load("qore.CompiledByName");
+        object cls = newCompiler().compile({
+            "qore.CompiledByName": "package qore;
+public class CompiledByName {
+    public static String run() { return \"compiled\"; }
+}
+",
+        })."qore.CompiledByName".cls;
+        assertEq("qore.CompiledByName", cls.getName());
+        assertFalse(own.equals(cls), "the compiled class is used");
+        assertEq("compiled", call(cls, "run"));
+    }
+
+    childTest() {
+        # the parent's Java class exists before the child compiles
+        load("qore.CompiledInChild");
+        Program p(PO_NEW_STYLE);
+        p.parse("%requires jni
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+class CompiledInChild { string who() { return 'child'; } }
+class OnlyInChild { string who() { return 'only child'; } }
+string sub run(string cls) {
+    string name = 'User' + cls;
+    QoreJavaCompiler c(get_class_loader(), NOTHING);
+    object user = c.compile({
+        name: 'public class ' + name + ' extends qore.' + cls + ' {
+    public ' + name + '() throws Throwable { }
+    public static String run() throws Throwable { return new ' + name + '().who(); }
+}',
+    }){name}.cls;
+    return user.getMethod('run').invoke(NOTHING);
+}
+", "child");
+        assertEq("child", p.callFunction("run", "CompiledInChild"), "the class of the child is compiled and used");
+        assertEq("only child", p.callFunction("run", "OnlyInChild"));
+    }
+
+    definedInChildTest() {
+        # the compilation does not make the Java class in this Program, where the child would find it before its own
+        binary code = newCompiler().compile({
+            "DefinedInChild": "public class DefinedInChild extends qore.CompiledForChild {
+    public DefinedInChild() throws Throwable { }
+    public static String run() throws Throwable { return new DefinedInChild().who(); }
+}
+",
+        })."DefinedInChild".file.openInputStream().readAllBytes();
+        Program p(PO_NEW_STYLE);
+        p.parse("%requires jni
+class CompiledForChild { string who() { return 'child'; } }
+string sub run() { return get_class_loader().loadClass('DefinedInChild').getMethod('run').invoke(NOTHING); }
+", "child");
+        p.issueModuleCmd("jni", "define-class DefinedInChild " + code.toBase64());
+        assertEq("child", p.callFunction("run"));
+    }
+
+    byteCodeTest() {
+        object own = load("qore.CompiledByteCode");
+        object loader = QoreURLClassLoader::createDerived(get_class_loader());
+        assertSameClass(own, loader.loadClass("qore.CompiledByteCode"), "a derived class loader");
+        assertFalse(loader.hasPendingClass("qore.CompiledByteCode"));
+        loader.copyPendingClass(own);
+        assertTrue(loader.hasPendingClass("qore.CompiledByteCode"));
+        assertGt(0, loader.getAllPendingClasses()."qore.CompiledByteCode".size());
+        assertSameClass(own, loader.loadClass("qore.CompiledByteCode"), "the byte code is not used for another class");
+        # a class of another kind of class loader has none
+        loader.copyPendingClass(load("java.lang.String"));
+        assertFalse(loader.hasPendingClass("java.lang.String"));
+    }
+
+    missingTest() {
+        object loader = QoreURLClassLoader::createDerived(get_class_loader());
+        assertThrows("JNI-ERROR", "ClassNotFoundException.*CompiledNoSuchClass", \loader.loadClass(),
+            "qore.CompiledNoSuchClass");
+        assertThrows("JNI-ERROR", \compileUser(), ("MissingUser", "qore.CompiledNoSuchClass"));
+    }
+
+    pythonTest() {
+%ifdef NoPython
+        testSkip("no python module");
+%else
+        object first = call(compileUser("PythonUser1", "pythonmod.collections.OrderedDict"), "cls");
+        assertSameClass(first, load("pythonmod.collections.OrderedDict"), "the Program");
+        assertSameClass(first, call(compileUser("PythonUser2", "pythonmod.collections.OrderedDict"), "cls"),
+            "code of a second compiler");
+%endif
+    }
+
+    pythonCastTest() {
+%ifdef NoPython
+        testSkip("no python module");
+%else
+        object user = compileUser("PythonCastUser", "pythonmod.fractions.Fraction");
+        object own = load("pythonmod.fractions.Fraction").getDeclaredConstructor().newInstance();
+        assertEq("pythonmod.fractions.Fraction", call(user, "take", own));
+%endif
+    }
+}

@@ -1500,6 +1500,25 @@ protected:
     typedef ForkAbandonedContainer<std::map<std::string, GlobalReference<jclass>>> q2jmap_t;
     q2jmap_t q2jmap;
 
+    //! the number of Programs with jni data that have been deleted in the process
+    /** Increased when the class loader of the Program has been cleared.  q2jmap can have Java classes of a parent
+        Program, which cannot be used any more when that Program is deleted: the map is checked for them when this number
+        has changed since the last check, so that a lookup costs one atomic read more while no Program is deleted
+    */
+    DLLLOCAL static std::atomic<uint64_t> deleted_pgm_count;
+    //! the value of deleted_pgm_count for which q2jmap was checked last; codeGenLock must be held
+    uint64_t checked_pgm_count = 0;
+    //! the number of deleted parent Programs when q2jmap was checked last; codeGenLock must be held
+    jint deleted_parent_count = 0;
+
+    //! Removes the Java classes of deleted parent Programs from q2jmap, if any was deleted since the last check
+    /** codeGenLock must be held; takes no other lock and loads no Java class
+
+        @param env the JNI environment
+        @param pgm_count the value of deleted_pgm_count that the caller read
+    */
+    DLLLOCAL void removeDeletedClasses(Env& env, uint64_t pgm_count);
+
     // map of Qore class paths currently being created -> nesting refcount
     /** Refcounted (not a plain set) because the same class path can legitimately be entered
         nested during a single generation pass (e.g. two QoreClass instances that share a

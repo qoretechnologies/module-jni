@@ -55,6 +55,10 @@ hashdecl OdsWriteSheetInfo {
 }
 
 #! Provides a data provider for writing ODS files
+/** The file or stream is written only with commit() or
+    @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()"; a provider that is released with records that
+    were neither written nor given up with rollback() raises an exception
+*/
 public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
     public {
         #! Provider info
@@ -286,11 +290,8 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
     private:internal {
         # private:internal: a subclass, which code restricted from the file system can declare, cannot read or
         # change them (qore#7811)
-        #! The output path
-        *string path;
-
-        #! The output stream
-        *OutputStream stream;
+        #! The output: the path, the stream, or neither
+        Priv::WriteProviderOutput output;
 
         #! The name of the object
         string name;
@@ -327,7 +328,7 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
             error("ODS-WRITE-OPTION-ERROR", "cannot provide \"path\" option when path is given as first "
                 "argument");
         }
-        self.path = path;
+        output = new Priv::WriteProviderOutput(path);
         name = path;
         self.opts = copts - ("path", "stream");
         setupWriter();
@@ -346,7 +347,7 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
             error("ODS-WRITE-OPTION-ERROR", "cannot provide \"stream\" option when stream is given as first "
                 "argument");
         }
-        self.stream = stream;
+        output = new Priv::WriteProviderOutput(NOTHING, stream);
         name = sprintf("ods-stream=%s", stream.uniqueHash());
         self.opts = copts - ("path", "stream");
         setupWriter();
@@ -362,12 +363,13 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
                 error("ODS-WRITE-OPTION-ERROR", "cannot provide both \"stream\" and \"path\" options; use either "
                     "one or the other");
             }
-            path = copts.path;
-            name = path;
+            output = new Priv::WriteProviderOutput(copts.path);
+            name = copts.path;
         } else if (copts.stream) {
-            stream = copts.stream;
-            name = sprintf("ods-stream=%s", stream.uniqueHash());
+            output = new Priv::WriteProviderOutput(NOTHING, copts.stream);
+            name = sprintf("ods-stream=%s", copts.stream.uniqueHash());
         } else {
+            output = new Priv::WriteProviderOutput();
             name = "ods-data";
         }
         self.opts = copts - ("path", "stream");
@@ -666,17 +668,40 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
         return name;
     }
 
-    #! Releases the writer
-    /** A provider that created no record does not change its file or stream: it may have been made to get information;
-        call commit() to write a file without records
+    private:internal {
+        #! The unique hash of the object that made the output, and reports records that were not written
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
+    #! Destroys the provider; nothing is written
+    /** The file or stream stays as it was, unless commit() or
+        @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()" was called
+
+        @throw ODS-WRITE-ERROR there is an output path or stream, and records were created that were neither written
+        nor returned by a call, and that were not given up with rollback(); not raised for an object of a derived
+        class, nor if an exception raised after the creation of the provider ends its scope
     */
     destructor() {
-        if (created) {
-            commit();
-        } else if (writer) {
-            writer.close();
+        if (owner != self.uniqueHash()) {
+            return;
+        }
+        if (writer) {
+            Priv::JavaObjectCloser::close(writer);
             delete writer;
         }
+        if (output && Class::getClass(self).getPathName() == "OdsDataProvider::OdsWriteDataProvider") {
+            output.checkLost("ODS-WRITE-ERROR", name);
+        }
+    }
+
+    #! Refused: its output has a single owner
+    /** @throw ODS-WRITE-ERROR the provider cannot be copied
+    */
+    copy() {
+        throw "ODS-WRITE-ERROR", sprintf("a %s cannot be copied: its output has a single owner", self.className());
     }
 
     #! Creates a single record in the data provider
@@ -701,6 +726,7 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
         }
         writer.writeRow(getRow(rec));
         ++created;
+        output.recordCreated();
         return rec;
     }
 
@@ -737,6 +763,7 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
             ++sheets[i].count;
         }
         ++created;
+        output.recordCreated();
         return rec;
     }
 
@@ -780,23 +807,33 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
     }
 
     #! Commits (writes) the ODS file
+    /** Call this method when all records were created; without it or
+        @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()", nothing is written.  All errors of the
+        output are raised, also those of a transfer in the background; if the call fails, a remote location does not
+        get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps the
+        part that was written.  No more records can be created after the call.
+
+        Without an output path and stream, nothing is written.
+    */
     commit() {
         if (!writer) {
             return;
         }
         on_exit {
-            writer.close();
+            Priv::JavaObjectCloser::close(writer);
             delete writer;
         }
-        if (path) {
-            OutputStreamWrapper os = FileLocationHandler::getOutputStreamForLocation(path);
-            on_exit {
-                os.close();
-                os.waitForIo();
-            }
-            writer.writeToStream(os);
-        } else if (stream) {
-            writer.writeToStream(stream);
+        output.write(sub (OutputStream os) { writer.writeToStream(os); });
+    }
+
+    #! Gives up the records: nothing is written
+    /** No more records can be created after the call
+    */
+    rollback() {
+        output.setDone();
+        if (writer) {
+            Priv::JavaObjectCloser::close(writer);
+            delete writer;
         }
     }
 
@@ -807,7 +844,7 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
         or more
     */
     private *hash<GeneratedDataInfo> finishCreateImpl() {
-        if (path || stream) {
+        if (output.hasOutput()) {
             commit();
             return;
         }
@@ -835,7 +872,9 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
         if (!writer) {
             throw "ODS-WRITE-ERROR", "writer has already been committed";
         }
-        return writer.getBytes();
+        binary rv = writer.getBytes();
+        output.setDone();
+        return rv;
     }
 
     #! Returns the number of records created

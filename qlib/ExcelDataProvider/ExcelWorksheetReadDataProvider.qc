@@ -41,7 +41,7 @@ public class ExcelWorksheetReadDataProvider inherits DataProvider::AbstractDataP
 
     private {
         #! the spreadsheet file: the file of the parent provider or a copy of the input; no value without input
-        *ExcelFile file;
+        *Priv::ExcelFileHolder file;
 
         #! the configured iterator of the next search
         /** It is created in advance so that an unknown worksheet or invalid options fail when the provider is
@@ -74,7 +74,7 @@ public class ExcelWorksheetReadDataProvider inherits DataProvider::AbstractDataP
     constructor(InputStream i, string name, string sheet, *hash<auto> opts) {
         # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
         DataProviderActionCatalog::checkSandboxAccess(ExcelDataProvider::AppName);
-        file = new ExcelFile(i);
+        file = new Priv::ExcelFileHolder(new ExcelFile(i));
         setup(name, sheet, opts);
     }
 
@@ -89,7 +89,7 @@ public class ExcelWorksheetReadDataProvider inherits DataProvider::AbstractDataP
     constructor(string path, string name, string sheet, *hash<auto> opts) {
         # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
         DataProviderActionCatalog::checkSandboxAccess(ExcelDataProvider::AppName);
-        file = new ExcelFile(FileLocationHandler::getBinaryStreamFromLocation(path));
+        file = new Priv::ExcelFileHolder(new ExcelFile(FileLocationHandler::getBinaryStreamFromLocation(path)));
         setup(name, sheet, opts);
     }
 
@@ -102,18 +102,33 @@ public class ExcelWorksheetReadDataProvider inherits DataProvider::AbstractDataP
     constructor(ExcelFile file, string name, string sheet, *hash<auto> opts) {
         # uncontrolled Java calls (QDOM_UNCONTROLLED_API): sandboxed code is refused up front (qore#5741)
         DataProviderActionCatalog::checkSandboxAccess(ExcelDataProvider::AppName);
-        self.file = file.retain();
+        self.file = new Priv::ExcelFileHolder(file.retain());
         setup(name, sheet, opts);
     }
 
-    #! Releases the workbook file, if any
+    private:internal {
+        #! The unique hash of the object that made the iterator, and closes it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
+    #! Closes the iterator of the next search; the file is deleted with its last user
     destructor() {
-        on_exit if (file) {
-            file.close();
+        if (owner != self.uniqueHash()) {
+            return;
         }
         if (i) {
-            i.close();
+            Priv::JavaObjectCloser::close(i);
         }
+    }
+
+    #! A copy has the file together with the original, and an iterator of its own
+    copy() {
+        remove i;
+        # last: from here on, the destructor releases what the copy holds itself
+        owner = self.uniqueHash();
     }
 
     #! Creates the object from constructor options
@@ -129,37 +144,32 @@ public class ExcelWorksheetReadDataProvider inherits DataProvider::AbstractDataP
                 "given");
         }
         if (copts.path) {
-            file = new ExcelFile(FileLocationHandler::getBinaryStreamFromLocation(copts.path));
+            file = new Priv::ExcelFileHolder(
+                new ExcelFile(FileLocationHandler::getBinaryStreamFromLocation(copts.path)));
         } else if (copts.stream) {
-            file = new ExcelFile(copts.stream);
+            file = new Priv::ExcelFileHolder(new ExcelFile(copts.stream));
         } else if (copts.data) {
-            file = new ExcelFile(new BinaryInputStream(copts.data));
+            file = new Priv::ExcelFileHolder(new ExcelFile(new BinaryInputStream(copts.data)));
         }
         setup(copts.worksheet ?? "", copts.worksheet ?? "", copts - ("stream", "path", "worksheet", "data"));
     }
 
     #! Common constructor code
-    /** Creates the iterator of the first search, which checks the worksheet and the options; the file is released
-        if this fails, as the destructor is not run when a constructor fails
+    /** Creates the iterator of the first search, which checks the worksheet and the options; if this fails, the
+        file is released with the members of the object
     */
     private setup(string name, string sheet, *hash<auto> opts) {
         self.name = name;
         self.sheet = sheet;
         self.opts = opts;
         if (file) {
-            try {
-                i = getIterator();
-            } catch (hash<ExceptionInfo> ex) {
-                file.close();
-                remove file;
-                rethrow;
-            }
+            i = getIterator();
         }
     }
 
     #! Returns a new iterator over the worksheet, configured with the options
     private ExcelIterator getIterator() {
-        ExcelIterator rv(file.getPath(), sheet);
+        ExcelIterator rv(file.getFile().getPath(), sheet);
         try {
             ExcelReadDataProvider::configureIterator(rv, opts);
         } catch (hash<ExceptionInfo> ex) {

@@ -348,16 +348,8 @@ public final class QoreDynamicImportStubs {
         if (classLoader.hasPendingClass(name)) {
             return true;
         }
-        ClassLoader ownerLoader = ancestor.getClassLoader();
-        if (!(ownerLoader instanceof QoreURLClassLoader)) {
-            return true;
-        }
         try {
-            // the class is already defined: this returns the bytecode cached by its owning class loader
-            byte[] bytes = ((QoreURLClassLoader) ownerLoader).generateByteCode(name);
-            if (bytes != null) {
-                classLoader.addPendingClass(name, bytes);
-            }
+            classLoader.copyPendingClass(ancestor);
         } catch (ClassNotFoundException e) {
             // cannot happen for a class that is defined; the walk goes on
         }

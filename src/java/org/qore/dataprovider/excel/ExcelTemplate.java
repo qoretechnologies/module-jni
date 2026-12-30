@@ -33,6 +33,7 @@ import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFTable;
 import org.apache.poi.xssf.usermodel.XSSFTableColumn;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.STCellType;
 import org.qore.jni.Hash;
 
 /** Discovers workbook names and Excel tables, and fills a private copy of a template. */
@@ -214,6 +215,11 @@ public final class ExcelTemplate {
     }
 
     private static void setValue(XSSFCell cell, Object value, String target) {
+        // XSSFCell.setCellValue() keeps the type and the text of a cell with an inline string, which readers show
+        // instead of the new value; a blank cell keeps only its style
+        if (cell.getCTCell().getT() == STCellType.INLINE_STR || cell.getCTCell().isSetIs()) {
+            cell.setBlank();
+        }
         if (value == null) {
             cell.setBlank();
         } else if (value instanceof String) {

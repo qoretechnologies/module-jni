@@ -28,7 +28,7 @@
 
 # supports using the DataProvider module
 %requires(reexport) DataProvider >= 3.12
-%requires FileLocationHandler
+%requires FileLocationHandler >= 3.6
 %requires Util
 
 # iCal4j JARs
@@ -44,7 +44,7 @@
 %module-cmd(jni) import org.qore.dataprovider.ical.IcsWriter
 
 module IcsDataProvider {
-    version = "1.2";
+    version = "1.3";
     desc = "user module providing a data provider API for reading and writing iCalendar (ICS) files";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -259,6 +259,21 @@ module IcsDataProvider {
 */
 
 /** @page icsdataproviderreleasenotes IcsDataProvider Release Notes
+
+    @section IcsDataProvider_v1_3 IcsDataProvider Module Version 1.3
+    - a @ref IcsDataProvider::IcsWriteDataProvider "IcsWriteDataProvider" writes its file or stream only with
+      \c commit() or \c finishCreate(), which also write a file without records.  A provider that is released before leaves
+      its file or stream as it was
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
+    - <b>Behavior change</b>: if records were created with a provider that is released without \c commit() and
+      \c finishCreate(), the release raises \c ICS-WRITE-ERROR; before, it wrote the file or stream.  Call \c rollback() to
+      give up the records
+    - the location of an output file is checked when the provider is created, with the access and the directory of the
+      code that creates it, and is opened with them when the data are written; if writing fails, a remote location
+      does not get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps
+      the part that was written
+    - a @ref IcsDataProvider::IcsWriteDataProvider "IcsWriteDataProvider" cannot be copied
+      (\c ICS-WRITE-ERROR)
 
     @section IcsDataProvider_v1_2 IcsDataProvider Module Version 1.2
     - a @ref IcsDataProvider::IcsWriteDataProvider "IcsWriteDataProvider" that is released without a record does not

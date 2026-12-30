@@ -1031,11 +1031,12 @@ string sub kafka_own_client_config(object conn) {
 }",
                 "error": "^PARSE-EXCEPTION: illegal access to private member 'db_data'",
             },
-            "word write path": {
+            # the object that holds the path or the stream of the output
+            "word write output": {
                 "code": "class X inherits WordWriteDataProvider {
-    static f(WordWriteDataProvider o) { o.path = \"x\"; }
+    static f(WordWriteDataProvider o) { o.output = NOTHING; }
 }",
-                "error": "^PARSE-EXCEPTION: illegal access to private member 'path'",
+                "error": "^PARSE-EXCEPTION: illegal access to private member 'output'",
             },
             "camel ctx": {
                 "code": "class X inherits CamelProducerDataProvider {

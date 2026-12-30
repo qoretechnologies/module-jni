@@ -1,0 +1,304 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+# The Java class qore.<path> of a Program cannot be used any more when the Program was deleted: a child Program that has
+# a class, functions or constants of its own under that name gets its own Java class (qore#10387)
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires jni
+%requires QUnit
+
+%exec-class JniDeletedParentClassesTest
+
+class JniDeletedParentClassesTest inherits QUnit::Test {
+    private {
+        #! the Programs that loaded classes: a generated class can be used only while its Program exists
+        list<Program> programs();
+    }
+
+    private:internal {
+        #! the functions of each Program
+        const Source = "%requires jni
+%module-cmd(jni) add-classpath " + get_script_dir() + "../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.QoreURLClassLoader
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+%module-cmd(jni) import java.util.concurrent.atomic.AtomicReference
+%module-cmd(jni) import java.lang.Object
+# the objects are kept: a Java object does not keep its Qore object
+our list<object> kept;
+object sub load(string name) {
+    return get_class_loader().loadClass(name);
+}
+# gives an object to Java
+AtomicReference sub hold(string name) {
+    object o = create_object(name);
+    kept += o;
+    return new AtomicReference(o);
+}
+string sub qore_make(string name) {
+    return call_object_method(create_object(name), 'who');
+}
+# the result of the method of an object that Java makes
+string sub java_make(string name) {
+    object cls = load(name);
+    return cls.getMethod('who').invoke(cls.getDeclaredConstructor().newInstance());
+}
+# true if a Qore object of the Program has the Java class that its class loader gives
+bool sub java_is(string name, string java_name) {
+    return load(java_name).isInstance(hold(name).get());
+}
+auto sub java_static(string name, string method) {
+    return load(name).getMethod(method).invoke(NOTHING);
+}
+auto sub java_field(string name, string field) {
+    return load(name).getField(field).get(NOTHING);
+}
+string sub java_compile(string name) {
+    QoreJavaCompiler c(get_class_loader(), NOTHING);
+    object cls = c.compile({'OwnUser': 'public class OwnUser {
+    public static Object run() throws Throwable {
+        return new ' + name + '().who();
+    }
+}'}){'OwnUser'}.cls;
+    return cls.getMethod('run').invoke(NOTHING);
+}
+Program sub child(string src) {
+    Program p(PO_NEW_STYLE);
+    p.parse(src, 'child');
+    return p;
+}
+";
+
+        #! the Java names of the classes and their Qore names
+        const Names = {
+            "qore.Own": "Own",
+            "qore.OwnNs.Inner": "OwnNs::Inner",
+        };
+
+        #! what the parent does with its class
+        const ParentUses = ("nothing", "load", "object", "compile");
+    }
+
+    constructor() : QUnit::Test("JNI classes of a child Program whose parent was deleted", "1.0", \ARGV) {
+        addTestCase("classes of the child", \ownTest());
+        addTestCase("classes that the child used before", \usedBeforeTest());
+        addTestCase("the parent is deleted while the child uses a class", \deletedInUseTest());
+        addTestCase("classes inherited from the deleted Program", \inheritedTest());
+        addTestCase("classes that only the deleted Program had", \unknownClassTest());
+        addTestCase("a grandchild Program", \grandchildTest());
+        addTestCase("functions and constants", \functionTest());
+        addTestCase("a parent that exists", \existingParentTest());
+        set_return_value(main());
+    }
+
+    #! Returns the classes of a Program, whose methods return \a who
+    private static string getClasses(string who, string mod = "") {
+        return sprintf("%sclass Own {
+    string who() { return '%s'; }
+}
+%snamespace OwnNs {
+    %sclass Inner {
+        string who() { return '%s inner'; }
+    }
+}
+", mod, who, mod, mod, who);
+    }
+
+    private static string getWho(string who, string java_name) {
+        return java_name == "qore.Own" ? who : who + " inner";
+    }
+
+    #! Returns a Program that the caller can delete
+    private static Program getParent(string src = getClasses("parent")) {
+        Program p(PO_NEW_STYLE);
+        p.parse(Source + src, "parent");
+        return p;
+    }
+
+    private Program getChild(Program parent, string src) {
+        Program p = parent.callFunction("child", Source + src);
+        programs += p;
+        return p;
+    }
+
+    #! Uses the classes of a Program in Java
+    private use(Program p, string how, string who) {
+        foreach hash<auto> i in (Names.pairIterator()) {
+            switch (how) {
+                case "load": p.callFunction("load", i.key); break;
+                case "object": p.callFunction("hold", i.value); break;
+                case "compile":
+                    assertEq(getWho(who, i.key), p.callFunction("java_compile", i.key));
+                    break;
+            }
+        }
+    }
+
+    #! Checks that the Java classes of the Program are those of its own classes
+    private check(Program p, string who, string label) {
+        foreach hash<auto> i in (Names.pairIterator()) {
+            string l = label + ": " + i.key;
+            assertEq(getWho(who, i.key), p.callFunction("java_make", i.key), l);
+            assertTrue(p.callFunction("java_is", i.value, i.key), l);
+            assertEq(getWho(who, i.key), p.callFunction("java_compile", i.key), l);
+        }
+    }
+
+    ownTest() {
+        foreach string how in (ParentUses) {
+            Program parent = getParent();
+            use(parent, how, "parent");
+            Program child = getChild(parent, getClasses("child"));
+            delete parent;
+            check(child, "child", how);
+        }
+    }
+
+    #! The child used the Java class of the parent as long as the parent existed
+    usedBeforeTest() {
+        foreach string how in (ParentUses) {
+            Program parent = getParent();
+            use(parent, "load", "parent");
+            Program child = getChild(parent, getClasses("child"));
+            foreach hash<auto> i in (Names.pairIterator()) {
+                switch (how) {
+                    case "load": child.callFunction("load", i.key); break;
+                    case "object": child.callFunction("hold", i.value); break;
+                    case "compile": child.callFunction("java_compile", i.key); break;
+                }
+            }
+            delete parent;
+            check(child, "child", how);
+        }
+    }
+
+    #! Another thread deletes the parent when the child has loaded the Java class and has not stored it yet
+    deletedInUseTest() {
+        try {
+            call_function("Jni::org::qore::jni::dbg_jni_set_context_gate", NOTHING, "code-gen-save");
+        } catch (hash<ExceptionInfo> ex) {
+            if (ex.err == "NO-FUNCTION") {
+                testSkip("the jni module's debug functions require a debug build");
+            }
+            rethrow;
+        }
+        foreach string java_name in (keys Names) {
+            deletedInUse(java_name, False);
+            deletedInUse(java_name, True);
+        }
+    }
+
+    #! The parent is deleted when the child has loaded a class and has not stored it yet
+    /** @param used_again other code of the child uses its other class after the deletion and before the class is stored
+    */
+    private deletedInUse(string java_name, bool used_again) {
+        Program parent = getParent();
+        use(parent, "load", "parent");
+        Program child = getChild(parent, getClasses("child"));
+        int runs = 0;
+        code gate = sub () {
+            if (runs++) {
+                return;
+            }
+            Counter done(1);
+            background sub () {
+                on_exit done.dec();
+                delete parent;
+            }();
+            assertEq(0, done.waitForZero(60s), "the deletion ended while the child held its lock");
+            if (used_again) {
+                map child.callFunction("hold", $1.value), Names.pairIterator(), $1.key != java_name;
+            }
+        };
+        call_function("Jni::org::qore::jni::dbg_jni_set_context_gate", gate, "code-gen-save");
+        {
+            on_exit call_function("Jni::org::qore::jni::dbg_jni_set_context_gate", NOTHING, "code-gen-save");
+            child.callFunction("hold", Names{java_name});
+        }
+        assertGt(0, runs, java_name + (used_again ? " used again" : "") + ": the gate ran");
+        check(child, "child", java_name + (used_again ? " used again" : ""));
+    }
+
+    #! The code of such a class is gone: Java gets the same error as Qore code
+    inheritedTest() {
+        foreach string how in (ParentUses) {
+            Program parent = getParent(getClasses("parent", "public "));
+            use(parent, how, "parent");
+            Program child = getChild(parent, "");
+            delete parent;
+            foreach hash<auto> i in (Names.pairIterator()) {
+                string l = how + ": " + i.key;
+                assertThrows("PROGRAM-ERROR", \child.callFunction(), ("qore_make", i.value), l);
+                assertThrows("PROGRAM-ERROR", \child.callFunction(), ("java_make", i.key), l);
+            }
+        }
+    }
+
+    #! A Program that has no class of the name keeps the Java class of the deleted Program that it has loaded
+    unknownClassTest() {
+        # the classes are not public, so the child does not have them
+        Program parent = getParent();
+        Program child = getChild(parent, "");
+        hash<string, object> classes = map {$1: child.callFunction("load", $1)}, keys Names;
+        delete parent;
+        foreach string name in (keys Names) {
+            assertTrue(classes{name}.equals(child.callFunction("load", name)), name);
+            assertThrows("JNI-ERROR", "Program that generated this class is no longer available", \child.callFunction(),
+                ("java_make", name));
+        }
+    }
+
+    grandchildTest() {
+        foreach string how in (ParentUses) {
+            Program parent = getParent();
+            use(parent, how, "parent");
+            # the Program between them has no such class
+            Program child = getChild(parent, "");
+            Program grandchild = getChild(child, getClasses("grandchild"));
+            delete parent;
+            check(grandchild, "grandchild", how);
+        }
+    }
+
+    functionTest() {
+        code get_code = string sub (string who) {
+            return sprintf("string sub own_func() { return '%s'; }
+const OwnConst = '%s';
+namespace OwnNs {
+    string sub inner_func() { return '%s'; }
+    const InnerConst = '%s';
+}
+", who, who, who, who);
+        };
+        Program parent = getParent(get_code("parent"));
+        checkFunctions(parent, "parent");
+        Program child = getChild(parent, get_code("child"));
+        delete parent;
+        checkFunctions(child, "child");
+    }
+
+    private checkFunctions(Program p, string who) {
+        assertEq(who, p.callFunction("java_static", "qore.$Functions", "own_func"));
+        assertEq(who, p.callFunction("java_field", "qore.$Constants", "OwnConst"));
+        assertEq(who, p.callFunction("java_static", "qore.OwnNs.$Functions", "inner_func"));
+        assertEq(who, p.callFunction("java_field", "qore.OwnNs.$Constants", "InnerConst"));
+    }
+
+    #! There is one Java class for a name in a chain of Programs: the one of the parent, if there is one
+    existingParentTest() {
+        Program parent = getParent();
+        programs += parent;
+        use(parent, "load", "parent");
+        Program child = getChild(parent, "");
+        assertTrue(parent.callFunction("load", "qore.Own").equals(child.callFunction("load", "qore.Own")));
+        assertEq("parent", child.callFunction("java_make", "qore.Own"));
+        child = getChild(parent, getClasses("child"));
+        assertTrue(parent.callFunction("load", "qore.Own").equals(child.callFunction("load", "qore.Own")));
+    }
+}

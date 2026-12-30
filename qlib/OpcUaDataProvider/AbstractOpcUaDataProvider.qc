@@ -31,10 +31,10 @@ public namespace OpcUaDataProvider {
     Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the OPC UA client and the
     connection options with the credentials of their creator; the members that hold them are \c transient (qore#7944).
 
-    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
-    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
-    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
-    reflection module, so it is not a credential boundary
+    @note The credentials are protected from code that a restricting sandbox governs.  The reflection module lets
+    code that is restricted only by parse options (such as \c PO_NO_FILESYSTEM) read the internals of objects, and a
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) does so,
+    too, so neither of them is a credential boundary
 */
 public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvider {
     public {
@@ -177,13 +177,23 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         logger = prev.logger;
     }
 
+    private:internal {
+        #! The unique hash of the object that made the client, and disconnects it
+        /** Copied with the other members, and set for a deserialized object: a copy, also one whose copy() was refused
+            or ended by a limit before it started, is not this object, and its destructor leaves what the original holds
+        */
+        transient string owner = self.uniqueHash();
+    }
+
     destructor() {
+        if (owner != self.uniqueHash()) {
+            return;
+        }
         if (client) {
             try {
                 # bound the disconnect so a dead server cannot hang object teardown (e.g. monitor
                 # thread stop or connection replacement); errors are ignored below
-                awaitFutureWithDeadline(client.disconnectAsync(), getConnectTimeout(copts.connect_timeout),
-                    sprintf("OPC UA disconnect from %y", Priv::ConnectionUrlMasker::maskUrl(url)));
+                Priv::JavaObjectCloser::close(client, getConnectTimeout(copts.connect_timeout));
                 debug("OPC UA: Disconnected from %y", Priv::ConnectionUrlMasker::maskUrl(url));
             } catch (hash<ExceptionInfo> ex) {
                 # ignore disconnect errors in destructor
@@ -198,6 +208,8 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
     */
     copy() {
         remove client;
+        # last: from here on, the destructor releases what the copy holds itself
+        owner = self.uniqueHash();
     }
 
     #! Awaits a CompletableFuture with an overall deadline and cooperative cancellation
