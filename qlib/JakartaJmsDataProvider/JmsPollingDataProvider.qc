@@ -67,10 +67,10 @@ public const JMS_MESSAGE_REJECTED_ERR = "JMS-MESSAGE-REJECTED";
     listener connection and session, authenticated with the credentials of their creator; the members that hold them are
     \c transient (qore#7944).
 
-    @note The credentials are protected from code restricted by parse options (such as \c PO_NO_FILESYSTEM or
-    \c PO_NO_NETWORK) and from code that a restricting sandbox governs.  A sandbox that trusts the code with
-    uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) lets it read the internals of objects with the
-    reflection module, so it is not a credential boundary
+    @note The credentials are protected from code that a restricting sandbox governs.  The reflection module lets
+    code that is restricted only by parse options (such as \c PO_NO_FILESYSTEM) read the internals of objects, and a
+    sandbox that trusts the code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) does so,
+    too, so neither of them is a credential boundary
 */
 public class JmsPollingDataProvider inherits JmsDataProviderBase, DataProvider::DelayedObservable {
     public {
