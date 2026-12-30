@@ -31,6 +31,7 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
         addTestCase("a class of a Python module in a package", \packageModuleTest());
         addTestCase("a class of a Python module that does not exist", \missingModuleTest());
         addTestCase("a class that a Python module does not have", \missingClassTest());
+        addTestCase("the classes of a Python module without public symbols", \emptyModuleTest());
         addTestCase("functions with the names of the methods of java.lang.Object", \objectFunctionNamesTest());
         addTestCase("methods with the names of the methods of java.lang.Object", \objectMethodNamesTest());
         addTestCase("a Python module is imported in one Program only", \singleImportTest());
@@ -64,6 +65,10 @@ class JniPythonModRuntimeImportTest inherits QUnit::Test {
     }
 
     missingClassTest() {
+        checkPython();
+    }
+
+    emptyModuleTest() {
         checkPython();
     }
 
@@ -216,6 +221,23 @@ auto sub java_call(string cls, string method, string src) {
         File f();
         f.open2(dir + DirSep + name + ".py", O_CREAT | O_TRUNC | O_WRONLY);
         f.write(src);
+    }
+
+    # the import of a module without public symbols creates no Qore namespace
+    emptyModuleTest() {
+        TmpDir tmp("jni-pythonmod-");
+        writeModule(tmp.path, "qore_jni_item", "class Item:\n    pass\n");
+        writeModule(tmp.path, "qore_jni_nothing", "__all__ = []\nclass Item:\n    pass\n");
+        Program p = getProgram(LoaderSource + "%module-cmd(jni) import org.qore.jni.QoreURLClassLoader
+list<string> sub list_classes(string pkg) {
+    return map $1, QoreURLClassLoader::getCurrent().getClassesInNamespace(pkg);
+}
+", tmp.path);
+        foreach string prefix in ("python.", "pythonmod.") {
+            list<string> classes = p.callFunction("list_classes", prefix + "qore_jni_item");
+            assertTrue(inlist("pythonmod.qore_jni_item.Item", classes), prefix + ": a module with a class");
+            assertEq((), p.callFunction("list_classes", prefix + "qore_jni_nothing"), prefix + ": no public symbols");
+        }
     }
 
     # static methods with the names of the methods of java.lang.Object: the generated class also got the protected

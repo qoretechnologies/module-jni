@@ -3073,7 +3073,8 @@ static jobject JNICALL qore_url_classloader_get_classes_in_namespace(JNIEnv* jen
             ns_path.replaceAll(".", "::");
             ns = pgm->findNamespace(ns_path.c_str());
 #if QORE_VERSION_CODE >= 10013
-            if (python && !module) {
+            // importing a Python module without public symbols creates no namespace: there are no classes to list
+            if (ns && python && !module) {
                 ValueHolder pm(ns->getReferencedKeyValue("python_module"), nullptr);
                 std::string python_module;
                 if (pm && pm->getType() == NT_STRING) {

@@ -2276,8 +2276,13 @@ public class QoreURLClassLoader extends URLClassLoader {
         @return true if this class loader has a Program, \a name is in \c pythonmod, and the parent has another Program
     */
     private boolean parentImportsPythonModule(String name) {
+        return name.startsWith("pythonmod.") && parentHasOtherProgram();
+    }
+
+    //! Returns true if this class loader has a Program and the parent has another one
+    private boolean parentHasOtherProgram() {
         long ptr = pgm_ptr.get();
-        if (ptr == 0 || !name.startsWith("pythonmod.")) {
+        if (ptr == 0) {
             return false;
         }
         ClassLoader parent = getParent();
@@ -3699,9 +3704,9 @@ public class QoreURLClassLoader extends URLClassLoader {
         //    info.cls, info.mod, rv);
 
         // the namespace is not looked up in a parent class loader whose Program the calling code cannot reach
-        // (qore#7015): it has no classes; nor is a Python module that this class loader's Program imported: the
-        // module of the parent's Program is another one (see parentImportsPythonModule())
-        if (rv.size() == 0 && parentProgramReachable() && !parentImportsPythonModule(packageName)) {
+        // (qore#7015): it has no classes; nor is a Python module, in any form of its name: this class loader's Program
+        // imported it to list its classes, and the parent would import it again (see parentImportsPythonModule())
+        if (rv.size() == 0 && parentProgramReachable() && !(info.python && parentHasOtherProgram())) {
             ClassLoader parent = getParent();
             //System.out.printf("getClassesInNamespace() %s; parent is %s\n", packageName,
             //    parent == null ? "null" : parent.getClass().getName());
