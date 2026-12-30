@@ -39,10 +39,10 @@ mkdir -p ${MODULE_SRC_DIR}/build
 
 # download Log4j 2 Core, which the optional Log4q appender (qore-log4q.jar) and its tests are built against; the
 # version is the one of the Log4j 2 API jar in qlib/ExcelDataProvider/jar, it is pinned and the download is verified
-# with its SHA-256 (Maven Central publishes a SHA-1 for this artifact, a79239bdad7a07dc156cba61d4a85969fd98b14d,
+# with its SHA-256 (Maven Central publishes a SHA-1 for this artifact, 1941359537713285d224714f63ca4e5cf004d575,
 # which the file this SHA-256 was taken from matched)
-LOG4J_VERSION=2.25.6
-LOG4J_CORE_SHA256=743a2167087f215799e6db0473c2360a1cd9660392215f440ea7d599676970c8
+LOG4J_VERSION=2.26.1
+LOG4J_CORE_SHA256=2ec8c3bf5a6d7c89be8620116a2fc973f7dda1ad0261ad393c4d4726edfd3dcb
 LOG4J_CORE_JAR=${MODULE_SRC_DIR}/build/log4j-core-${LOG4J_VERSION}.jar
 echo && echo "-- downloading Log4j 2 Core ${LOG4J_VERSION} --"
 curl -fSL --retry 3 -o "${LOG4J_CORE_JAR}" \

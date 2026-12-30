@@ -232,7 +232,8 @@ def committed_paths(repo, errors):
         stdout=subprocess.PIPE,
     )
     if result.returncode:
-        fail(errors, f"cannot read committed JAR inventory from {repo}")
+        fail(errors, f"cannot read committed JAR inventory from {repo}; without Git metadata, configure with "
+             "-DQORE_JAVA_PROVIDER_SOURCE_ARCHIVE=ON to use the checksum inventory")
         return set()
     return {entry.decode() for entry in result.stdout.split(b"\0") if entry}
 

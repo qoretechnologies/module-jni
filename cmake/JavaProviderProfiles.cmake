@@ -8,8 +8,15 @@
 # Copyright 2026 Qore Technologies, s.r.o.
 # SPDX-License-Identifier: MIT
 
+# a source tree without Git metadata can only be checked with the checksum inventory (.git is a file in a worktree)
+if(EXISTS "${CMAKE_SOURCE_DIR}/.git")
+    set(_qore_java_provider_source_archive OFF)
+else()
+    set(_qore_java_provider_source_archive ON)
+endif()
 option(QORE_JAVA_PROVIDER_SOURCE_ARCHIVE
-    "Validate checksum-locked source archive JARs without Git metadata" OFF)
+    "Validate checksum-locked source archive JARs without Git metadata" ${_qore_java_provider_source_archive})
+unset(_qore_java_provider_source_archive)
 
 set(QORE_JAVA_PROVIDER_PROFILE_FILE
     "${CMAKE_CURRENT_BINARY_DIR}/java-provider-profiles.tsv")

@@ -28,7 +28,6 @@ import net.fortuna.ical4j.model.ZoneRulesBuilder;
 import net.fortuna.ical4j.model.component.Observance;
 import net.fortuna.ical4j.model.component.VTimeZone;
 import net.fortuna.ical4j.model.property.DtStart;
-import net.fortuna.ical4j.model.property.RRule;
 import net.fortuna.ical4j.model.property.TzOffsetFrom;
 
 import java.time.DateTimeException;
@@ -127,13 +126,7 @@ class IcsTimeZoneRegistry implements TimeZoneRegistry {
         for (Observance observance : definition.getObservances()) {
             ZoneOffset offset = observance.<TzOffsetFrom>getRequiredProperty(Property.TZOFFSETFROM).getOffset();
             OffsetDateTime start = getStart(observance, offset);
-            for (RRule<OffsetDateTime> rule : observance.<RRule<OffsetDateTime>>getProperties(Property.RRULE)) {
-                // ical4j does not expand such a rule
-                if (rule.getRecur().getMaxCandidatesPerPeriod() <= Observance.MAX_RECURRENCE_ONSETS) {
-                    count += rule.getRecur().getDates(start, start, now.plusYears(KEPT_YEARS),
-                        Observance.MAX_RECURRENCE_ONSETS).size();
-                }
-            }
+            count += observance.getRecurrenceOnsets(start, now.plusYears(KEPT_YEARS)).size();
         }
         return count;
     }

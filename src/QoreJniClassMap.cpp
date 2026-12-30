@@ -1019,14 +1019,14 @@ void QoreJniClassMap::destroy(ExceptionSink& xsink) {
 }
 
 // takes an internal name (ex: java/lang/Class)
-jclass QoreJniClassMap::findLoadClass(const QoreString& name, QoreProgram* pgm) {
+LocalReference<jclass> QoreJniClassMap::findLoadClass(const QoreString& name, QoreProgram* pgm) {
    Utf8String nameUtf8(name);
    // the name is a NUL-terminated string from here on, so a name with a NUL character is refused (qore#6738)
    return findLoadClass(nameUtf8.name("class name", "class names"), pgm);
 }
 
 // takes an internal name (ex: java/lang/Class)
-jclass QoreJniClassMap::findLoadClass(const char* jpath, QoreProgram* pgm) {
+LocalReference<jclass> QoreJniClassMap::findLoadClass(const char* jpath, QoreProgram* pgm) {
     // attaches the thread to the JVM: the returned local reference is created on it, also when the class is found
     // in the cache, which can be the thread's first call into Java (ex: load_class() in a new thread)
     Env env;
