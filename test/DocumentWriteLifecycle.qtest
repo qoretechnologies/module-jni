@@ -169,6 +169,7 @@ public class DocumentWriteLifecycleTest inherits QUnit::Test {
         addTestCase("The path of a confined creation is not replaced later", \replacedDirectoryTest());
         foreach hash<auto> s in (specs) {
             addTestCase("A commit that failed is not taken as complete: " + s.kind, \failedCommitTest(), (s,));
+            addTestCase("A refused borrower leaves no writer for later calls: " + s.kind, \refusedBorrowerTest(), (s,));
         }
 
         tmp = new TmpDir("jni-doc-write-");
@@ -414,6 +415,36 @@ public class DocumentWriteLifecycleTest inherits QUnit::Test {
         # a write that was given up has no error any more
         dp.rollback();
         assertEq("", getError(\dp.commit()), s.kind + ": after rollback()");
+        assertFalse(is_file(p), s.kind + ": no file after rollback()");
+    }
+
+    #! A commit() or rollback() by a borrower that may not use Java leaves no writer for later calls
+    refusedBorrowerTest(hash<auto> s) {
+        Program borrower(PO_NEW_STYLE | PO_STRICT_ARGS | PO_REQUIRE_TYPES);
+        borrower.parse("sub commit(object dp) { dp.commit(); } sub rollback(object dp) { dp.rollback(); }",
+            "borrower");
+        SandboxManager sm();
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setUncontrolledApiPolicy(False);
+        borrower.setSandboxManager(sm);
+
+        string p = tmp.path + DirSep + "refused-commit." + s.ext;
+        AbstractDataProvider dp = s.make(p);
+        dp.createRecord(s.rec);
+        assertRegex("^INVALID-FUNCTION-ACCESS: ", getError(sub () { borrower.callFunction("commit", dp); }),
+            s.kind + ": refused");
+        # the output was given up: the owner gets the error with each call
+        assertRegex("^INVALID-FUNCTION-ACCESS: ", getError(\dp.commit()), s.kind + ": the owner's commit()");
+        assertRegex("^INVALID-FUNCTION-ACCESS: ", getError(\dp.commit()), s.kind + ": once more");
+        assertEq(0, is_file(p) ? hstat(p).size : 0, s.kind + ": nothing written");
+
+        p = tmp.path + DirSep + "refused-rollback." + s.ext;
+        dp = s.make(p);
+        dp.createRecord(s.rec);
+        assertRegex("^INVALID-FUNCTION-ACCESS: ", getError(sub () { borrower.callFunction("rollback", dp); }),
+            s.kind + ": the writer cannot be closed");
+        # the records are given up in any case
+        assertEq("", getError(\dp.commit()), s.kind + ": commit() after rollback()");
         assertFalse(is_file(p), s.kind + ": no file after rollback()");
     }
 

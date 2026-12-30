@@ -38,6 +38,8 @@ public class SpreadsheetWriteLifecycleTest inherits QUnit::Test {
         addTestCase("The path of a confined creation is not replaced later", \replacedDirectoryTest());
         foreach string kind in ("xlsx", "ods") {
             addTestCase("A commit that failed is not taken as complete: " + kind, \failedCommitTest(), (kind,));
+            addTestCase("A refused borrower leaves no writer for later calls: " + kind,
+                \refusedBorrowerTest(), (kind,));
         }
 
         tmp = new TmpDir("jni-sheet-write-");
@@ -257,13 +259,19 @@ public class SpreadsheetWriteLifecycleTest inherits QUnit::Test {
         SandboxManager sm();
         foreach hash<auto> row in ((
             {"name": "Excel(path)", "p": makePath("lend-sb-ex-path.xlsx", False),
-             "make": AbstractDataProvider sub (string p) { return new ExcelWriteDataProvider(p, {"headers": ("a",)}); }},
+             "make": AbstractDataProvider sub (string p) {
+                 return new ExcelWriteDataProvider(p, {"headers": ("a",)});
+             }},
             {"name": "Excel(opts)", "p": makePath("lend-sb-ex-opts.xlsx", False),
-             "make": AbstractDataProvider sub (string p) { return new ExcelWriteDataProvider({"path": p, "headers": ("a",)}); }},
+             "make": AbstractDataProvider sub (string p) {
+                 return new ExcelWriteDataProvider({"path": p, "headers": ("a",)});
+             }},
             {"name": "Ods(path)", "p": makePath("lend-sb-ods-path.ods", False),
              "make": AbstractDataProvider sub (string p) { return new OdsWriteDataProvider(p, {"headers": ("a",)}); }},
             {"name": "Ods(opts)", "p": makePath("lend-sb-ods-opts.ods", False),
-             "make": AbstractDataProvider sub (string p) { return new OdsWriteDataProvider({"path": p, "headers": ("a",)}); }},
+             "make": AbstractDataProvider sub (string p) {
+                 return new OdsWriteDataProvider({"path": p, "headers": ("a",)});
+             }},
         )) {
             AbstractDataProvider dp = row.make(row.p);
             sm.callWithFilesystemRoot(other_dir, QSEC_READ | QSEC_WRITE | QSEC_CREATE, sub () {
@@ -276,7 +284,9 @@ public class SpreadsheetWriteLifecycleTest inherits QUnit::Test {
         # (b) Host creates provider and lends it to a PO_NO_FILESYSTEM Program: borrower writes and commits.
         foreach hash<auto> row in ((
             {"name": "Excel(nofs)", "p": makePath("lend-nofs-ex.xlsx", False),
-             "make": AbstractDataProvider sub (string p) { return new ExcelWriteDataProvider(p, {"headers": ("a",)}); }},
+             "make": AbstractDataProvider sub (string p) {
+                 return new ExcelWriteDataProvider(p, {"headers": ("a",)});
+             }},
             {"name": "Ods(nofs)", "p": makePath("lend-nofs-ods.ods", False),
              "make": AbstractDataProvider sub (string p) { return new OdsWriteDataProvider(p, {"headers": ("a",)}); }},
         )) {
@@ -299,13 +309,19 @@ public class SpreadsheetWriteLifecycleTest inherits QUnit::Test {
         SandboxManager sm();
         foreach hash<auto> row in ((
             {"name": "Excel(path)", "ext": "xlsx",
-             "make": AbstractDataProvider sub (string p) { return new ExcelWriteDataProvider(p, {"headers": ("a",)}); }},
+             "make": AbstractDataProvider sub (string p) {
+                 return new ExcelWriteDataProvider(p, {"headers": ("a",)});
+             }},
             {"name": "Excel(opts)", "ext": "xlsx",
-             "make": AbstractDataProvider sub (string p) { return new ExcelWriteDataProvider({"path": p, "headers": ("a",)}); }},
+             "make": AbstractDataProvider sub (string p) {
+                 return new ExcelWriteDataProvider({"path": p, "headers": ("a",)});
+             }},
             {"name": "Ods(path)", "ext": "ods",
              "make": AbstractDataProvider sub (string p) { return new OdsWriteDataProvider(p, {"headers": ("a",)}); }},
             {"name": "Ods(opts)", "ext": "ods",
-             "make": AbstractDataProvider sub (string p) { return new OdsWriteDataProvider({"path": p, "headers": ("a",)}); }},
+             "make": AbstractDataProvider sub (string p) {
+                 return new OdsWriteDataProvider({"path": p, "headers": ("a",)});
+             }},
         )) {
             string out_p = outside_dir + DirSep + "out-" + row.name + "." + row.ext;
             string sym_p = root_dir + DirSep + "escape" + DirSep + "sym-" + row.name + "." + row.ext;
@@ -377,6 +393,35 @@ public class SpreadsheetWriteLifecycleTest inherits QUnit::Test {
         # a write that was given up has no error any more
         dp.rollback();
         assertEq("", getError(\dp.commit()), kind + ": after rollback()");
+        assertFalse(is_file(p), kind + ": no file after rollback()");
+    }
+
+    #! A commit() or rollback() by a borrower that may not use Java leaves no writer for later calls
+    refusedBorrowerTest(string kind) {
+        Program borrower(PO_NEW_STYLE | PO_STRICT_ARGS | PO_REQUIRE_TYPES);
+        borrower.parse("sub commit(object dp) { dp.commit(); } sub rollback(object dp) { dp.rollback(); }",
+            "borrower");
+        SandboxManager sm();
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setUncontrolledApiPolicy(False);
+        borrower.setSandboxManager(sm);
+
+        string p = tmp.path + DirSep + "refused-commit." + kind;
+        AbstractDataProvider dp = makeWriter(kind, p);
+        dp.createRecord({"a": 1});
+        assertRegex("^INVALID-FUNCTION-ACCESS: ", getError(sub () { borrower.callFunction("commit", dp); }),
+            kind + ": refused");
+        # the output was given up: the owner gets the error with each call
+        assertRegex("^INVALID-FUNCTION-ACCESS: ", getError(\dp.commit()), kind + ": the owner's commit()");
+        assertRegex("^INVALID-FUNCTION-ACCESS: ", getError(\dp.commit()), kind + ": once more");
+        assertEq(0, is_file(p) ? hstat(p).size : 0, kind + ": nothing written");
+
+        p = tmp.path + DirSep + "refused-rollback." + kind;
+        dp = makeWriter(kind, p);
+        dp.createRecord({"a": 1});
+        assertEq("", getError(sub () { borrower.callFunction("rollback", dp); }), kind + ": the module closes it");
+        # the records are given up in any case
+        assertEq("", getError(\dp.commit()), kind + ": commit() after rollback()");
         assertFalse(is_file(p), kind + ": no file after rollback()");
     }
 

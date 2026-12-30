@@ -856,18 +856,21 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
         get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps the
         part that was written.  No more records can be created after the call.
 
-        If the call fails, each further call raises the same error, until rollback() is called.
+        If the call fails, each further call raises the same error, until rollback() is called; to try again, create a
+        new provider.
 
         Without an output path and stream, nothing is written.
     */
     commit() {
+        output.checkWritten();
         if (!writer) {
-            output.checkWritten();
             return;
         }
         on_exit {
-            Priv::JavaObjectCloser::close(writer);
-            delete writer;
+            # taken out first: the writer is not used again if it cannot be closed
+            ExcelWriter w = remove writer;
+            Priv::JavaObjectCloser::close(w);
+            delete w;
         }
         output.write(sub (OutputStream os) { writer.writeToStream(os); });
     }
@@ -878,8 +881,10 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
     rollback() {
         output.setDone();
         if (writer) {
-            Priv::JavaObjectCloser::close(writer);
-            delete writer;
+            # taken out first: the records are given up even if the writer cannot be closed
+            ExcelWriter w = remove writer;
+            Priv::JavaObjectCloser::close(w);
+            delete w;
         }
     }
 
