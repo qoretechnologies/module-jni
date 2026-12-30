@@ -233,7 +233,7 @@ list<string> sub list_classes(string pkg) {
     return map $1, QoreURLClassLoader::getCurrent().getClassesInNamespace(pkg);
 }
 ", tmp.path);
-        foreach string prefix in ("python.", "pythonmod.") {
+        foreach string prefix in ("python.", "pythonmod.", "qoremod.python.") {
             list<string> classes = p.callFunction("list_classes", prefix + "qore_jni_item");
             assertTrue(inlist("pythonmod.qore_jni_item.Item", classes), prefix + ": a module with a class");
             assertEq((), p.callFunction("list_classes", prefix + "qore_jni_nothing"), prefix + ": no public symbols");

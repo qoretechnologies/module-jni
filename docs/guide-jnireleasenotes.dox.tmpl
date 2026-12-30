@@ -164,6 +164,8 @@
       (<a href="https://github.com/qoretechnologies/qore/issues/10366">issue 10366</a>)
     - Fixed: listing the Java classes of a %Python module without public symbols (ex: with an empty \c __all__) with
       <tt>python.</tt><i>module</i> gives an empty list; it could end the process
+    - Fixed: listing the Java classes of a %Python module with <tt>qoremod.python.</tt><i>module</i> works as with
+      <tt>python.</tt><i>module</i>; it tried to import a %Python module named "Python"
     - Fixed: a @ref org.qore.jni.QoreURLClassLoader "QoreURLClassLoader" created with a parent class loader got a
       \c LinkageError ("attempted duplicate class definition") for the Java class of a %Qore or %Python
       class that the parent had loaded
