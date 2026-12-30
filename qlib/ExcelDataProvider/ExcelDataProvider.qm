@@ -57,7 +57,7 @@
 %module-cmd(jni) import org.qore.dataprovider.excel.ExcelWriter
 
 module ExcelDataProvider {
-    version = "1.7";
+    version = "1.8";
     desc = "user module providing a data provider API for reading and writing Excel spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -738,16 +738,7 @@ module ExcelDataProvider {
 
 /** @page exceldataproviderreleasenotes ExcelDataProvider Release Notes
 
-    @section ExcelDataProvider_v1_7 ExcelDataProvider v1.7
-    - .xlsx workbooks with more than 100,000 characters that XML has as entities, such as "&amp;", are read with
-      Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
-    - an \c .xlsx workbook with a document type declaration, which the format does not allow, is refused
-    - a copy of a @ref ExcelDataProvider::ExcelReadDataProvider "ExcelReadDataProvider" or a
-      @ref ExcelDataProvider::ExcelWorksheetReadDataProvider "ExcelWorksheetReadDataProvider" uses the file of the
-      original, which is deleted with the last of them; before, the deletion of a copy closed the file of the original
-    - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" cannot be copied (\c EXCEL-WRITE-ERROR)
-
-    @section ExcelDataProvider_v1_6 ExcelDataProvider v1.6
+    @section ExcelDataProvider_v1_8 ExcelDataProvider v1.8
     - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" writes its file or stream only with
       \c commit() or \c finishCreate(), which also write a file without records.  A provider that is released before leaves
       its file or stream as it was
@@ -759,12 +750,26 @@ module ExcelDataProvider {
       code that creates it, and is opened with them when the data are written; if writing fails, a remote location
       does not get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps
       the part that was written
+    - A provider's file and readers are closed, and their temporary files are deleted, also when the last reference to
+      the provider ends in code that it was lent to and that a sandbox refuses uncontrolled APIs.
+    - a copy of a @ref ExcelDataProvider::ExcelReadDataProvider "ExcelReadDataProvider" or a
+      @ref ExcelDataProvider::ExcelWorksheetReadDataProvider "ExcelWorksheetReadDataProvider" uses the file of the
+      original, which is deleted with the last of them; before, the deletion of a copy closed the file of the original
+    - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" cannot be copied (\c EXCEL-WRITE-ERROR)
+
+    @section ExcelDataProvider_v1_7 ExcelDataProvider v1.7
+    - .xlsx workbooks with more than 100,000 characters that XML has as entities, such as "&amp;", are read with
+      Java 24 and later as well (<a href="https://github.com/qoretechnologies/qore/issues/9932">issue 9932</a>)
+    - an \c .xlsx workbook with a document type declaration, which the format does not allow, is refused
+
+    @section ExcelDataProvider_v1_6 ExcelDataProvider v1.6
+    - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" that is released
+      without a record does not write its file or stream any more; \c commit() still writes a file without records
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
 
     @section ExcelDataProvider_v1_5 ExcelDataProvider v1.5
     - Searches on an @ref ExcelDataProvider::ExcelReadDataProvider without input return no records, while
       an explicitly supplied empty workbook still raises a read error (qore#10049).
-    - A provider's file and readers are closed, and their temporary files are deleted, also when the last reference to
-      the provider ends in code that it was lent to and that a sandbox refuses uncontrolled APIs.
 
     @section ExcelDataProvider_v1_4 ExcelDataProvider v1.4
     - a path-based @ref ExcelDataProvider::ExcelReadDataProvider can be searched first in a different thread

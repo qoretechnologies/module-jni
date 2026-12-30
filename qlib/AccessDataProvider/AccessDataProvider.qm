@@ -40,7 +40,7 @@
 %module-cmd(jni) import org.qore.dataprovider.access.AccessIterator
 
 module AccessDataProvider {
-    version = "1.1";
+    version = "1.2";
     desc = "user module providing a data provider API for reading Access databases";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -213,12 +213,14 @@ module AccessDataProvider {
 
 /** @page accessdataproviderreleasenotes AccessDataProvider Release Notes
 
+    @section AccessDataProvider_v1_2 AccessDataProvider Module Version 1.2
+    - the deletion of a copy of a provider does not remove the temporary file of the original
+
     @section AccessDataProvider_v1_1 AccessDataProvider Module Version 1.1
     - enabled DPQL search expressions for AccessReadDataProvider and AccessTableReadDataProvider
       (<a href="https://github.com/qoretechnologies/qore/issues/9585">issue 9585</a>)
     - uses Commons Lang 3.22.0, which has a security fix
       (<a href="https://github.com/qoretechnologies/qore/issues/9745">issue 9745</a>)
-    - the deletion of a copy of a provider does not remove the temporary file of the original
 
     @section AccessDataProvider_v1_0 AccessDataProvider Module Version 1.0
     - initial release

@@ -45,7 +45,7 @@
 %requires Util
 
 module JdbcDataProvider {
-    version = "1.2";
+    version = "1.3";
     desc = "user module providing a data provider API for JDBC database access";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -235,14 +235,16 @@ module JdbcDataProvider {
 
 /** @page jdbcdataproviderreleasenotes JdbcDataProvider Release Notes
 
+    @section jdbcdataprovider_v1_3 JdbcDataProvider Module Version 1.3
+    - a copy of a @ref JdbcDataProvider::JdbcDataProvider "JdbcDataProvider" uses the
+      connection of the original, and only the original closes it; before, the deletion of a
+      copy did so too
+
     @section jdbcdataprovider_v1_2 JdbcDataProvider Module Version 1.2
     - fixed JdbcDataProvider to roll back an open transaction before it closes its connection, if the caller turned
       auto-commit off for the connection
     - fixed JdbcDataProvider to close its connection also when the last reference to the data provider ends in code that
       it was lent to and that a sandbox refuses uncontrolled APIs
-    - a copy of a @ref JdbcDataProvider::JdbcDataProvider "JdbcDataProvider" uses the
-      connection of the original, and only the original closes it; before, the deletion of a
-      copy did so too
 
     @section jdbcdataprovider_v1_1_1 JdbcDataProvider Module Version 1.1.1
     - the request and response types of the \c query and \c exec data providers have their fields; they were made with a

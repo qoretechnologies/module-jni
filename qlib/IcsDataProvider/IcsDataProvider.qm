@@ -44,7 +44,7 @@
 %module-cmd(jni) import org.qore.dataprovider.ical.IcsWriter
 
 module IcsDataProvider {
-    version = "1.2";
+    version = "1.3";
     desc = "user module providing a data provider API for reading and writing iCalendar (ICS) files";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -260,7 +260,7 @@ module IcsDataProvider {
 
 /** @page icsdataproviderreleasenotes IcsDataProvider Release Notes
 
-    @section IcsDataProvider_v1_2 IcsDataProvider Module Version 1.2
+    @section IcsDataProvider_v1_3 IcsDataProvider Module Version 1.3
     - a @ref IcsDataProvider::IcsWriteDataProvider "IcsWriteDataProvider" writes its file or stream only with
       \c commit() or \c finishCreate(), which also write a file without records.  A provider that is released before leaves
       its file or stream as it was
@@ -274,6 +274,11 @@ module IcsDataProvider {
       the part that was written
     - a @ref IcsDataProvider::IcsWriteDataProvider "IcsWriteDataProvider" cannot be copied
       (\c ICS-WRITE-ERROR)
+
+    @section IcsDataProvider_v1_2 IcsDataProvider Module Version 1.2
+    - a @ref IcsDataProvider::IcsWriteDataProvider "IcsWriteDataProvider" that is released without a record does not
+      write its file or stream any more; \c commit() still writes a file without records
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
 
     @section IcsDataProvider_v1_1 IcsDataProvider Module Version 1.1
     - enabled DPQL search expressions for IcsReadDataProvider

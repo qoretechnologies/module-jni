@@ -42,7 +42,7 @@
 %requires FileLocationHandler
 
 module MqttDataProvider {
-    version = "3.0";
+    version = "3.1";
     desc = "user module providing a data provider API for MQTT servers";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -398,6 +398,13 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
 
 /** @page mqttdataproviderreleasenotes MqttDataProvider Release Notes
 
+    @section MqttDataProvider_v3_1 MqttDataProvider v3.1
+    - fixed a bug where a client whose disconnect failed when it was released stayed connected, and the threads of the
+      Paho client kept the process from exiting; such a client is now disconnected forcibly and closed
+    - the client of a provider is disconnected also when the last reference to the provider ends in code that it was
+      lent to and that a sandbox refuses uncontrolled APIs, if the time limit of the sandbox has expired, or if the
+      thread was cancelled
+
     @section MqttDataProvider_v3_0 MqttDataProvider v3.0
 
     - each client with \c auto_reconnect has its own objects for the state of its connection; before, the first such
@@ -408,8 +415,6 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       process from exiting: Paho has no API or lock that stops its reconnect cycle reliably, so the module now
       reconnects the client of a data provider itself, with Paho's delays but capped at \c max_reconnect_delay, in a
       daemon thread that a release always stops (see @ref mqttdataprovider_auto_reconnect)
-    - fixed a bug where a client whose disconnect failed when it was released stayed connected, and the threads of the
-      Paho client kept the process from exiting; such a client is now disconnected forcibly and closed
     - fixed a bug where a connect of a client (a send or the start of events while the client is disconnected)
       waited forever when it started while Paho's callback thread of the earlier connection still ran a handler of
       the providers' events, also when the handler itself sent the message: Paho 1.2.5 never completes such a
@@ -547,9 +552,6 @@ mqtt.sendMessage(MqttDataProvider::MESSAGE_MQTT_MESSAGE, {
       \c server_uris option with their credentials masked, also for a BusyLight connection; they gave them as they
       are before
       (<a href="https://github.com/qoretechnologies/qore/issues/9331">issue 9331</a>)
-    - the client of a provider is disconnected also when the last reference to the provider ends in code that it was
-      lent to and that a sandbox refuses uncontrolled APIs, if the time limit of the sandbox has expired, or if the
-      thread was cancelled
 
     @section MqttDataProvider_v2_0 MqttDataProvider v2.0
     - added support for the data provider action catalog API

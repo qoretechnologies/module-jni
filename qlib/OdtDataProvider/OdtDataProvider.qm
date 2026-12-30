@@ -66,7 +66,7 @@
 %module-cmd(jni) import org.qore.dataprovider.odt.OdtWriter
 
 module OdtDataProvider {
-    version = "1.3";
+    version = "1.4";
     desc = "user module providing a data provider API for reading and writing ODT documents";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -421,21 +421,7 @@ OdtReadDataProvider dp("input.odt", {"max_size": 1024 * 1024, "max_uncompressed_
 
 /** @page odtdataproviderreleasenotes OdtDataProvider Release Notes
 
-    @section OdtDataProvider_v1_3 OdtDataProvider Module Version 1.3
-    - added the \c max_size, \c max_uncompressed_size and \c max_items options with the limits of the document
-      read, which also apply when they are not set (see @ref OdtDataProvider_reading_limits)
-    - documents are read by a reader of the module and no longer with ODFDOM; the results are the same except for the
-      following:
-      - in tables, the cells after a merged cell are read; they were missing before
-      - a table with another table in its first row, and a row with too few cells, have no column that is not declared,
-        and all rows of a table have all its columns
-      - the text of a document with such a table is complete; all of it was missing before
-      - rows in row groups are read
-      - a damaged document raises \c ODF-FORMAT-ERROR where it is damaged, which can be after some records
-    - a @ref OdtDataProvider::OdtWriteDataProvider "OdtWriteDataProvider" cannot be copied
-      (\c ODT-WRITE-ERROR)
-
-    @section OdtDataProvider_v1_2 OdtDataProvider Module Version 1.2
+    @section OdtDataProvider_v1_4 OdtDataProvider Module Version 1.4
     - a @ref OdtDataProvider::OdtWriteDataProvider "OdtWriteDataProvider" writes its file or stream only with
       \c commit() or \c finishCreate(), which also write a file without records.  A provider that is released before leaves
       its file or stream as it was
@@ -447,6 +433,25 @@ OdtReadDataProvider dp("input.odt", {"max_size": 1024 * 1024, "max_uncompressed_
       code that creates it, and is opened with them when the data are written; if writing fails, a remote location
       does not get a part of the data as complete data, while a local file, which is replaced when it is opened, keeps
       the part that was written
+    - a @ref OdtDataProvider::OdtWriteDataProvider "OdtWriteDataProvider" cannot be copied
+      (\c ODT-WRITE-ERROR)
+
+    @section OdtDataProvider_v1_3 OdtDataProvider Module Version 1.3
+    - added the \c max_size, \c max_uncompressed_size and \c max_items options with the limits of the document
+      read, which also apply when they are not set (see @ref OdtDataProvider_reading_limits)
+    - documents are read by a reader of the module and no longer with ODFDOM; the results are the same except for the
+      following:
+      - in tables, the cells after a merged cell are read; they were missing before
+      - a table with another table in its first row, and a row with too few cells, have no column that is not declared,
+        and all rows of a table have all its columns
+      - the text of a document with such a table is complete; all of it was missing before
+      - rows in row groups are read
+      - a damaged document raises \c ODF-FORMAT-ERROR where it is damaged, which can be after some records
+
+    @section OdtDataProvider_v1_2 OdtDataProvider Module Version 1.2
+    - a @ref OdtDataProvider::OdtWriteDataProvider "OdtWriteDataProvider" that is released without a record does not
+      write its file or stream any more; \c commit() still writes a file without records
+      (<a href="https://github.com/qoretechnologies/qore/issues/10273">issue 10273</a>)
 
     @section OdtDataProvider_v1_1 OdtDataProvider Module Version 1.1
     - enabled DPQL search expressions for OdtReadDataProvider
