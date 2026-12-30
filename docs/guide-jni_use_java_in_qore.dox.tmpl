@@ -1438,6 +1438,14 @@ namespace MyChild {
 # Java code in the child imports it as qore.MyChild.Order
     @endcode
 
+    Java code that is compiled at run time with @ref org.qore.jni.compiler.QoreJavaCompiler "QoreJavaCompiler" or
+    @ref org.qore.jni.compiler.QoreKotlinCompiler "QoreKotlinCompiler" uses the Java class that the %Program has for a
+    class of a %Python module, although a compiler has a class loader of its own: an object that the %Program made can
+    be cast to the imported class.  The same applies to a \c qore class that Java code of the %Program used before the
+    compilation; a \c qore.<i>Class</i> class of the root namespace that it did not use before is made for the
+    compiled code alone.  A class whose byte code was given to the compiler (ex: with \c injectClass()) is the
+    compiler's own, and so is the class of a child %Program at a path that the parent has as well.
+
     @subsection jni_same_name_classes Java Classes of the Same Name from Different Class Loaders
 
     As in Java, a Java class is identified by its name and its class loader: classes of the same name from different

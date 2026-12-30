@@ -136,6 +136,10 @@
     - Fixed: when a parent %Program was deleted, Java code in a child %Program that has a class of its own at the same
       path still got the Java class of the deleted %Program, whose use raised a \c JNI-ERROR exception; it now gets the
       Java class of the child's class (see @ref jni_child_program_classes)
+    - Fixed: Java and Kotlin code compiled at run time had a copy of its own of a \c pythonmod class, and of a \c qore
+      class of the root namespace that the %Program used in Java already, so that a cast of an object of such a class
+      failed with a \c ClassCastException; it now uses the class of the %Program (see @ref jni_child_program_classes)
+      (<a href="https://github.com/qoretechnologies/qore/issues/10384">issue 10384</a>)
     - Fixed: the Java class of a %Python module with a \c clone() function (such as PyTorch), or of a class with a
       static \c clone() method, was refused by the JVM ("Duplicate method name")
       (<a href="https://github.com/qoretechnologies/qore/issues/10365">issue 10365</a>)

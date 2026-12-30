@@ -416,6 +416,7 @@ public class KotlinTest inherits QUnit::Test {
         # QoreKotlinCompiler tests (dynamic compilation with Qore imports)
         addTestCase("QoreKotlinCompiler basic test", \kotlinCompilerBasicTest());
         addTestCase("QoreKotlinCompiler dynamic import test", \kotlinCompilerDynamicImportTest());
+        addTestCase("QoreKotlinCompiler uses the Program's class", \kotlinCompilerProgramClassTest());
         addTestCase("QoreKotlinCompiler shared class import test", \kotlinCompilerSharedClassImportTest());
         addTestCase("QoreKotlinCompiler transitive supertype test", \kotlinCompilerTransitiveSupertypeTest());
         addTestCase("QoreKotlinCompiler syntax error test", \kotlinCompilerSyntaxErrorTest());
@@ -1214,6 +1215,31 @@ class DynamicTestChild(name: String) : DynamicTestBase(name) {
         # Test methods - these call through to the Qore base class
         assertEq("Hello, World!", obj.getGreeting());
         assertEq("WORLD", obj.getUpperName());
+    }
+
+    # qore#10384: the compiler's class loader reads the byte code of the Program's class, but does not define a class of
+    # its own from it
+    kotlinCompilerProgramClassTest() {
+        if (!ensureKotlinCompilerAvailable()) {
+            testSkip("Kotlin compiler JAR not available");
+        }
+        object own = QoreURLClassLoader::getCurrent().loadClass("qore.TestClass2");
+        object compiler = compilerClass.getDeclaredConstructor().newInstance();
+        on_exit compiler.close();
+        hash<string, binary> result = compiler.compile({
+            "ProgramClassUser": "import qore.TestClass2
+class ProgramClassUser {
+    fun cls(): Class<*> = TestClass2::class.java
+}
+",
+        });
+        assertGt(0, result.ProgramClassUser.size());
+        object loader = compiler.getClassLoader();
+        assertTrue(loader.hasPendingClass("qore.TestClass2"), "the compiler has the byte code");
+        object cls = loader.loadClass("ProgramClassUser");
+        object seen = cls.getMethod("cls").invoke(cls.getDeclaredConstructor().newInstance());
+        assertEq("qore.TestClass2", seen.getName());
+        assertTrue(own.equals(seen));
     }
 
     # Regression: when a shared dynamic class (qore.<X>.<Y>...) is loaded through
