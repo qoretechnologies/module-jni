@@ -7,7 +7,7 @@
 %no-child-restrictions
 %prepend-module-path "${SCRIPT_DIR}/../../build"
 %requires jni
-%module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) add-relative-classpath ../qore-jni-test.jar
 %module-cmd(jni) import org.qore.jni.test.JdbcTransactionDriver
 
 #! the memory that the process can still get while it is limited: enough for what it does otherwise, but not for the
@@ -36,6 +36,8 @@ sub try_both(string label, Datasource ds) {
     }
 }
 
+# registers the driver
+JdbcTransactionDriver::reset();
 Datasource ds("jdbc:@qore-transaction-test:fixture{lob-max-size=1000000000}");
 on_exit ds.rollback();
 JdbcTransactionDriver::makeHugeBytes();

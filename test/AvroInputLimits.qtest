@@ -268,8 +268,8 @@ public class AvroInputLimitsTest inherits QUnit::Test {
         assertEq(({"i": 2},), read(data), "a union of the records");
         # the marker after a block
         data = block("{\"name\":\"i\",\"type\":\"int\"}", <02>);
-        assertThrows("JNI-ERROR", "sync", \read(), data.substr(0, data.size() - 1) + <00>
-            + (data.substr(-1) == <00> ? <01> : binary()));
+        assertThrows("JNI-ERROR", "sync", \read(), data.substr(0, data.size() - 1)
+            + (data.substr(-1) == <00> ? <01> : <00>));
     }
 
     otherCodecTest() {
