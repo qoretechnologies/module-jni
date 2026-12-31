@@ -158,9 +158,15 @@ After this JNI programs should work normally.
 Documentation qualification
 ---------------------------
 
-Configure with -DQORE_JNI_STRICT_DOCS=ON to reject Doxygen warnings. Install the
-Qore development package with its language and module reference indexes, then run:
+Install the Qore language and module reference indexes before configuring the
+build. CMake records the indexes it finds at configure time. If the documentation
+is installed separately, set QORE_DOC_DIR to the directory containing qore.tag
+and module-tags/ (including SqlUtil.tag, DataProvider.tag and RestClient.tag).
+To reject Doxygen warnings, run
 
+    cmake -S . -B build -DQORE_JNI_STRICT_DOCS=ON \
+        -DQORE_DOXYGEN_TAGFILE="$QORE_DOC_DIR/qore.tag" \
+        -DQORE_DOXYGEN_MODULE_TAG_DIR="$QORE_DOC_DIR/module-tags"
     cmake --build build --target docs
     python3 -B -W error test/test-doc-index.py --build-dir build -v
 

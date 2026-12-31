@@ -1031,7 +1031,7 @@ nothing check_provider_classpath(string provider, string option, string classpat
 
     @par Example:
     @code{.py}
-    Class c = Jni::load_class(class_name: "java/lang/String");
+    Class c = load_class(class_name: "java/lang/String");
     @endcode
  */
 Jni::java::lang::Class load_class(string class_name) [dom=UNCONTROLLED_API;flags=NAMED_ARGS] {
@@ -1158,7 +1158,7 @@ static QoreValue jni_wrap_interface_proxy(jni::Env& env, LocalReference<jobject>
     @param interface_class the interface to implement
     @return a Java object that implements the interface by calling the invocation handler; it is wrapped as any Java
     object, with the Qore class of its runtime class: the proxy class that the JVM generates for the interface (its
-    @ref Qore::Object::className() "className()" is the name of the generated class with \c "$" replaced by
+    @ref Qore::zzz8objectzzz9::className() "className()" is the name of the generated class with \c "$" replaced by
     \c "__", such as \c "__Proxy12" for \c "$Proxy12"), which implements the interface, so the object is an instance
     of the interface's Qore class, and its methods can be called from Qore as from Java: each call runs the invocation
     handler, including calls of the \c toString() and \c equals() methods and of the default methods of the
@@ -1166,9 +1166,9 @@ static QoreValue jni_wrap_interface_proxy(jni::Env& env, LocalReference<jobject>
 
     @par Example:
     @code{.py}
-    Class runnableClass = Jni::load_class(class_name: "java/lang/Runnable");
+    Class runnableClass = load_class(class_name: "java/lang/Runnable");
     QoreInvocationHandler h(any sub(Method m, *list args) { doRun(); });
-    Object runnableInstance = Jni::implement_interface(invocation_handler: h, interface_class: runnableClass);
+    Object runnableInstance = implement_interface(invocation_handler: h, interface_class: runnableClass);
     # runnableInstance now has a Java method void run() that calls Qore function doRun()
     @endcode
  */
@@ -1200,7 +1200,7 @@ Jni::java::lang::Object implement_interface(Jni::org::qore::jni::QoreInvocationH
     @param interface_class the interface to implement
     @return a Java object that implements the interface by calling the invocation handler; it is wrapped as any Java
     object, with the Qore class of its runtime class: the proxy class that the JVM generates for the interface (its
-    @ref Qore::Object::className() "className()" is the name of the generated class with \c "$" replaced by
+    @ref Qore::zzz8objectzzz9::className() "className()" is the name of the generated class with \c "$" replaced by
     \c "__", such as \c "__Proxy12" for \c "$Proxy12"), which implements the interface, so the object is an instance
     of the interface's Qore class, and its methods can be called from Qore as from Java: each call runs the invocation
     handler, including calls of the \c toString() and \c equals() methods and of the default methods of the
@@ -1208,10 +1208,10 @@ Jni::java::lang::Object implement_interface(Jni::org::qore::jni::QoreInvocationH
 
     @par Example:
     @code{.py}
-    ClassLoader classLoader = ...;
+    ClassLoader classLoader = ClassLoader::getSystemClassLoader();
     Class runnableClass = load_class(class_name: "java/lang/Runnable");
     QoreInvocationHandler h(any sub(Method m, *list args) { doRun(); });
-    Object runnableInstance = Jni::implement_interface(class_loader: classLoader, invocation_handler: h,
+    Object runnableInstance = implement_interface(class_loader: classLoader, invocation_handler: h,
         interface_class: runnableClass);
     # runnableInstance now has a Java method void run() that calls Qore function doRun()
     @endcode
@@ -1563,7 +1563,7 @@ string get_java_name(string class_name) [flags=NAMED_ARGS] {
 //! Evaluates Kotlin script code and returns the result
 /** @par Example:
     @code{.py}
-auto result = kotlin_eval(script: "1 + 2");  // returns 3
+auto result = kotlin_eval(script: "1 + 2");  # returns 3
     @endcode
 
     @param script the Kotlin script code to evaluate
@@ -1694,7 +1694,9 @@ bool kotlin_scripting_available() [dom=UNCONTROLLED_API] {
 /** @par Example:
     @code{.py}
 # Load JARs dynamically
-classloader.addPath("/path/to/kotlin-scripting-jsr223.jar");
+%module-cmd(jni) import org.qore.jni.QoreURLClassLoader
+QoreURLClassLoader loader = QoreURLClassLoader::getCurrent();
+loader.addPath("/path/to/kotlin-scripting-jsr223.jar");
 # Retry initialization
 if (kotlin_scripting_retry()) {
     auto result = kotlin_eval(script: "1 + 2");
