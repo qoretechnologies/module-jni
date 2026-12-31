@@ -1,0 +1,278 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires FsUtil
+%requires QUnit
+
+%exec-class JniKafkaSizeLimitsTest
+
+#! The limits of the size of a record, of the records of a poll and of a response
+/** The checks run test/jni-kafka-size-limits-child.qr in a child process of its own with a stand-in broker; no Kafka
+    broker is needed.
+*/
+class JniKafkaSizeLimitsTest inherits QUnit::Test {
+    private:internal {
+        const Mib = 1024 * 1024;
+
+        #! The results of the child
+        hash<string, string> res;
+    }
+
+    constructor() : QUnit::Test("JNI Kafka size limits", "1.0", \ARGV) {
+        addTestCase("size of a record", \recordTest());
+        addTestCase("size of a batch of an old format", \batchTest());
+        addTestCase("size of the records of a poll", \pollTest());
+        addTestCase("headers of a record", \headerTest());
+        addTestCase("size of a snappy block", \snappyTest());
+        addTestCase("control records", \controlTest());
+        addTestCase("size of a response", \responseTest());
+        addTestCase("data provider", \providerTest());
+        addTestCase("consumers with different limits", \differentTest());
+        addTestCase("values of the options", \optionTest());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        res = runChild();
+    }
+
+    recordTest() {
+        assertEq("0@0:10,0@1:100000,0@2:5", res.defaults);
+        # the records before the large one are returned, and the consumer stays at the large one; with a compressed
+        # batch of an old format, no record is returned
+        map assertRegex($1.value, res{"record-" + $1.key}, $1.key), {
+            "2-none": BeforeLarge,
+            "2-gzip": BeforeLarge,
+            "2-zstd": BeforeLarge,
+            "2-lz4": BeforeLarge,
+            "2-snappy": BeforeLarge,
+            "0-none": BeforeLarge,
+            "1-none": BeforeLarge,
+            "0-gzip": NothingReturned,
+            "1-gzip": NothingReturned,
+            "0-snappy": NothingReturned,
+            "1-snappy": NothingReturned,
+        }.pairIterator();
+    }
+
+    #! The result for a batch whose third record is too large
+    const BeforeLarge = "^0@0:100,0@1:200!size 50\\d\\d limit 1000 position 2 again$";
+
+    #! The same with a batch that is read completely
+    const NothingReturned = "^!size 50\\d\\d limit 1000 position 0 again$";
+
+    batchTest() {
+        foreach int magic in ((0, 1)) {
+            # the limit is reached with the fourth record
+            assertRegex("^!size 2[0-9]{3} limit 2000 position 0 again$", res{"batch-" + magic});
+            assertEq("0@0:500,0@1:500,0@2:500,0@3:500,0@4:500", res{"batch-ok-" + magic});
+            assertRegex("^!size 20[0-9]{3} limit 20000 position 0 again$", res{"batch-small-" + magic});
+        }
+    }
+
+    pollTest() {
+        assertEq("0@0:400,0@1:400|0@2:400,0@3:400|0@4:400", res.poll);
+        # the first record of a poll is always returned
+        assertEq("0@0:400|0@1:20|0@2:400", res."poll-first");
+        # the objects of small records count as well
+        assertEq("10,10", res."poll-small-2640");
+        assertEq("9,9,2", res."poll-small-2639");
+        # all partitions together
+        list<string> polls = res."poll-partitions".split("|");
+        list<string> records = ();
+        foreach string poll in (polls) {
+            list<string> l = poll.split(",");
+            assertTrue(l.size() <= 2, poll);
+            records += l;
+        }
+        assertEq(("0@0:400", "0@1:400", "1@0:400", "1@1:400", "2@0:400", "2@1:400"), sort(records));
+        # the record that did not fit is returned after a pause, and not after a change of the position
+        assertEq("0@0:400,0@1:400 paused  resumed 0@2:400,0@3:400 back 0@1:400,0@2:400 forward 0@4:400", res.keep);
+    }
+
+    headerTest() {
+        foreach string compression in (("none", "gzip")) {
+            assertEq("0@0:1", res{"headers-" + compression + "-1043"}, compression);
+            assertEq("!size 1043 limit 1042 position 0 again", res{"headers-" + compression + "-1042"}, compression);
+            # in the size of the records of a poll, too
+            assertEq("0@0:1,0@1:1", res{"headers-poll-" + compression + "-2600"}, compression);
+            assertEq("0@0:1|0@1:1", res{"headers-poll-" + compression + "-2599"}, compression);
+        }
+        # the size is refused before the headers are counted
+        assertRegex("^!org\\.apache\\.kafka\\.common\\.KafkaException: .* cause Invalid record size: -1 is negative\\. "
+            "position 0 again$", res."headers-negative");
+    }
+
+    snappyTest() {
+        foreach string form in (("plain", "stream", "second")) {
+            foreach int magic in (xrange(3)) {
+                string label = sprintf("snappy-%s-%d-", form, magic);
+                assertEq("!size 5001 limit 5000 position 0 again", res{label + "5001"}, label);
+                # with the maximum size, the block is decompressed, and its data are refused
+                assertRegex("^!org\\.apache\\.kafka\\.common\\.KafkaException: .* position 0 again$",
+                    res{label + "5000"}, label);
+            }
+            assertEq("!size 5001 limit 5000 position 0 again", res{"snappy-record-" + form}, form);
+        }
+    }
+
+    controlTest() {
+        map assertEq("0@1:5,0@2:6", res{"control-" + $1}, $1), ("aborted", "committed", "empty");
+        assertRegex("^!size 50\\d\\d limit 1000 position 0 again$", res."control-large");
+    }
+
+    responseTest() {
+        # the larger one of the two options, 1000, and 1 MiB
+        string error = "^!org\\.apache\\.kafka\\.common\\.KafkaException: The size of a response of node -?\\d+ was "
+            "refused: Invalid receive \\(size = %s\\)\\. .*fetch\\.max\\.bytes and max\\.record\\.bytes.* position %s "
+            "again$";
+        assertRegex(sprintf(error, "1049577 larger than 1049576", "0"), res."response-fetch");
+        assertRegex(sprintf(error, "-5", "0"), res."response-negative");
+        map assertRegex(sprintf(error, "1049577 larger than 1049576", "none"), res{"response-" + $1}, $1),
+            ("metadata", "versions");
+        assertRegex("KafkaException: The size of a response .*68157441 larger than 68157440", res.producer);
+        # an admin client ends at its time limit
+        assertRegex("TimeoutException", res.admin);
+
+        assertRegex(StopMessage + "JNI-ERROR: .*The size of a response .*53477377 larger than 53477376.*"
+            "fetch\\.max\\.bytes and max\\.record\\.bytes", res."provider-response");
+        check("provider-response", "", "-1");
+        # the consumer does not ask again and again
+        assertTrue(int(res."provider-response:fetches") <= 2, res."provider-response:fetches");
+
+        assertRegex(StopMessage + "JNI-ERROR: .*SaslAuthenticationException: The size of an answer of the server "
+            "during the login was refused: .*1048577 larger than 1048576", res.login);
+    }
+
+    #! The start of the message that a consumer logs when it stops
+    const StopMessage = "^KafkaConsumerDataProvider: the consumer stops after an error of the Kafka client: ";
+
+    providerTest() {
+        assertRegex(StopMessage + "KAFKA-RECORD-SIZE-ERROR: .*partition 0, offset 2 .*\\bmax\\.record\\.bytes\\b.* "
+            "larger value", res.provider);
+        check("provider", "100,200", "2");
+        # no record is skipped
+        assertEq("no error", res."provider-larger");
+        check("provider-larger", "5000,300", "4");
+
+        # a batch of an old format is stopped at its first record
+        assertRegex(StopMessage + "KAFKA-RECORD-SIZE-ERROR: .*partition 0, offset 0 .*configured maximum of 2000",
+            res.connection);
+        check("connection", "", "-1");
+        assertRegex(StopMessage + "KAFKA-RECORD-SIZE-ERROR: .*configured maximum of 2000", res."poll-default");
+        assertEq("no error", res."connection-larger");
+        check("connection-larger", "500,500,500,500,500", "5");
+    }
+
+    differentTest() {
+        assertRegex(StopMessage + "KAFKA-RECORD-SIZE-ERROR: .*configured maximum record size of 1000", res.small);
+        check("small", "100", "1");
+        assertEq("no error", res.large);
+        check("large", "100,5000", "2");
+    }
+
+    optionTest() {
+        foreach string pgm in (("trusted", "sandboxed")) {
+            bool sandboxed = pgm == "sandboxed";
+            string range = sandboxed ? "from 1 to 67108864 in a sandbox; got " : "from 1 to 1073741824; got ";
+            hash<string, bool> refused = {
+                "option-%s-zero": True,
+                "option-%s-negative": True,
+                "option-%s-maximum": sandboxed,
+                "option-%s-too-large": True,
+                "option-%s-poll-too-large": True,
+                "option-%s-sandbox-maximum": False,
+                "option-%s-sandbox-too-large": sandboxed,
+                "option-%s-sandbox-poll-too-large": sandboxed,
+                "connection-%s-text": True,
+                "connection-%s-fetch": sandboxed,
+                "connection-%s-fetch-maximum": False,
+            };
+            foreach hash<auto> i in (refused.pairIterator()) {
+                string label = sprintf(i.key, pgm);
+                if (i.value) {
+                    assertRegex("^KAFKA-OPTION-ERROR: .*" + range, res{label}, label);
+                } else {
+                    assertEq("ok", res{label}, label);
+                }
+            }
+        }
+    }
+
+    #! Checks the sizes of the delivered records and the committed offset
+    private check(string label, string sizes, string committed) {
+        assertEq(sizes, res{label + ":sizes"}, label + ": delivered records");
+        assertEq(committed, res{label + ":committed"}, label + ": committed offset");
+    }
+
+    #! Runs the child
+    private hash<string, string> runChild() {
+        string cmd = sprintf("env -u JAVA_TOOL_OPTIONS %s -b --enable-debug%s %s", shellQuote(QORE_ARGV[0]),
+            execModeOpts(), shellQuote(get_script_dir() + DirSep + "jni-kafka-size-limits-child.qr"));
+        # the errors that the threads of the consumers report are kept apart from the results
+        TmpDir dir();
+        string errors = dir.path + DirSep + "errors.txt";
+        int rc;
+        string out = backquote(cmd + " 2>" + shellQuote(errors), \rc);
+        string error_text = File::readTextFile(errors);
+        if (m_options.verbose > 2) {
+            printf("%s: rc %d\n%s\n%s\n", cmd, rc, out, error_text);
+        }
+        assertRegex("(^|\n)end\n", out, "the child ran to its end: " + out + error_text);
+        hash<string, string> rv = {};
+        foreach string line in (out.split("\n")) {
+            *list<*string> m = (line =~ x/^([^\t]+)\t(.*)$/);
+            if (m) {
+                rv{m[0]} = m[1];
+            }
+        }
+        # the child runs in the execution mode given to this process
+        if (*string exec_mode = execModeOptions()."exec-mode") {
+            assertEq(string(ExecModes{exec_mode}), rv."exec mode", "exec mode");
+        }
+        return rv;
+    }
+
+    #! the values of Qore::ExecMode by the names of the --exec-mode option
+    const ExecModes = {"ast": EM_AST, "ir": EM_IR, "jit": EM_JIT, "tiered": EM_TIERED};
+
+    #! returns the options of this process that set the execution mode (--exec-mode and the JIT thresholds), given as
+    #! "--name=value" or "--name value", by name (ex: "exec-mode": "jit")
+    private static hash<string, string> execModeOptions() {
+        hash<string, string> rv = {};
+        # the options of qore are the arguments before the script path; the arguments after it, which are the
+        # arguments of the script, are in ARGV
+        int script_path = QORE_ARGV.size() - ARGV.size() - 1;
+        for (int i = 1; i < script_path; ++i) {
+            *list<auto> m = (QORE_ARGV[i] =~ x/^--(exec-mode|jit-ir-threshold|jit-jit-threshold)(?:=(.*))?$/);
+            if (!m) {
+                continue;
+            }
+            if (exists m[1]) {
+                rv{m[0]} = m[1];
+            } else if (i + 1 < script_path) {
+                rv{m[0]} = QORE_ARGV[++i];
+            }
+        }
+        return rv;
+    }
+
+    #! returns the options of this process that set the execution mode, quoted for the shell: the children, which run
+    #! the checks, get them, so that a test run in a mode runs its checks in it
+    private static string execModeOpts() {
+        string rv = "";
+        foreach hash<auto> i in (execModeOptions().pairIterator()) {
+            rv += " " + shellQuote(sprintf("--%s=%s", i.key, i.value));
+        }
+        return rv;
+    }
+
+    private static string shellQuote(string str) {
+        return "'" + replace(str, "'", "'\\''") + "'";
+    }
+}

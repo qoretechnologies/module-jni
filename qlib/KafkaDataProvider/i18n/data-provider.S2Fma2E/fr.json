@@ -191,6 +191,30 @@
           "source": "The maximum delay in milliseconds between invocations of poll()",
           "message": "Le délai maximum en millisecondes entre les invocations de poll()"
         },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory, with 256 bytes for each record and each header; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "La taille maximale en octets, après décompression, des enregistrements qu'un seul poll lit en mémoire, avec 256 octets pour chaque enregistrement et chaque en-tête ; les autres enregistrements sont lus par le poll suivant, et le premier enregistrement d'un poll est toujours lu.\n\nLa valeur par défaut est celle de `max.record.bytes` ; le maximum est de 1 Gio, ou de 64 Mio pour du code dans un bac à sable"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
+          "source": "Max Poll Bytes",
+          "message": "Maximum d'octets par poll"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.short_desc": {
+          "source": "The maximum size in bytes of the records that a single poll reads",
+          "message": "La taille maximale en octets des enregistrements lus par un seul poll"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
+          "source": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "La taille maximale d'un enregistrement en octets après décompression, avec 256 octets pour chacun de ses en-têtes ; un enregistrement plus grand arrête le consommateur à cet enregistrement, et aucun enregistrement n'est ignoré.\n\nLe maximum est de 1 Gio, ou de 64 Mio pour du code dans un bac à sable"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
+          "source": "Max Record Bytes",
+          "message": "Taille maximale d'un enregistrement en octets"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.short_desc": {
+          "source": "The maximum size in bytes of a record",
+          "message": "La taille maximale d'un enregistrement en octets"
+        },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.c2Vzc2lvbi50aW1lb3V0Lm1z.desc": {
           "source": "The timeout used to detect client failures when using Kafka's group management facility.\n\nThe client sends periodic heartbeats to indicate its liveness to the broker.\n\nIf no heartbeats are received by the broker before the expiration of this session timeout, then the broker will remove this client from the group and initiate a rebalance.\n\nNote that the value must be in the allowable range as configured in the broker configuration by `group.min.session.timeout.ms` and `group.max.session.timeout.ms`",
           "message": "Délai d'attente utilisé pour détecter les défaillances de client lors de l'utilisation de la fonctionnalité de gestion de groupe de Kafka.\n\nLe client envoie des battements de cœur périodiques pour indiquer son activité au broker.\n\nSi aucun battement de cœur n'est reçu par le broker avant l'expiration de ce délai de session, le broker supprimera ce client du groupe et initiera un rééquilibrage.\n\nNotez que la valeur doit se situer dans la plage autorisée telle que configurée dans la configuration du broker par `group.min.session.timeout.ms` et `group.max.session.timeout.ms`"

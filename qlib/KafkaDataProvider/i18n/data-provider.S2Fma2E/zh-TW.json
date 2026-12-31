@@ -191,6 +191,30 @@
           "source": "The maximum delay in milliseconds between invocations of poll()",
           "message": "呼叫 poll() 之間的最大延遲 (毫秒)"
         },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory, with 256 bytes for each record and each header; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "單次輪詢讀入記憶體之記錄解壓縮後的大小上限（位元組），每筆記錄與每個標頭另計 256 位元組；其餘記錄由下一次輪詢讀取，而每次輪詢的第一筆記錄一律會讀取。\n\n預設值為 `max.record.bytes` 的值；最大值為 1 GiB，沙箱中的程式碼則為 64 MiB"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
+          "source": "Max Poll Bytes",
+          "message": "每次輪詢的位元組上限"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.short_desc": {
+          "source": "The maximum size in bytes of the records that a single poll reads",
+          "message": "單次輪詢讀取之記錄的大小上限（位元組）"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
+          "source": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "單一記錄解壓縮後的大小上限（位元組），每個標頭另計 256 位元組；遇到更大的記錄時，取用者會停在該記錄，且不會略過任何記錄。\n\n最大值為 1 GiB，沙箱中的程式碼則為 64 MiB"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
+          "source": "Max Record Bytes",
+          "message": "記錄大小上限（位元組）"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.short_desc": {
+          "source": "The maximum size in bytes of a record",
+          "message": "單一記錄的大小上限（位元組）"
+        },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.c2Vzc2lvbi50aW1lb3V0Lm1z.desc": {
           "source": "The timeout used to detect client failures when using Kafka's group management facility.\n\nThe client sends periodic heartbeats to indicate its liveness to the broker.\n\nIf no heartbeats are received by the broker before the expiration of this session timeout, then the broker will remove this client from the group and initiate a rebalance.\n\nNote that the value must be in the allowable range as configured in the broker configuration by `group.min.session.timeout.ms` and `group.max.session.timeout.ms`",
           "message": "使用 Kafka 的群組管理功能時，用於偵測用戶端失敗的逾時時間。\n\n用戶端會定期傳送心跳以向代理程式指示其存活狀態。\n\n如果代理程式在此工作階段逾時過期之前未收到任何心跳，則代理程式會將此用戶端從群組中移除並啟動重新平衡。\n\n請注意，該值必須在代理程式設定中透過 `group.min.session.timeout.ms` 和 `group.max.session.timeout.ms` 所設定的允許範圍內"

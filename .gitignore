@@ -53,3 +53,4 @@ test/java/classes/
 /debian/tmp/
 /debian/__pycache__/
 /debian/tests/__pycache__/
+/third-party/__pycache__/

@@ -61,6 +61,31 @@ public namespace KafkaDataProvider {
     after records that were read but not delivered.  The committed offset is not changed, so that a new consumer of the
     group starts at the first record that was not delivered.
 
+    @anchor kafkaconsumerdataprovider_size
+    @par Size limits
+    The size of what is read into memory is limited, after decompression:
+    |!Option|!Default|!Meaning
+    |\c max.record.bytes|64 MiB|the size of a record, with 256 bytes for each of its headers
+    |\c max.poll.bytes|\c max.record.bytes|the size of the records of a poll, with 256 bytes for each record and each \
+        header; further records are delivered after the next poll, and the first record of a poll is always read
+
+    Each option can be up to 1 GiB, or up to 64 MiB for code in a sandbox.
+
+    A record that is larger than \c max.record.bytes stops the consumer with a \c KAFKA-RECORD-SIZE-ERROR; the
+    argument of the exception is a hash with the keys \c topic, \c partition, \c offset, \c size and \c limit.  No
+    record is skipped, and the committed offset is not changed: a new consumer of the group with a larger
+    \c max.record.bytes continues with this record.  A compressed batch of the old message formats 0 and 1 is read
+    completely, so that the size of all of its records, with 256 bytes for each, is limited by the larger one of
+    \c max.record.bytes and \c max.poll.bytes.  A block of a batch compressed with snappy is decompressed as a whole,
+    and has the same limit.  To decompress data in the zstd format, up to 128 MiB more can be necessary, depending on
+    the compression level of the producer.
+
+    A consumer asks a broker for at most 50 MiB (\c fetch.max.bytes of the Kafka client), and accepts a response of up
+    to this size, or up to \c max.record.bytes if it is larger, plus 1 MiB.  A broker also returns a batch that is
+    larger than the size it was asked for, so that a batch above this maximum stops the consumer as well; to read it,
+    set \c max.record.bytes to the size of the batch or more.  This maximum is also for the other responses, such as the
+    metadata of the cluster, so that very small values of both options can stop a consumer of a very large cluster.
+
     Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the Kafka consumer client,
     authenticated with the credentials of their creator, and its connection; the members that hold them are \c transient
     (qore#7944).
@@ -240,6 +265,24 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
                     "`fetch.max.bytes` for limiting the consumer request size",
                 "default_value": 1048576,
             },
+            "max.poll.bytes": <DataProviderOptionInfo>{
+                "display_name": "Max Poll Bytes",
+                "short_desc": "The maximum size in bytes of the records that a single poll reads",
+                "type": AbstractDataProviderTypeMap."int",
+                "desc": "The maximum size in bytes, after decompression, of the records that a single poll reads into "
+                    "memory, with 256 bytes for each record and each header; further records are read by the next "
+                    "poll, and the first record of a poll is always read.\n\nThe default is the value of "
+                    "`max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+            },
+            "max.record.bytes": <DataProviderOptionInfo>{
+                "display_name": "Max Record Bytes",
+                "short_desc": "The maximum size in bytes of a record",
+                "type": AbstractDataProviderTypeMap."int",
+                "desc": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its "
+                    "headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe "
+                    "maximum is 1 GiB, or 64 MiB for code in a sandbox",
+                "default_value": DefaultMaxRecordBytes,
+            },
             "session.timeout.ms": <DataProviderOptionInfo>{
                 "display_name": "Session Timeout",
                 "short_desc": "The timeout in milliseconds used to detect client failures",
@@ -272,6 +315,21 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
 
         #! The default maximum delay in milliseconds before a refused record is delivered again
         const DefaultMaxRefusalDelayMs = 60000;
+
+        #! The default maximum size of a record, and the maximum of the size options for code in a sandbox
+        /** @since KafkaDataProvider 2.6
+        */
+        const DefaultMaxRecordBytes = 64 * 1024 * 1024;
+
+        #! The maximum of the size options
+        /** @since KafkaDataProvider 2.6
+        */
+        const MaxSizeBytes = 1024 * 1024 * 1024;
+
+        #! The options that decide how much a consumer reads into memory
+        /** @since KafkaDataProvider 2.6
+        */
+        const SizeOptions = ("max.record.bytes", "max.poll.bytes", "fetch.max.bytes");
 
         #! The options of the provider that are not Kafka client properties
         const ProviderOptions = ("refusal_delay_ms", "max_refusal_delay_ms");
@@ -376,6 +434,7 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
         # add default values automatically
         map copts{$1.key} = $1.value.default_value, ConstructorOptions.pairIterator(),
             exists $1.value.default_value && !copts.hasKey($1.key);
+        checkSizeOptions(\copts);
         refusal_delay_ms = max(1, copts.refusal_delay_ms ?? DefaultRefusalDelayMs);
         max_refusal_delay_ms = max(refusal_delay_ms, copts.max_refusal_delay_ms ?? DefaultMaxRefusalDelayMs);
         copts -= ProviderOptions;
@@ -393,6 +452,28 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             return new QoreKafkaConsumer(copts ?? {}, EVENT_KAFKA_MESSAGE);
         }, copts."bootstrap.servers");
         state = new Priv::KafkaConsumerState(cons);
+    }
+
+    #! Checks the options that decide how much a consumer reads into memory, and sets the default of \c max.poll.bytes
+    /** @throw KAFKA-OPTION-ERROR a size is not an integer from 1 to the maximum for the calling code
+    */
+    private:internal static checkSizeOptions(reference<hash<auto>> copts) {
+        if (!exists copts."max.poll.bytes") {
+            copts."max.poll.bytes" = copts."max.record.bytes";
+        }
+        int max_size = SandboxManager::isSandboxed() ? DefaultMaxRecordBytes : MaxSizeBytes;
+        foreach string opt in (SizeOptions) {
+            if (!exists copts{opt}) {
+                continue;
+            }
+            # the options of a connection can be strings
+            int size = int(copts{opt});
+            if (string(size) != string(copts{opt}) || size < 1 || size > max_size) {
+                throw "KAFKA-OPTION-ERROR", sprintf("the option %y must be an integer from 1 to %d%s; got %y", opt,
+                    max_size, max_size == MaxSizeBytes ? "" : " in a sandbox", copts{opt});
+            }
+            copts{opt} = size;
+        }
     }
 
     private:internal {
@@ -531,10 +612,17 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             return cons.poll(timeout_ms);
         } catch (hash<ExceptionInfo> ex) {
             *string info;
+            *hash<auto> refused;
             try {
                 info = cons.getPollErrorInfo();
+                refused = cons.getRecordSizeError();
             } catch (hash<ExceptionInfo> ex1) {
                 # the error of the poll is the one to report
+            }
+            if (refused) {
+                throw "KAFKA-RECORD-SIZE-ERROR", sprintf("%s (%s); no record was skipped: to read it, set "
+                    "\"max.record.bytes\" (and \"max.poll.bytes\" for a compressed batch of an old message format or "
+                    "with snappy) to a larger value and create the consumer again", ex.desc, info), refused;
             }
             if (!info) {
                 rethrow;

@@ -462,15 +462,20 @@ Comment: org.jfree:jfreechart:1.5.6
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/jfreechart-1.5.6.jar.txt.
 
-Files: qlib/KafkaDataProvider/jar/kafka-clients-4.3.2.jar
+Files: qlib/KafkaDataProvider/jar/kafka-clients-4.3.2-qore1.jar
+       third-party/kafka-clients/kafka-clients-4.3.2-qore.patch
        vendor/poms/kafka-clients-4.3.2.pom
        vendor/sources/kafka-clients-4.3.2-sources.jar
 Copyright: Copyright (C) 2017-2018 Alexis Seigneurin.
            Copyright (C) 2018 Lightbend Inc. <https://www.lightbend.com>
            Copyright 2026 The Apache Software Foundation.
+           Copyright (c) 2026 Qore Technologies, s.r.o.
 License: Apache-2.0
 Comment: org.apache.kafka:kafka-clients:4.3.2
  Upstream binary: https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/4.3.2/kafka-clients-4.3.2.jar
+ Modified by Qore Technologies: the classes that the patch in
+ third-party/kafka-clients (see its README.md) changes are compiled from the
+ upstream 4.3.2 source with it; all other members match the upstream binary.
  Verbatim notices, including shaded dependencies, are installed in
  /usr/share/doc/qore-jni-module/third-party-notices/kafka-clients-4.3.2.jar.txt.
 

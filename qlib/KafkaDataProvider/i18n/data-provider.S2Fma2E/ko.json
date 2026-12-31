@@ -191,6 +191,30 @@
           "source": "The maximum delay in milliseconds between invocations of poll()",
           "message": "poll() 호출 사이의 최대 지연 시간(밀리초 단위)"
         },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory, with 256 bytes for each record and each header; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "한 번의 폴링으로 메모리에 읽어 들이는 레코드의 압축을 푼 최대 크기(바이트)이며, 레코드와 헤더마다 256바이트를 더합니다. 나머지 레코드는 다음 폴링에서 읽으며, 폴링의 첫 번째 레코드는 항상 읽습니다.\n\n기본값은 `max.record.bytes`의 값입니다. 최댓값은 1GiB이며, 샌드박스의 코드에서는 64MiB입니다"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
+          "source": "Max Poll Bytes",
+          "message": "최대 폴링 바이트 수"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.short_desc": {
+          "source": "The maximum size in bytes of the records that a single poll reads",
+          "message": "한 번의 폴링으로 읽는 레코드의 최대 크기(바이트)"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
+          "source": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "압축을 푼 레코드의 최대 크기(바이트)이며, 헤더마다 256바이트를 더합니다. 더 큰 레코드가 있으면 컨슈머가 그 레코드에서 중지되며, 건너뛰는 레코드는 없습니다.\n\n최댓값은 1GiB이며, 샌드박스의 코드에서는 64MiB입니다"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
+          "source": "Max Record Bytes",
+          "message": "최대 레코드 바이트 수"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.short_desc": {
+          "source": "The maximum size in bytes of a record",
+          "message": "레코드의 최대 크기(바이트)"
+        },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.c2Vzc2lvbi50aW1lb3V0Lm1z.desc": {
           "source": "The timeout used to detect client failures when using Kafka's group management facility.\n\nThe client sends periodic heartbeats to indicate its liveness to the broker.\n\nIf no heartbeats are received by the broker before the expiration of this session timeout, then the broker will remove this client from the group and initiate a rebalance.\n\nNote that the value must be in the allowable range as configured in the broker configuration by `group.min.session.timeout.ms` and `group.max.session.timeout.ms`",
           "message": "Kafka의 그룹 관리 기능을 사용할 때 클라이언트 오류를 감지하는 데 사용되는 타임아웃입니다.\n\n클라이언트는 브로커에 활성 상태임을 알리기 위해 주기적으로 하트비트를 전송합니다.\n\n이 세션 타임아웃이 만료되기 전에 브로커가 하트비트를 수신하지 못하면 브로커는 그룹에서 이 클라이언트를 제거하고 리밸런싱을 시작합니다.\n\n이 값은 `group.min.session.timeout.ms` 및 `group.max.session.timeout.ms`의 브로커 구성에 설정된 허용 범위 내에 있어야 합니다."

@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.CRC32C;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -59,7 +61,16 @@ import org.apache.kafka.common.message.SyncGroupResponseData;
 import org.apache.kafka.common.protocol.ApiKeys;
 import org.apache.kafka.common.protocol.ByteBufferAccessor;
 import org.apache.kafka.common.protocol.Errors;
+import org.apache.kafka.common.header.Header;
+import org.apache.kafka.common.header.internals.RecordHeader;
+import org.apache.kafka.common.record.TimestampType;
+import org.apache.kafka.common.record.internal.CompressionType;
+import org.apache.kafka.common.record.internal.DefaultRecordBatch;
+import org.apache.kafka.common.record.internal.LegacyRecord;
 import org.apache.kafka.common.record.internal.MemoryRecords;
+import org.apache.kafka.common.record.internal.MemoryRecordsBuilder;
+import org.apache.kafka.common.record.internal.RecordBatch;
+import org.apache.kafka.common.record.internal.Records;
 import org.apache.kafka.common.record.internal.SimpleRecord;
 import org.apache.kafka.common.requests.AbstractRequest;
 import org.apache.kafka.common.requests.AbstractResponse;
@@ -94,6 +105,7 @@ import org.apache.kafka.common.security.scram.ScramCredentialCallback;
 import org.apache.kafka.common.security.scram.internals.ScramFormatter;
 import org.apache.kafka.common.security.scram.internals.ScramMechanism;
 import org.apache.kafka.common.security.scram.internals.ScramSaslServer;
+import org.apache.kafka.common.utils.ByteUtils;
 
 /** A stand-in for a Kafka broker for tests: one topic, and one consumer group with one member at a time
 
@@ -126,6 +138,9 @@ public class KafkaTestBroker {
     /** the offset after the last record of each partition
      */
     private final List<Long> ends = new ArrayList<>();
+    /** the size that is announced for the answer to a request; the answer is never sent
+     */
+    private final Map<ApiKeys, Integer> announced = Collections.synchronizedMap(new HashMap<>());
     private final Map<Integer, Long> committed = new HashMap<>();
     private final List<Socket> sockets = new ArrayList<>();
     private final boolean login;
@@ -227,6 +242,177 @@ public class KafkaTestBroker {
         }
         logs.get(partition).put(offset, batch);
         ends.set(partition, offset + list.length);
+    }
+
+    /** Adds a batch with a record for each of the sizes of the values, which are separated by ","; a value is made of
+        one letter, "a" for the first record of the batch
+
+        @param magic the message format: 0, 1 or 2
+        @param compression the name of the compression, or "none"
+     */
+    public synchronized void addSizes(int partition, int magic, String compression, String sizes) {
+        int[] list = Arrays.stream(sizes.split(",")).mapToInt(Integer::parseInt).toArray();
+        SimpleRecord[] records = new SimpleRecord[list.length];
+        for (int i = 0; i < list.length; ++i) {
+            byte[] value = new byte[list[i]];
+            Arrays.fill(value, (byte)('a' + i % 26));
+            records[i] = new SimpleRecord(magic == 0 ? RecordBatch.NO_TIMESTAMP : 1L, null, value);
+        }
+        long offset = ends.get(partition);
+        addBuffer(partition, MemoryRecords.withRecords((byte)magic, offset, Compression.of(compression).build(),
+            magic == 0 ? TimestampType.NO_TIMESTAMP_TYPE : TimestampType.CREATE_TIME, records).buffer(), list.length);
+    }
+
+    /** Adds a batch with records that have a value with one letter and the given number of headers, each with a key
+        with one letter and no value
+     */
+    public synchronized void addHeaders(int partition, String compression, int headers, int records) {
+        Header[] list = new Header[headers];
+        Arrays.fill(list, new RecordHeader("h", (byte[])null));
+        SimpleRecord[] recs = new SimpleRecord[records];
+        Arrays.fill(recs, new SimpleRecord(1L, null, new byte[] {'a'}, list));
+        long offset = ends.get(partition);
+        addBuffer(partition, MemoryRecords.withRecords(offset, Compression.of(compression).build(), recs).buffer(),
+            records);
+    }
+
+    /** Adds a batch without compression with one record that has the size -1 and the given number of headers */
+    public synchronized void addNegativeSize(int partition, int headers) {
+        Header[] list = new Header[headers];
+        Arrays.fill(list, new RecordHeader("h", (byte[])null));
+        ByteBuffer buf = MemoryRecords.withRecords(ends.get(partition), Compression.NONE,
+            new SimpleRecord(1L, null, new byte[] {'a'}, list)).buffer();
+        // the size of a small record has one byte, as -1 has
+        int size = DefaultRecordBatch.RECORD_BATCH_OVERHEAD;
+        if ((buf.get(size) & 0x80) != 0) {
+            throw new IllegalArgumentException("the size of the record has more than one byte");
+        }
+        buf.position(size);
+        ByteUtils.writeVarint(-1, buf);
+        buf.position(0);
+        setChecksum(buf);
+        addBuffer(partition, buf, 1);
+    }
+
+    /** Adds a batch whose only content is a snappy block that states a size and has no valid data
+
+        @param magic the message format: 0, 1 or 2
+        @param form "plain": the block alone; "stream": after the header of a stream; "second": in a second stream,
+        after a stream with a valid block
+        @param size the size after decompression that the block states
+     */
+    public synchronized void addSnappyBlock(int partition, int magic, String form, int size) throws IOException {
+        ByteBuffer data = ByteBuffer.allocate(100);
+        if (!form.equals("plain")) {
+            putStreamHeader(data);
+        }
+        if (form.equals("second")) {
+            // a block with one byte: its size, a literal with one byte, and the byte
+            data.putInt(3).put(new byte[] {1, 0, 0});
+            putStreamHeader(data);
+        }
+        ByteBuffer block = ByteBuffer.allocate(10);
+        ByteUtils.writeUnsignedVarint(size, block);
+        // a copy of data that do not exist
+        block.put(new byte[] {(byte)0xfe, (byte)0xff, (byte)0xff});
+        block.flip();
+        if (!form.equals("plain")) {
+            data.putInt(block.remaining());
+        }
+        data.put(block);
+        data.flip();
+        byte[] value = new byte[data.remaining()];
+        data.get(value);
+
+        long offset = ends.get(partition);
+        ByteBuffer buf;
+        if (magic == 2) {
+            int length = DefaultRecordBatch.RECORD_BATCH_OVERHEAD + value.length;
+            buf = ByteBuffer.allocate(length);
+            buf.position(DefaultRecordBatch.RECORD_BATCH_OVERHEAD);
+            buf.put(value);
+            buf.position(0);
+            DefaultRecordBatch.writeHeader(buf, offset, 0, length, RecordBatch.CURRENT_MAGIC_VALUE,
+                CompressionType.SNAPPY, TimestampType.CREATE_TIME, 1L, 1L, RecordBatch.NO_PRODUCER_ID,
+                RecordBatch.NO_PRODUCER_EPOCH, RecordBatch.NO_SEQUENCE, false, false, false, 0, 1);
+            buf.position(0);
+        } else {
+            ByteBuffer record = LegacyRecord.create((byte)magic, magic == 0 ? RecordBatch.NO_TIMESTAMP : 1L, null,
+                value, CompressionType.SNAPPY, magic == 0 ? TimestampType.NO_TIMESTAMP_TYPE : TimestampType.CREATE_TIME)
+                .buffer();
+            buf = ByteBuffer.allocate(Records.LOG_OVERHEAD + record.remaining());
+            buf.putLong(offset).putInt(record.remaining()).put(record);
+            buf.flip();
+        }
+        addBuffer(partition, buf, 1);
+    }
+
+    private static void putStreamHeader(ByteBuffer data) {
+        // the start and two versions
+        data.put(new byte[] {(byte)0x82, 'S', 'N', 'A', 'P', 'P', 'Y', 0}).putInt(1).putInt(1);
+    }
+
+    /** Adds a compressed control batch of a transaction whose only record has a value with the given size, or, if the
+        size is -1, a control batch without a record
+
+        @param type the type of the control record: 0 for an aborted transaction, 1 for a committed one
+     */
+    public synchronized void addControl(int partition, int type, int size) {
+        long offset = ends.get(partition);
+        if (size < 0) {
+            ByteBuffer buf = ByteBuffer.allocate(DefaultRecordBatch.RECORD_BATCH_OVERHEAD);
+            DefaultRecordBatch.writeEmptyHeader(buf, RecordBatch.CURRENT_MAGIC_VALUE, 1L, (short)0, 0, offset, offset,
+                0, TimestampType.CREATE_TIME, 1L, true, true);
+            buf.flip();
+            addBuffer(partition, buf, 1);
+            return;
+        }
+        MemoryRecordsBuilder builder = new MemoryRecordsBuilder(ByteBuffer.allocate(1024),
+            RecordBatch.CURRENT_MAGIC_VALUE, Compression.of(CompressionType.GZIP).build(), TimestampType.CREATE_TIME,
+            offset, RecordBatch.NO_TIMESTAMP, 1L, (short)0, 0, true, false, 0, Integer.MAX_VALUE);
+        // the key has the version and the type
+        builder.append(1L, new byte[] {0, 0, 0, (byte)type}, new byte[size]);
+        ByteBuffer buf = builder.build().buffer();
+        // the builder makes only the usual control records, so the batch is marked as a control batch here
+        buf.put(ATTRIBUTES + 1, (byte)(buf.get(ATTRIBUTES + 1) | CONTROL_FLAG));
+        setChecksum(buf);
+        addBuffer(partition, buf, 1);
+    }
+
+    /** Sets the checksum of a batch of the message format 2 after a change */
+    private static void setChecksum(ByteBuffer buf) {
+        CRC32C crc = new CRC32C();
+        crc.update(buf.array(), buf.arrayOffset() + ATTRIBUTES, buf.limit() - ATTRIBUTES);
+        buf.putInt(CRC, (int)crc.getValue());
+    }
+
+    /** The positions of the checksum and of the attributes in a batch of the message format 2, and the flag of the
+        attributes for a control batch
+     */
+    private static final int CRC = 17;
+    private static final int ATTRIBUTES = 21;
+    private static final int CONTROL_FLAG = 0x20;
+
+    private void addBuffer(int partition, ByteBuffer buf, int records) {
+        long offset = ends.get(partition);
+        byte[] batch = new byte[buf.remaining()];
+        buf.get(batch);
+        logs.get(partition).put(offset, batch);
+        ends.set(partition, offset + records);
+    }
+
+    /** Announces an answer with the given size for each request of the given type, and sends nothing of it
+     */
+    public void announce(String request, int size) {
+        announced.put(ApiKeys.valueOf(request), size);
+    }
+
+    /** Returns how many requests of the given type arrived
+     */
+    public int count(String request) {
+        synchronized (log) {
+            return Collections.frequency(log, request);
+        }
     }
 
     /** Answers each fetch with an authorization error for the topic
@@ -343,6 +529,15 @@ public class KafkaTestBroker {
                 RequestHeader header = RequestHeader.parse(buf);
                 AbstractRequest req = AbstractRequest.parseRequest(header.apiKey(), header.apiVersion(),
                     new ByteBufferAccessor(buf)).request;
+                Integer size = announced.get(header.apiKey());
+                if (size != null) {
+                    add(header.apiKey().name());
+                    out.writeInt(size);
+                    out.flush();
+                    // until the client closes the connection
+                    in.read();
+                    return;
+                }
                 AbstractResponse ans;
                 switch (header.apiKey()) {
                     case SASL_HANDSHAKE: {

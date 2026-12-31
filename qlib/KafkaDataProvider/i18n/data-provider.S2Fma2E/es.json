@@ -191,6 +191,30 @@
           "source": "The maximum delay in milliseconds between invocations of poll()",
           "message": "El retraso máximo en milisegundos entre invocaciones de poll()"
         },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory, with 256 bytes for each record and each header; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "El tamaño máximo en bytes, después de la descompresión, de los registros que un solo poll lee en memoria, con 256 bytes por cada registro y cada cabecera; el siguiente poll lee los demás registros, y el primer registro de un poll siempre se lee.\n\nEl valor predeterminado es el valor de `max.record.bytes`; el máximo es 1 GiB, o 64 MiB para código en un sandbox"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
+          "source": "Max Poll Bytes",
+          "message": "Máximo de bytes por poll"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.short_desc": {
+          "source": "The maximum size in bytes of the records that a single poll reads",
+          "message": "El tamaño máximo en bytes de los registros que lee un solo poll"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
+          "source": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "El tamaño máximo de un registro en bytes después de la descompresión, con 256 bytes por cada una de sus cabeceras; un registro mayor detiene el consumidor en ese registro, y no se omite ningún registro.\n\nEl máximo es 1 GiB, o 64 MiB para código en un sandbox"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
+          "source": "Max Record Bytes",
+          "message": "Tamaño máximo de registro en bytes"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.short_desc": {
+          "source": "The maximum size in bytes of a record",
+          "message": "El tamaño máximo de un registro en bytes"
+        },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.c2Vzc2lvbi50aW1lb3V0Lm1z.desc": {
           "source": "The timeout used to detect client failures when using Kafka's group management facility.\n\nThe client sends periodic heartbeats to indicate its liveness to the broker.\n\nIf no heartbeats are received by the broker before the expiration of this session timeout, then the broker will remove this client from the group and initiate a rebalance.\n\nNote that the value must be in the allowable range as configured in the broker configuration by `group.min.session.timeout.ms` and `group.max.session.timeout.ms`",
           "message": "El tiempo de espera utilizado para detectar fallos del cliente al utilizar la función de gestión de grupos de Kafka.\n\nEl cliente envía latidos periódicos para indicar que está activo al agente (broker).\n\nSi el agente no recibe latidos antes del vencimiento de este tiempo de espera de sesión, el agente eliminará a este cliente del grupo e iniciará un reequilibrio.\n\nTenga en cuenta que el valor debe estar dentro del rango permitido según lo configurado en la configuración del agente por `group.min.session.timeout.ms` y `group.max.session.timeout.ms`"

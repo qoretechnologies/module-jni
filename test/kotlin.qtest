@@ -1,4 +1,5 @@
 #!/usr/bin/env qore
+# test-parallel: serial - shared Kotlin script cache
 # -*- mode: qore; indent-tabs-mode: nil -*-
 
 /*

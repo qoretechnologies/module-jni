@@ -1,4 +1,5 @@
 #!/usr/bin/env qore
+# test-parallel: serial - elapsed time bounds on connection timeouts
 # -*- mode: qore; indent-tabs-mode: nil -*-
 # Copyright (C) 2026 Qore Technologies, s.r.o.
 

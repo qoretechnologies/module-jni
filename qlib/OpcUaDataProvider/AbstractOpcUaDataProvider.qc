@@ -118,6 +118,7 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
         kept
 
         @param c the client to release
+        @param token the module's token
 
         @return @ref True "True" if the client was released, @ref False "False" if the client is another one
 

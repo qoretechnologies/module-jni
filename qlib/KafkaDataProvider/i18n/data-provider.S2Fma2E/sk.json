@@ -191,6 +191,30 @@
           "source": "The maximum delay in milliseconds between invocations of poll()",
           "message": "Maximálne oneskorenie v milisekundách medzi vyvolaniami poll()"
         },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory, with 256 bytes for each record and each header; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Maximálna veľkosť záznamov v bajtoch po dekompresii, ktoré jeden poll načíta do pamäte, vrátane 256 bajtov za každý záznam a každú hlavičku; ďalšie záznamy načíta nasledujúci poll a prvý záznam pollu sa načíta vždy.\n\nPredvolenou hodnotou je hodnota `max.record.bytes`; maximum je 1 GiB alebo 64 MiB pre kód v sandboxe"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
+          "source": "Max Poll Bytes",
+          "message": "Maximálny počet bajtov na poll"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.short_desc": {
+          "source": "The maximum size in bytes of the records that a single poll reads",
+          "message": "Maximálna veľkosť záznamov v bajtoch, ktoré načíta jeden poll"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
+          "source": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Maximálna veľkosť záznamu v bajtoch po dekompresii vrátane 256 bajtov za každú jeho hlavičku; väčší záznam zastaví konzumenta na tomto zázname a žiadny záznam sa nepreskočí.\n\nMaximum je 1 GiB alebo 64 MiB pre kód v sandboxe"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
+          "source": "Max Record Bytes",
+          "message": "Maximálna veľkosť záznamu v bajtoch"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.short_desc": {
+          "source": "The maximum size in bytes of a record",
+          "message": "Maximálna veľkosť záznamu v bajtoch"
+        },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.c2Vzc2lvbi50aW1lb3V0Lm1z.desc": {
           "source": "The timeout used to detect client failures when using Kafka's group management facility.\n\nThe client sends periodic heartbeats to indicate its liveness to the broker.\n\nIf no heartbeats are received by the broker before the expiration of this session timeout, then the broker will remove this client from the group and initiate a rebalance.\n\nNote that the value must be in the allowable range as configured in the broker configuration by `group.min.session.timeout.ms` and `group.max.session.timeout.ms`",
           "message": "Časový limit použitý na detekciu zlyhaní klienta pri použití prostriedku správy skupín Kafka.\n\nKlient posiela pravidelné heartbeat, aby brokerovi indikoval, že je aktívny.\n\nAk broker neprijme žiadne heartbeat pred uplynutím tohto časového limitu relácie, broker odstráni tohto klienta zo skupiny a spustí prerovnanie.\n\nUpozorňujeme, že hodnota musí byť v povolenom rozsahu, ako je nakonfigurované v konfigurácii brokera pomocou `group.min.session.timeout.ms` a `group.max.session.timeout.ms`"
