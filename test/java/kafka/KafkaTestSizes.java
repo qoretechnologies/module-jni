@@ -13,6 +13,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.InvalidRecordException;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.RecordSizeException;
 import org.apache.kafka.common.TopicPartition;
@@ -124,7 +125,8 @@ public class KafkaTestSizes {
             RecordSizeException size = (RecordSizeException)e.getCause();
             return "!size " + size.size() + " limit " + size.limit() + " position " + position;
         }
-        return "!" + e + " position " + position;
+        String cause = e.getCause() instanceof InvalidRecordException ? " cause " + e.getCause().getMessage() : "";
+        return "!" + e + cause + " position " + position;
     }
 
     /** Checks a record that did not fit in a poll when the partition is paused and when the position is changed

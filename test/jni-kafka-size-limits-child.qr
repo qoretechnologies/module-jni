@@ -263,6 +263,10 @@ foreach string compression in (("none", "gzip")) {
     }
 }
 
+# a record with a negative size, in a batch without compression
+test("headers-negative", 1, "max.record.bytes=1000;max.poll.bytes=9000", 1,
+    sub (object b) { b.addNegativeSize(0, 4); });
+
 # the size that a snappy block states; the limit is the larger one of the two options
 foreach string form in (("plain", "stream", "second")) {
     foreach int magic in (xrange(3)) {

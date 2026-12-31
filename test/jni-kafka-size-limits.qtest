@@ -103,6 +103,9 @@ class JniKafkaSizeLimitsTest inherits QUnit::Test {
             assertEq("0@0:1,0@1:1", res{"headers-poll-" + compression + "-2600"}, compression);
             assertEq("0@0:1|0@1:1", res{"headers-poll-" + compression + "-2599"}, compression);
         }
+        # the size is refused before the headers are counted
+        assertRegex("^!org\\.apache\\.kafka\\.common\\.KafkaException: .* cause Invalid record size: -1 is negative\\. "
+            "position 0 again$", res."headers-negative");
     }
 
     snappyTest() {

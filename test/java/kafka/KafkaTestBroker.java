@@ -276,6 +276,24 @@ public class KafkaTestBroker {
             records);
     }
 
+    /** Adds a batch without compression with one record that has the size -1 and the given number of headers */
+    public synchronized void addNegativeSize(int partition, int headers) {
+        Header[] list = new Header[headers];
+        Arrays.fill(list, new RecordHeader("h", (byte[])null));
+        ByteBuffer buf = MemoryRecords.withRecords(ends.get(partition), Compression.NONE,
+            new SimpleRecord(1L, null, new byte[] {'a'}, list)).buffer();
+        // the size of a small record has one byte, as -1 has
+        int size = DefaultRecordBatch.RECORD_BATCH_OVERHEAD;
+        if ((buf.get(size) & 0x80) != 0) {
+            throw new IllegalArgumentException("the size of the record has more than one byte");
+        }
+        buf.position(size);
+        ByteUtils.writeVarint(-1, buf);
+        buf.position(0);
+        setChecksum(buf);
+        addBuffer(partition, buf, 1);
+    }
+
     /** Adds a batch whose only content is a snappy block that states a size and has no valid data
 
         @param magic the message format: 0, 1 or 2
@@ -357,10 +375,15 @@ public class KafkaTestBroker {
         ByteBuffer buf = builder.build().buffer();
         // the builder makes only the usual control records, so the batch is marked as a control batch here
         buf.put(ATTRIBUTES + 1, (byte)(buf.get(ATTRIBUTES + 1) | CONTROL_FLAG));
+        setChecksum(buf);
+        addBuffer(partition, buf, 1);
+    }
+
+    /** Sets the checksum of a batch of the message format 2 after a change */
+    private static void setChecksum(ByteBuffer buf) {
         CRC32C crc = new CRC32C();
         crc.update(buf.array(), buf.arrayOffset() + ATTRIBUTES, buf.limit() - ATTRIBUTES);
         buf.putInt(CRC, (int)crc.getValue());
-        addBuffer(partition, buf, 1);
     }
 
     /** The positions of the checksum and of the attributes in a batch of the message format 2, and the flag of the

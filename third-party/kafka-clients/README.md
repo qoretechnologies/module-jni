@@ -23,10 +23,13 @@
   record.
 - A block of a batch compressed with snappy is decompressed as a whole. The size that the block states is compared with
   the larger one of the two options before the memory is allocated (`SnappyBlockSizes`).
+- A negative size of a record is refused in a batch without compression as well, as it is in a compressed one.
 - The other formats need no further limit. gzip is decompressed in small pieces and lz4 in blocks of at most 4 MiB.
   zstd needs a window whose size depends on the compression level: at most 128 MiB, the default limit of the library
   (`ZSTD_WINDOWLOG_LIMIT_DEFAULT`, 2^27 bytes), which is kept because producers can use every level. The memory is not
   part of the Java heap.
+- The limits hold for each partition whose batch is partly read. After a pause of partitions there can be more than one,
+  each with its own memory for decompression, such as a block of snappy or the window of zstd.
 - The first record of a control batch is read with the limit of a record, and no other record is read to look for the
   end of an aborted transaction. A control batch without a record is no such end.
 - The size of a response is limited: for a consumer to the larger one of `fetch.max.bytes` and `max.record.bytes` plus

@@ -757,7 +757,7 @@
      }
  
      public static DefaultRecord readFrom(ByteBuffer buffer,
-@@ -314,9 +315,25 @@
+@@ -314,9 +315,27 @@
                                           long baseTimestamp,
                                           int baseSequence,
                                           Long logAppendTime) {
@@ -775,6 +775,8 @@
 +                                         Long logAppendTime,
 +                                         int maxRecordBodySize) {
          int sizeOfBodyInBytes = ByteUtils.readVarint(buffer);
++        if (sizeOfBodyInBytes < 0)
++            throw new InvalidRecordException("Invalid record size: " + sizeOfBodyInBytes + " is negative.");
 +        if (sizeOfBodyInBytes > maxRecordBodySize)
 +            throw new RecordSizeException("Invalid record size: " + sizeOfBodyInBytes +
 +                " exceeds the configured maximum record size of " + maxRecordBodySize + ".", sizeOfBodyInBytes, maxRecordBodySize);
@@ -784,7 +786,7 @@
      }
  
      private static DefaultRecord readFrom(ByteBuffer buffer,
-@@ -324,7 +341,8 @@
+@@ -324,7 +343,8 @@
                                            long baseOffset,
                                            long baseTimestamp,
                                            int baseSequence,
@@ -794,7 +796,7 @@
          if (buffer.remaining() < sizeOfBodyInBytes)
              throw new InvalidRecordException("Invalid record size: expected " + sizeOfBodyInBytes +
                  " bytes in record payload, but instead the buffer has only " + buffer.remaining() +
-@@ -356,6 +374,12 @@
+@@ -356,6 +376,12 @@
                  throw new InvalidRecordException("Found invalid number of record headers " + numHeaders);
              if (numHeaders > buffer.remaining())
                  throw new InvalidRecordException("Found invalid number of record headers. " + numHeaders + " is larger than the remaining size of the buffer");
@@ -807,7 +809,7 @@
  
              final Header[] headers;
              if (numHeaders == 0)
-@@ -393,8 +417,8 @@
+@@ -393,8 +419,8 @@
          // maximum; as in readFrom, this doubles as the array-length allocation guard because
          // maxRecordBodySize never exceeds SOFT_MAX_ARRAY_LENGTH.
          if (sizeOfBodyInBytes > maxRecordBodySize)
