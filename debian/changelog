@@ -1,3 +1,9 @@
+qore-jni-module (3.0.1~git20261231.1+ds-0qore1~ubuntu26.04) resolute; urgency=medium
+
+  * Limit the size of a record and of a poll of a Kafka consumer.
+
+ -- David Nichols <david@qore.org>  Thu, 31 Dec 2026 12:00:00 +0000
+
 qore-jni-module (3.0.0~git20261003.1+ds-0qore1~ubuntu26.04) resolute; urgency=medium
 
   * Align the JNI release with Qore 3.0 and consolidate unreleased 2.5, 2.6

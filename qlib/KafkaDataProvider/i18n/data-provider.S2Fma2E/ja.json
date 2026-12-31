@@ -191,6 +191,30 @@
           "source": "The maximum delay in milliseconds between invocations of poll()",
           "message": "poll() の呼び出し間の最大遅延時間（ミリ秒単位）"
         },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "1 回のポーリングでメモリに読み込むレコードの、展開後の最大サイズ (バイト)。残りのレコードは次のポーリングで読み取られ、ポーリングの最初のレコードは常に読み取られます。\n\nデフォルトは `max.record.bytes` の値です。最大値は 1 GiB、サンドボックス内のコードでは 64 MiB です"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
+          "source": "Max Poll Bytes",
+          "message": "ポーリングの最大バイト数"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.short_desc": {
+          "source": "The maximum size in bytes of the records that a single poll reads",
+          "message": "1 回のポーリングで読み取るレコードの最大サイズ (バイト)"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
+          "source": "The maximum size in bytes of a record, after decompression; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "展開後のレコードの最大サイズ (バイト)。これより大きいレコードがあると、コンシューマーはそのレコードで停止し、レコードが読み飛ばされることはありません。\n\n最大値は 1 GiB、サンドボックス内のコードでは 64 MiB です"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
+          "source": "Max Record Bytes",
+          "message": "レコードの最大バイト数"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.short_desc": {
+          "source": "The maximum size in bytes of a record",
+          "message": "レコードの最大サイズ (バイト)"
+        },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.c2Vzc2lvbi50aW1lb3V0Lm1z.desc": {
           "source": "The timeout used to detect client failures when using Kafka's group management facility.\n\nThe client sends periodic heartbeats to indicate its liveness to the broker.\n\nIf no heartbeats are received by the broker before the expiration of this session timeout, then the broker will remove this client from the group and initiate a rebalance.\n\nNote that the value must be in the allowable range as configured in the broker configuration by `group.min.session.timeout.ms` and `group.max.session.timeout.ms`",
           "message": "Kafka のグループ管理機能を使用する際にクライアントの障害を検出するために使用されるタイムアウト。\n\nクライアントは定期的にハートビートを送信して、ブローカーに自身のアクティブ状態を示します。\n\nこのセッションタイムアウトの有効期限が切れる前にブローカーがハートビートを受信しなかった場合、ブローカーはこのクライアントをグループから削除し、リバランスを開始します。\n\nこの値は、`group.min.session.timeout.ms` および `group.max.session.timeout.ms` によるブローカー設定で構成された許容範囲内でなければならないことに注意してください"

@@ -7,6 +7,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.consumer.CommitFailedException;
 import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.RecordSizeException;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.RebalanceInProgressException;
 import org.apache.kafka.common.errors.RecordDeserializationException;
@@ -75,6 +76,8 @@ class QoreKafkaConsumer {
             put("fetch.max.bytes", QoreJavaConfig.ConfType.INT);
             put("max.poll.interval.ms", QoreJavaConfig.ConfType.INT);
             put("max.poll.records", QoreJavaConfig.ConfType.INT);
+            put("max.record.bytes", QoreJavaConfig.ConfType.INT);
+            put("max.poll.bytes", QoreJavaConfig.ConfType.INT);
             put("receive.buffer.bytes", QoreJavaConfig.ConfType.INT);
             put("request.timeout.ms", QoreJavaConfig.ConfType.INT);
             put("send.buffer.bytes", QoreJavaConfig.ConfType.INT);
@@ -172,6 +175,10 @@ class QoreKafkaConsumer {
      */
     private String pollErrorInfo;
 
+    /** The record that the last poll() refused because of its size, or null
+     */
+    private Hash recordSizeError;
+
     /** Polls Kafka records and returns converted event hashes
 
         After an error, getPollErrorInfo() tells where the consumer was; the error itself is thrown unchanged.
@@ -179,6 +186,7 @@ class QoreKafkaConsumer {
     public ArrayList<Hash> poll(long timeoutMillis) throws Throwable {
         ArrayList<Hash> events = new ArrayList<Hash>();
         pollErrorInfo = null;
+        recordSizeError = null;
         if (quit.get()) {
             return events;
         }
@@ -200,6 +208,7 @@ class QoreKafkaConsumer {
             // the records are no longer needed; there may be no memory left
             events = null;
             pollErrorInfo = describePollError(e, rec);
+            recordSizeError = rec == null ? getRecordSizeError(e) : null;
             throw e;
         }
         return events;
@@ -212,6 +221,52 @@ class QoreKafkaConsumer {
      */
     public String getPollErrorInfo() {
         return pollErrorInfo;
+    }
+
+    /** Returns the record that the last poll() refused because of its size, or null
+
+        The record is given by the keys "topic", "partition", "offset", "size" and "limit".  The offset is the one of
+        the first record that was not returned; the position of the consumer is not changed.
+     */
+    public Hash getRecordSizeError() {
+        return recordSizeError;
+    }
+
+    private Hash getRecordSizeError(Throwable e) {
+        RecordSizeException size = null;
+        Throwable cause = e;
+        // a limit, as causes can be circular
+        for (int i = 0; cause != null && size == null && i < 10; ++i, cause = cause.getCause()) {
+            if (cause instanceof RecordSizeException) {
+                size = (RecordSizeException)cause;
+            }
+        }
+        TopicPartition tp = size == null ? null : getErrorPartition(e.getMessage());
+        if (tp == null) {
+            return null;
+        }
+        Hash rv = new Hash();
+        rv.put("topic", tp.topic());
+        rv.put("partition", tp.partition());
+        // the position is known, as records were fetched from it
+        rv.put("offset", cons.position(tp, Duration.ZERO));
+        rv.put("size", size.size());
+        rv.put("limit", size.limit());
+        return rv;
+    }
+
+    /** Returns the partition that the message of the client names for a record that cannot be read, or null
+     */
+    private TopicPartition getErrorPartition(String msg) {
+        if (msg != null && msg.startsWith(RECORD_ERROR)) {
+            for (TopicPartition tp : cons.assignment()) {
+                // the name of a topic has no space
+                if (msg.startsWith(tp + ". ", RECORD_ERROR.length())) {
+                    return tp;
+                }
+            }
+        }
+        return null;
     }
 
     /** Describes where a poll failed; only small objects are allocated, as there may be no memory left
@@ -230,14 +285,9 @@ class QoreKafkaConsumer {
                 // the message has the partition and the offset
                 return null;
             }
-            String msg = e.getMessage();
-            if (e instanceof KafkaException && msg != null && msg.startsWith(RECORD_ERROR)) {
-                for (TopicPartition tp : cons.assignment()) {
-                    // the name of a topic has no space
-                    if (msg.startsWith(tp + ". ", RECORD_ERROR.length())) {
-                        return describePosition(tp) + (e.getCause() == null ? "" : "; " + e.getCause());
-                    }
-                }
+            TopicPartition tp = e instanceof KafkaException ? getErrorPartition(e.getMessage()) : null;
+            if (tp != null) {
+                return describePosition(tp) + (e.getCause() == null ? "" : "; " + e.getCause());
             }
             if (isOutOfMemory(e)) {
                 // the client does not tell which partition it read, or if it read a record at all

@@ -4,6 +4,12 @@
 
     @tableofcontents
 
+    @section jni_3_0_1 jni Module Version 3.0.1
+
+    - \c KafkaDataProvider 2.6: the size of a record and of a poll is limited (64 MiB by default); a consumer stops at a
+      larger record and skips no record; set the new options \c max.record.bytes and \c max.poll.bytes for larger
+      records
+
     @section jni_3_0_0 jni Module Version 3.0.0
 
     - @ref jdbc_statement_describe "SQLStatement::describe()" reads prepared JDBC metadata without executing the SQL

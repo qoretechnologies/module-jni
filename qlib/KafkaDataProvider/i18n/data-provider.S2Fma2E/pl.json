@@ -191,6 +191,30 @@
           "source": "The maximum delay in milliseconds between invocations of poll()",
           "message": "Maksymalne opóźnienie w milisekundach między wywołaniami poll()"
         },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Maksymalny rozmiar w bajtach, po dekompresji, rekordów, które jedno odpytanie wczytuje do pamięci; dalsze rekordy odczytuje następne odpytanie, a pierwszy rekord odpytania jest odczytywany zawsze.\n\nWartością domyślną jest wartość `max.record.bytes`; maksimum wynosi 1 GiB lub 64 MiB dla kodu w piaskownicy"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
+          "source": "Max Poll Bytes",
+          "message": "Maksymalna liczba bajtów na odpytanie"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.short_desc": {
+          "source": "The maximum size in bytes of the records that a single poll reads",
+          "message": "Maksymalny rozmiar w bajtach rekordów odczytywanych przez jedno odpytanie"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
+          "source": "The maximum size in bytes of a record, after decompression; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Maksymalny rozmiar rekordu w bajtach po dekompresji; większy rekord zatrzymuje konsumenta na tym rekordzie i żaden rekord nie jest pomijany.\n\nMaksimum wynosi 1 GiB lub 64 MiB dla kodu w piaskownicy"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
+          "source": "Max Record Bytes",
+          "message": "Maksymalny rozmiar rekordu w bajtach"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.short_desc": {
+          "source": "The maximum size in bytes of a record",
+          "message": "Maksymalny rozmiar rekordu w bajtach"
+        },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.c2Vzc2lvbi50aW1lb3V0Lm1z.desc": {
           "source": "The timeout used to detect client failures when using Kafka's group management facility.\n\nThe client sends periodic heartbeats to indicate its liveness to the broker.\n\nIf no heartbeats are received by the broker before the expiration of this session timeout, then the broker will remove this client from the group and initiate a rebalance.\n\nNote that the value must be in the allowable range as configured in the broker configuration by `group.min.session.timeout.ms` and `group.max.session.timeout.ms`",
           "message": "Limit czasu używany do wykrywania awarii klienta podczas korzystania z funkcji zarządzania grupą w Kafka.\n\nKlient wysyła okresowe sygnały gotowości, aby zasygnalizować brokerowi swoją aktywność.\n\nJeśli broker nie odbierze żadnych sygnałów gotowości przed upływem tego limitu czasu sesji, usunie tego klienta z grupy i zainicjuje ponowne bilansowanie.\n\nZauważ, że wartość musi mieścić się w dozwolonym zakresie skonfigurowanym w konfiguracji brokera przez `group.min.session.timeout.ms` i `group.max.session.timeout.ms`"

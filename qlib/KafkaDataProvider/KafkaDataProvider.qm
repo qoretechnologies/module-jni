@@ -27,7 +27,7 @@
 %modern
 
 # import Kafka Java Client Library: JAR must be added to the global classloader
-%module-cmd(jni) global-add-relative-classpath ./jar/kafka-clients-4.3.2.jar
+%module-cmd(jni) global-add-relative-classpath ./jar/kafka-clients-4.3.2-qore1.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-api-2.0.20.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/slf4j-nop-2.0.20.jar
 %module-cmd(jni) global-add-relative-classpath ./jar/zstd-jni-1.6.0-2.jar
@@ -52,7 +52,7 @@
 %endtry
 
 module KafkaDataProvider {
-    version = "2.5";
+    version = "2.6";
     desc = "user module providing a data provider API for Kafka messaging";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -175,6 +175,16 @@ module KafkaDataProvider {
 */
 
 /** @page kafkadataproviderreleasenotes KafkaDataProvider Release Notes
+
+    @section kafkadataprovider_v2_6 KafkaDataProvider v2.6
+    - the size of a record and of a poll is limited: the new options \c max.record.bytes (64 MiB by default) and
+      \c max.poll.bytes of a @ref KafkaDataProvider::KafkaConsumerDataProvider "KafkaConsumerDataProvider"; a consumer
+      stops at a larger record with a \c KAFKA-RECORD-SIZE-ERROR and skips no record (see
+      @ref kafkaconsumerdataprovider_size "size limits")
+    - the size of a response of a broker is limited as well: for a consumer to 50 MiB, or to
+      \c max.record.bytes if it is larger, plus 1 MiB, and for a producer to 65 MiB
+    - the module uses the Kafka client 4.3.2 with a patch for these limits (\c kafka-clients-4.3.2-qore1.jar); the patch
+      and the command that rebuilds the jar are in \c third-party/kafka-clients in the module's source
 
     @section kafkadataprovider_v2_5 KafkaDataProvider v2.5
     - <b>Behavior change</b>: the module uses the Kafka client 4.3.2, which connects to brokers of version 2.1 or later;

@@ -29,8 +29,11 @@ The Paho common JAR is the exact pinned snapshot published by Eclipse, despite
 its shorter checked-in filename. The Paho client JAR (1.2.5-qore1) has the
 documented Qore patch of its CommsCallback and ClientComms classes, compiled
 from the upstream v1.2.5 source; all remaining members match Maven Central,
-and third-party/paho-mqttv5-client/build-patched-jar.py rebuilds it. No
-dependency is resolved from a floating URL.
+and third-party/paho-mqttv5-client/build-patched-jar.py rebuilds it.
+The Kafka client JAR (4.3.2-qore1) has the classes of the source files that a
+documented Qore patch changes, compiled from the upstream 4.3.2 source; all
+remaining members match Maven Central, and
+third-party/kafka-clients/build-patched-jar.py rebuilds it. No dependency is resolved from a floating URL.
 
 The source component includes the corresponding source JARs and full LGPL
 project source archives. Users can obtain it alongside this package from the

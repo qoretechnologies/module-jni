@@ -2,14 +2,14 @@
   "schema": 1,
   "components": [
     {
-      "archive": "qore-jni-vendor-3.0.0.tar.xz",
-      "top": "qore-jni-vendor-3.0.0",
-      "sha256": "dfb82edeaf423d0cf073a33fd24df67721f5612e2007fd841ba86a7d2530bcd0",
+      "archive": "qore-jni-vendor-3.0.1.tar.xz",
+      "top": "qore-jni-vendor-3.0.1",
+      "sha256": "729514eb626f28fd7d11b0b7caf3b23181d31a9fa5b8ab1add48c335d466ced0",
       "generated_from": {
-        "debian/java-dependencies.json": "5414012076da9fb57043aed1ce94415c06b049ffacfc328a4dbfa545c3f4c316",
+        "debian/java-dependencies.json": "10da4dbccc077c0662166060cce718614f6b6182970e24d8eab863eeb068484c",
         "debian/prepare-vendor.py": "648994c45007f220f53eb98669dc95161b486785799819774030ea1cc5d1ee13",
-        "debian/copyright": "ce701c5275ab9db1a78c4c4f3bef633174840f76f79fe772308c54338e5c16da",
-        "rpm/prepare-vendor.py": "f3724f6b97387a98449a61a5d7c33f35f63b71a7ad3ca7da29bc2a28b7031806"
+        "debian/copyright": "d33d822b30f4fb95dcc765f6fe83c42f5dd60ac0c9f85fa7f4ae0e2d66178c6a",
+        "rpm/prepare-vendor.py": "26642a5f6e578b48e6364e71d64d14ee7231163264c75457305ba285e1dec232"
       },
       "licenses": [
         "COPYRIGHT"

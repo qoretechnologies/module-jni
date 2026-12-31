@@ -2691,10 +2691,11 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
+      "modification": "Qore patch third-party/kafka-clients/kafka-clients-4.3.2-qore.patch: the classes of the source files that the patch changes are compiled from the upstream 4.3.2 source (sources/kafka-clients-4.3.2-sources.jar) with the patch, which limits the size of a record, of the records of a poll and of a response; org/apache/kafka/common/RecordSizeException.class and META-INF/QORE-MODIFICATIONS.txt are added; all remaining archive members match the Maven Central artifact. third-party/kafka-clients/build-patched-jar.py rebuilds it.",
       "paths": [
-        "qlib/KafkaDataProvider/jar/kafka-clients-4.3.2.jar"
+        "qlib/KafkaDataProvider/jar/kafka-clients-4.3.2-qore1.jar"
       ],
-      "sha256": "edaf0818414a61a98d1d2e58d6966be8c9f780cef6ded2ffbab10dd841b2bfb8",
+      "sha256": "bf99024717650c8401893917fce9f64926ebbc6c8c74cbfca1156d1166912f9b",
       "upstream": {
         "sha256": "edaf0818414a61a98d1d2e58d6966be8c9f780cef6ded2ffbab10dd841b2bfb8",
         "size": 10322356,

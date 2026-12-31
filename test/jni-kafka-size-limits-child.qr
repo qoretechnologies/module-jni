@@ -1,0 +1,375 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# The child process of jni-kafka-size-limits.qtest: the class path is process-wide state.  Each case starts a stand-in
+# broker (test/java/kafka/KafkaTestBroker.java); the results are printed as "<label>\t<result>", and the child prints
+# "end" when it ran to its end.
+
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+
+%requires DataProvider
+%requires FsUtil
+%requires Logger
+%requires jni
+%requires KafkaDataProvider
+
+%module-cmd(jni) import javax.tools.ToolProvider
+
+#! The longest time to wait for the end of a consumer
+const Timeout = 60s;
+
+#! 1 MiB
+const Mib = 1024 * 1024;
+
+#! The code that uses the classes that are compiled here
+const Code = "
+%module-cmd(jni) import KafkaTestBroker
+%module-cmd(jni) import KafkaTestSizes
+
+KafkaTestBroker sub get_broker(string topic, int partitions) {
+    return new KafkaTestBroker(topic, partitions);
+}
+
+KafkaTestBroker sub get_login_broker(string topic) {
+    return KafkaTestBroker::create(topic, '', '', False, True);
+}
+
+string sub read(int port, string topic, int partitions, string options, int records) {
+    return KafkaTestSizes::read(port, topic, partitions, options, records);
+}
+
+string sub keep(int port, string topic) {
+    return KafkaTestSizes::keep(port, topic);
+}
+
+string sub send(int port, string topic) {
+    return KafkaTestSizes::send(port, topic);
+}
+
+string sub describe(int port) {
+    return KafkaTestSizes::describe(port);
+}
+";
+
+#! The code of a sandboxed Program that is trusted with uncontrolled APIs
+const SandboxCode = "
+%requires KafkaDataProvider
+nothing sub check(KafkaConnection conn, hash<auto> popts) {
+    KafkaConsumerDataProvider p(conn, popts);
+    delete p;
+}
+";
+
+#! Puts the messages of the consumer in a queue
+class QueueAppender inherits LoggerAppenderWithLayout {
+    public {
+        Queue queue();
+    }
+
+    constructor() : LoggerAppenderWithLayout("queue", new LoggerLayoutPattern("%m")) {
+        open();
+    }
+
+    processEventImpl(int type, auto params) {
+        if (type == EVENT_LOG) {
+            queue.push(params);
+        }
+    }
+}
+
+#! Collects the sizes of the records
+class SizeObserver inherits Observer {
+    public {
+        list<int> sizes();
+        #! The number of records that are still expected
+        Counter missing;
+    }
+
+    constructor(int records) {
+        missing = new Counter(records);
+    }
+
+    update(string event_id, hash<auto> data_) {
+        sizes += data_.value.size();
+        if (missing.getCount()) {
+            missing.dec();
+        }
+    }
+}
+
+#! Prints the result of a check
+sub out(string label, auto result) {
+    # one line per check
+    printf("%s\t%s\n", label, regex_subst(string(result), "[\r\n\t]+", " ", RE_Global));
+}
+
+#! Compiles the test classes and adds them to the class path that all Programs share
+Program sub compile(string dir) {
+    Dir d();
+    if (!d.chdir(get_script_dir() + "/../qlib/KafkaDataProvider/jar")) {
+        throw "DIR-ERROR", "cannot open the directory with the Kafka client";
+    }
+    list<string> jars = map d.path() + DirSep + $1, d.list("^(kafka-clients|slf4j-api)-.*\\.jar$");
+    string src = get_script_dir() + "/java/kafka/";
+    int rc = ToolProvider::getSystemJavaCompiler().run(NOTHING, NOTHING, NOTHING, "-proc:none", "-nowarn", "-d", dir,
+        "-cp", jars.join(PathSep), src + "KafkaTestBroker.java",
+        src + "KafkaTestLoginHandler.java", src + "KafkaTestSizes.java");
+    if (rc) {
+        throw "COMPILE-ERROR", sprintf("rc: %d", rc);
+    }
+    Program p(PO_NEW_STYLE);
+    p.issueModuleCmd("jni", "global-add-classpath " + dir);
+    p.parse(Code, "jni-kafka-size-limits");
+    return p;
+}
+
+TmpDir dir();
+Program pgm = compile(dir.path);
+
+#! Returns a connection with any options of the Kafka client
+KafkaConnection sub get_connection(int port, *hash<auto> copts) {
+    KafkaConnection conn("k", "k", "kafka://127.0.0.1:" + port, {}, {});
+    if (copts) {
+        # the options of a connection that is deserialized are the ones of its creator
+        conn.opts += copts;
+        conn = Serializable::deserialize(Serializable::serialize(conn));
+    }
+    return conn;
+}
+
+#! Returns a consumer of the topic of the broker
+KafkaConsumerDataProvider sub get_consumer(object broker, string topic, *hash<auto> popts, *hash<auto> copts) {
+    return new KafkaConsumerDataProvider(get_connection(broker.getPort(), copts), {
+        "topics": topic,
+        "group.id": "g",
+        "auto.offset.reset": "earliest",
+    } + popts);
+}
+
+#! Runs a consumer until it stops with an error or, if the number of records is given, until it has delivered them
+sub consume(string label, object broker, string topic, *hash<auto> popts, int records = 0, *hash<auto> copts) {
+    KafkaConsumerDataProvider p = get_consumer(broker, topic, popts, copts);
+    QueueAppender appender();
+    Logger logger("test", LoggerLevel::getLevelError());
+    logger.addAppender(appender);
+    p.setLogger(logger);
+    SizeObserver observer(records);
+    p.registerObserver(observer);
+    p.observersReady();
+    on_exit { p.stopEvents(); }
+    if (records) {
+        observer.missing.waitForZero(Timeout);
+        p.stopEvents();
+        out(label, appender.queue.empty() ? "no error" : appender.queue.get());
+    } else {
+        string msg = string(appender.queue.get(Timeout));
+        # the consumer is closed before its thread ends
+        p.stopEvents();
+        out(label, msg);
+    }
+    out(label + ":sizes", (map string($1), observer.sizes).join(","));
+    out(label + ":committed", broker.getCommitted(0));
+}
+
+#! Runs a case with a new broker
+sub with_broker(string label, int partitions, code<nothing(object, string)> run) {
+    string topic = "topic." + label;
+    object broker = pgm.callFunction("get_broker", topic, partitions);
+    on_exit { broker.close(); }
+    run(broker, topic);
+}
+
+#! Reads with the Kafka client itself
+sub test(string label, int partitions, string options, int records, code<nothing(object)> setup) {
+    with_broker(label, partitions, sub (object b, string topic) {
+        setup(b);
+        out(label, pgm.callFunction("read", b.getPort(), topic, partitions, options, records));
+    });
+}
+
+# the execution mode of the %modern Programs of this process, which the test checks against the one given to its own
+# process; a Program takes its execution mode when its code is committed
+{
+    Program mode_pgm();
+    mode_pgm.parse("%modern\nint sub f() { return 1; }\n", "exec-mode");
+    out("exec mode", mode_pgm.getExecMode());
+}
+
+const Limit = "max.record.bytes=1000;max.poll.bytes=100000";
+
+# one record of a batch is too large
+foreach string compression in (("none", "gzip", "zstd", "lz4", "snappy")) {
+    test("record-2-" + compression, 1, Limit, 4,
+        sub (object b) { b.addSizes(0, 2, compression, "100,200,5000,300"); });
+}
+foreach int magic in ((0, 1)) {
+    foreach string compression in (("none", "gzip")) {
+        test(sprintf("record-%d-%s", magic, compression), 1, Limit, 4,
+            sub (object b) { b.addSizes(0, magic, compression, "100,200,5000,300"); });
+    }
+    # all records of a compressed batch of an old format together
+    test("batch-" + magic, 1, "max.record.bytes=1000;max.poll.bytes=2000", 5,
+        sub (object b) { b.addSizes(0, magic, "gzip", "500,500,500,500,500"); });
+    test("batch-ok-" + magic, 1, "max.record.bytes=1000;max.poll.bytes=9000", 5,
+        sub (object b) { b.addSizes(0, magic, "gzip", "500,500,500,500,500"); });
+    # the objects of small records count as well
+    test("batch-small-" + magic, 1, "max.record.bytes=1000;max.poll.bytes=20000", 100,
+        sub (object b) { b.addSizes(0, magic, "gzip", (map "1", xrange(100)).join(",")); });
+}
+test("defaults", 1, "", 3, sub (object b) { b.addSizes(0, 2, "gzip", "10,100000,5"); });
+
+# the records of a poll
+const PollLimit = "max.record.bytes=1000;max.poll.bytes=1000";
+test("poll", 1, PollLimit, 5, sub (object b) { b.addSizes(0, 2, "zstd", "400,400,400,400,400"); });
+test("poll-first", 1, "max.record.bytes=1000;max.poll.bytes=100", 3,
+    sub (object b) { b.addSizes(0, 2, "none", "400,20,400"); });
+test("poll-partitions", 3, PollLimit, 6,
+    sub (object b) { map b.addSizes($1, 2, "gzip", "400,400"), xrange(3); });
+with_broker("keep", 1, sub (object b, string topic) {
+    b.addSizes(0, 2, "gzip", "400,400,400,400,400");
+    out("keep", pgm.callFunction("keep", b.getPort(), topic));
+});
+
+# control records of transactions
+const Committed = "isolation.level=read_committed;max.record.bytes=1000";
+foreach hash<auto> i in ({
+    "aborted": (0, 10),
+    "committed": (1, 10),
+    "empty": (0, -1),
+    "large": (0, 5000),
+}.pairIterator()) {
+    test("control-" + i.key, 1, Committed, 2, sub (object b) {
+        b.addControl(0, i.value[0], i.value[1]);
+        b.addSizes(0, 2, "none", "5,6");
+    });
+}
+
+# a response whose size is refused
+foreach hash<auto> i in ({
+    "fetch": ("FETCH", 1000 + Mib + 1),
+    "negative": ("FETCH", -5),
+    "metadata": ("METADATA", 1000 + Mib + 1),
+    "versions": ("API_VERSIONS", 1000 + Mib + 1),
+}.pairIterator()) {
+    with_broker("response-" + i.key, 1, sub (object b, string topic) {
+        b.addSizes(0, 2, "none", "5");
+        b.announce(i.value[0], i.value[1]);
+        out("response-" + i.key, pgm.callFunction("read", b.getPort(), topic, 1,
+            "max.record.bytes=1000;fetch.max.bytes=1000", 1));
+    });
+}
+with_broker("clients", 1, sub (object b, string topic) {
+    b.announce("METADATA", 65 * Mib + 1);
+    out("producer", pgm.callFunction("send", b.getPort(), topic));
+    out("admin", pgm.callFunction("describe", b.getPort()));
+});
+
+# the data provider: the next consumer of the group continues with the record that was too large
+with_broker("provider", 1, sub (object b, string topic) {
+    b.addSizes(0, 2, "gzip", "100,200,5000,300");
+    consume("provider", b, topic, {"max.record.bytes": 1000});
+    consume("provider-larger", b, topic, {"max.record.bytes": 10000}, 2);
+});
+# the sizes as strings in the options of the connection
+with_broker("connection", 1, sub (object b, string topic) {
+    b.addSizes(0, 1, "gzip", "500,500,500,500,500");
+    consume("connection", b, topic, NOTHING, 0, {"max.record.bytes": "1000", "max.poll.bytes": "2000"});
+    # the default of max.poll.bytes is the value of max.record.bytes
+    consume("poll-default", b, topic, {"max.record.bytes": 2000});
+    consume("connection-larger", b, topic, {"max.record.bytes": 9000}, 5);
+});
+# two consumers with different limits at the same time
+with_broker("small", 1, sub (object small, string small_topic) {
+    small.addSizes(0, 2, "gzip", "100,5000");
+    with_broker("large", 1, sub (object large, string large_topic) {
+        large.addSizes(0, 2, "gzip", "100,5000");
+        Counter done(2);
+        list<hash<ExceptionInfo>> errors();
+        code start = sub (string label, object b, string topic, int limit, int records) {
+            on_exit done.dec();
+            try {
+                consume(label, b, topic, {"max.record.bytes": limit}, records);
+            } catch (hash<ExceptionInfo> ex) {
+                push errors, ex;
+            }
+        };
+        background start("small", small, small_topic, 1000, 0);
+        background start("large", large, large_topic, 10000, 2);
+        done.waitForZero();
+        if (errors) {
+            throw errors[0].err, errors[0].desc;
+        }
+    });
+});
+with_broker("provider-response", 1, sub (object b, string topic) {
+    b.addSizes(0, 2, "none", "5");
+    b.announce("FETCH", 50 * Mib + Mib + 1);
+    consume("provider-response", b, topic, {"max.record.bytes": 1000});
+    out("provider-response:fetches", b.count("FETCH"));
+});
+# the answer of a broker during the login
+{
+    object b = pgm.callFunction("get_login_broker", "topic.login");
+    on_exit { b.close(); }
+    b.announce("SASL_AUTHENTICATE", Mib + 1);
+    consume("login", b, "topic.login", NOTHING, 0, {
+        "security.protocol": "SASL_PLAINTEXT",
+        "sasl.mechanism": "PLAIN",
+        "sasl.jaas.config": "org.apache.kafka.common.security.plain.PlainLoginModule required username=\"user\" "
+            "password=\"password\";",
+    });
+}
+
+# the values of the options
+SandboxManager sm();
+sm.setFilesystemDefaultPolicy(True);
+sm.setNetworkDefaultPolicy(True);
+sm.setNetworkBindDefaultPolicy(True);
+sm.setUncontrolledApiPolicy(True);
+Program sandboxed(PO_NEW_STYLE);
+sandboxed.setSandboxManager(sm);
+sandboxed.parse(SandboxCode, "jni-kafka-size-limits-sandbox");
+Program trusted(PO_NEW_STYLE);
+trusted.parse(SandboxCode, "jni-kafka-size-limits-trusted");
+foreach hash<auto> i in ({
+    "zero": {"max.record.bytes": 0},
+    "negative": {"max.poll.bytes": -1},
+    "maximum": {"max.record.bytes": 1024 * Mib},
+    "too-large": {"max.record.bytes": 1024 * Mib + 1},
+    "poll-too-large": {"max.poll.bytes": 1024 * Mib + 1},
+    "sandbox-maximum": {"max.record.bytes": 64 * Mib, "max.poll.bytes": 64 * Mib},
+    "sandbox-too-large": {"max.record.bytes": 64 * Mib + 1},
+    "sandbox-poll-too-large": {"max.poll.bytes": 64 * Mib + 1},
+}.pairIterator()) {
+    foreach hash<auto> p in ({"trusted": trusted, "sandboxed": sandboxed}.pairIterator()) {
+        string result = "ok";
+        try {
+            p.value.callFunction("check", get_connection(1), {"topics": "t", "group.id": "g"} + i.value);
+        } catch (hash<ExceptionInfo> ex) {
+            result = ex.err + ": " + ex.desc;
+        }
+        out(sprintf("option-%s-%s", p.key, i.key), result);
+    }
+}
+foreach hash<auto> i in ({
+    "text": {"max.record.bytes": "1000x"},
+    "fetch": {"fetch.max.bytes": 64 * Mib + 1},
+    "fetch-maximum": {"fetch.max.bytes": 64 * Mib},
+}.pairIterator()) {
+    foreach hash<auto> p in ({"trusted": trusted, "sandboxed": sandboxed}.pairIterator()) {
+        string result = "ok";
+        try {
+            p.value.callFunction("check", get_connection(1, i.value), {"topics": "t", "group.id": "g"});
+        } catch (hash<ExceptionInfo> ex) {
+            result = ex.err + ": " + ex.desc;
+        }
+        out(sprintf("connection-%s-%s", p.key, i.key), result);
+    }
+}
+print("end\n");

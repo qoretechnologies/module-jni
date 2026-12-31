@@ -1,0 +1,725 @@
+--- a/org/apache/kafka/clients/ClientUtils.java
++++ b/org/apache/kafka/clients/ClientUtils.java
+@@ -16,6 +16,7 @@
+  */
+ package org.apache.kafka.clients;
+ 
++import org.apache.kafka.clients.consumer.ConsumerConfig;
+ import org.apache.kafka.common.KafkaException;
+ import org.apache.kafka.common.config.AbstractConfig;
+ import org.apache.kafka.common.config.ConfigException;
+@@ -176,6 +177,22 @@
+                 clientTelemetrySender);
+     }
+ 
++    /** The maximum size of a response for a producer or an admin client */
++    private static final int MAX_RECEIVE_SIZE = 65 * 1024 * 1024;
++
++    /** What a response of fetched records can have in addition to the records */
++    private static final int RECEIVE_OVERHEAD = 1024 * 1024;
++
++    /**
++     * Returns the maximum size of a response
++     */
++    static int maxReceiveSize(AbstractConfig config) {
++        if (!(config instanceof ConsumerConfig))
++            return MAX_RECEIVE_SIZE;
++        long size = Math.max(config.getInt(ConsumerConfig.FETCH_MAX_BYTES_CONFIG), config.getInt(ConsumerConfig.MAX_RECORD_BYTES_CONFIG));
++        return (int) Math.min(size + RECEIVE_OVERHEAD, Integer.MAX_VALUE - 8);
++    }
++
+     public static NetworkClient createNetworkClient(AbstractConfig config,
+                                                     String clientId,
+                                                     Metrics metrics,
+@@ -195,10 +212,12 @@
+ 
+         try {
+             channelBuilder = ClientUtils.createChannelBuilder(config, time, logContext);
+-            selector = new Selector(config.getLong(CommonClientConfigs.CONNECTIONS_MAX_IDLE_MS_CONFIG),
++            selector = new Selector(maxReceiveSize(config), config.getLong(CommonClientConfigs.CONNECTIONS_MAX_IDLE_MS_CONFIG),
+                     metrics,
+                     time,
+                     metricsGroupPrefix,
++                    Collections.emptyMap(),
++                    true,
+                     channelBuilder,
+                     logContext);
+             return new NetworkClient(metadataUpdater,
+--- a/org/apache/kafka/clients/MetadataUpdater.java
++++ b/org/apache/kafka/clients/MetadataUpdater.java
+@@ -70,6 +70,13 @@
+     void handleServerDisconnect(long now, String nodeId, Optional<AuthenticationException> maybeAuthException);
+ 
+     /**
++     * Handle a response whose size was refused: the same request would get the same response again.
++     *
++     * @param exception The error to report to the user of the client
++     */
++    default void handleRefusedReceive(KafkaException exception) {}
++
++    /**
+      * Handle a metadata request failure.
+      *
+      * @param now Current time in milliseconds
+--- a/org/apache/kafka/clients/NetworkClient.java
++++ b/org/apache/kafka/clients/NetworkClient.java
+@@ -904,6 +904,11 @@
+ 
+         cancelInFlightRequests(nodeId, now, responses, timedOut);
+         metadataUpdater.handleServerDisconnect(now, nodeId, Optional.ofNullable(disconnectState.exception()));
++        if (disconnectState.receiveError() != null) {
++            metadataUpdater.handleRefusedReceive(new KafkaException("The size of a response of node " + nodeId +
++                " was refused: " + disconnectState.receiveError().getMessage() + ". The maximum is 65 MiB; for a consumer," +
++                " it is the larger one of its options fetch.max.bytes and max.record.bytes plus 1 MiB.", disconnectState.receiveError()));
++        }
+     }
+ 
+     /**
+@@ -1267,6 +1272,11 @@
+         }
+ 
+         @Override
++        public void handleRefusedReceive(KafkaException exception) {
++            metadata.fatalError(exception);
++        }
++
++        @Override
+         public void handleFailedRequest(long now, Optional<KafkaException> maybeFatalException) {
+             maybeFatalException.ifPresent(metadata::fatalError);
+             metadata.failedUpdate(now);
+--- a/org/apache/kafka/clients/consumer/ConsumerConfig.java
++++ b/org/apache/kafka/clients/consumer/ConsumerConfig.java
+@@ -52,6 +52,7 @@
+ import static org.apache.kafka.clients.consumer.RoundRobinAssignor.ROUNDROBIN_ASSIGNOR_NAME;
+ import static org.apache.kafka.clients.consumer.StickyAssignor.STICKY_ASSIGNOR_NAME;
+ import static org.apache.kafka.common.config.ConfigDef.Range.atLeast;
++import static org.apache.kafka.common.config.ConfigDef.Range.between;
+ import static org.apache.kafka.common.config.ConfigDef.ValidString.in;
+ 
+ /**
+@@ -224,6 +225,18 @@
+             "<code>max.message.bytes</code> (topic config). See " + FETCH_MAX_BYTES_CONFIG + " for limiting the consumer request size.";
+     public static final int DEFAULT_MAX_PARTITION_FETCH_BYTES = 1 * 1024 * 1024;
+ 
++    /** <code>max.record.bytes</code> */
++    public static final String MAX_RECORD_BYTES_CONFIG = "max.record.bytes";
++    private static final String MAX_RECORD_BYTES_DOC = "The maximum size of a single record in bytes, after decompression. " +
++            "The consumer raises an error for a larger record and does not move its position.";
++    public static final int DEFAULT_MAX_RECORD_BYTES = 64 * 1024 * 1024;
++
++    /** <code>max.poll.bytes</code> */
++    public static final String MAX_POLL_BYTES_CONFIG = "max.poll.bytes";
++    private static final String MAX_POLL_BYTES_DOC = "The maximum size in bytes, after decompression, of the records returned by " +
++            "a single poll. Further records are returned by the next poll. The first record of a poll is always returned.";
++    public static final int DEFAULT_MAX_POLL_BYTES = 64 * 1024 * 1024;
++
+     /** <code>send.buffer.bytes</code> */
+     public static final String SEND_BUFFER_CONFIG = CommonClientConfigs.SEND_BUFFER_CONFIG;
+ 
+@@ -482,6 +495,18 @@
+                                         atLeast(0),
+                                         Importance.HIGH,
+                                         MAX_PARTITION_FETCH_BYTES_DOC)
++                                .define(MAX_RECORD_BYTES_CONFIG,
++                                        Type.INT,
++                                        DEFAULT_MAX_RECORD_BYTES,
++                                        between(1, Integer.MAX_VALUE - 8),
++                                        Importance.MEDIUM,
++                                        MAX_RECORD_BYTES_DOC)
++                                .define(MAX_POLL_BYTES_CONFIG,
++                                        Type.INT,
++                                        DEFAULT_MAX_POLL_BYTES,
++                                        between(1, Integer.MAX_VALUE - 8),
++                                        Importance.MEDIUM,
++                                        MAX_POLL_BYTES_DOC)
+                                 .define(SEND_BUFFER_CONFIG,
+                                         Type.INT,
+                                         128 * 1024,
+--- a/org/apache/kafka/clients/consumer/internals/CompletedFetch.java
++++ b/org/apache/kafka/clients/consumer/internals/CompletedFetch.java
+@@ -19,6 +19,7 @@
+ import org.apache.kafka.clients.consumer.ConsumerRecord;
+ import org.apache.kafka.common.IsolationLevel;
+ import org.apache.kafka.common.KafkaException;
++import org.apache.kafka.common.RecordSizeException;
+ import org.apache.kafka.common.TopicPartition;
+ import org.apache.kafka.common.errors.CorruptRecordException;
+ import org.apache.kafka.common.errors.RecordDeserializationException;
+@@ -28,6 +29,7 @@
+ import org.apache.kafka.common.header.internals.RecordHeaders;
+ import org.apache.kafka.common.message.FetchResponseData;
+ import org.apache.kafka.common.record.TimestampType;
++import org.apache.kafka.common.record.internal.AbstractLegacyRecordBatch;
+ import org.apache.kafka.common.record.internal.ControlRecordType;
+ import org.apache.kafka.common.record.internal.Record;
+ import org.apache.kafka.common.record.internal.RecordBatch;
+@@ -70,12 +72,13 @@
+     private final FetchMetricsAggregator metricAggregator;
+ 
+     private int recordsRead;
+-    private int bytesRead;
++    private long bytesRead;
+     private RecordBatch currentBatch;
+     private Record lastRecord;
+     private CloseableIterator<Record> records;
+     private Exception cachedRecordException = null;
+     private boolean corruptLastRecord = false;
++    private boolean recordPending = false;
+     private long nextFetchOffset;
+     private Optional<Integer> lastEpoch;
+     private boolean isConsumed = false;
+@@ -140,8 +143,9 @@
+         if (!isConsumed) {
+             maybeCloseRecordStream();
+             cachedRecordException = null;
++            recordPending = false;
+             this.isConsumed = true;
+-            recordAggregatedMetrics(bytesRead, recordsRead);
++            recordAggregatedMetrics((int) Math.min(bytesRead, Integer.MAX_VALUE), recordsRead);
+ 
+             // we move the partition to the end if we received some bytes. This way, it's more likely that partitions
+             // for the same topic can remain together (allowing for more efficient serialization).
+@@ -179,6 +183,31 @@
+         }
+     }
+ 
++    /**
++     * Returns the records of a batch, none of which is larger than {@link FetchConfig#maxRecordBytes}. A compressed
++     * batch of an old message format is read completely, so the size of all of its records is limited as well.
++     */
++    private CloseableIterator<Record> openRecords(FetchConfig fetchConfig, RecordBatch batch) {
++        if (batch instanceof AbstractLegacyRecordBatch)
++            return ((AbstractLegacyRecordBatch) batch).streamingIterator(decompressionBufferSupplier,
++                    fetchConfig.maxRecordBytes, Math.max(fetchConfig.maxRecordBytes, fetchConfig.maxPollBytes));
++        return batch.streamingIterator(decompressionBufferSupplier, fetchConfig.maxRecordBytes);
++    }
++
++    /**
++     * Returns the size of the records returned so far
++     */
++    long bytesRead() {
++        return bytesRead;
++    }
++
++    /**
++     * Returns true if a record was read that did not fit in the last poll; the next poll returns it first
++     */
++    boolean hasPendingRecord() {
++        return recordPending;
++    }
++
+     private Record nextFetchedRecord(FetchConfig fetchConfig) {
+         while (true) {
+             if (records == null || !records.hasNext()) {
+@@ -207,7 +236,7 @@
+                     consumeAbortedTransactionsUpTo(currentBatch.lastOffset());
+ 
+                     long producerId = currentBatch.producerId();
+-                    if (containsAbortMarker(currentBatch)) {
++                    if (containsAbortMarker(fetchConfig, currentBatch)) {
+                         abortedProducerIds.remove(producerId);
+                     } else if (isBatchAborted(currentBatch)) {
+                         log.debug("Skipping aborted record batch from partition {} with producerId {} and " +
+@@ -218,9 +247,14 @@
+                     }
+                 }
+ 
+-                records = currentBatch.streamingIterator(decompressionBufferSupplier);
++                records = openRecords(fetchConfig, currentBatch);
+             } else {
+                 Record record = records.next();
++                // the records of an uncompressed batch are not checked by the iterator
++                if (record.sizeInBytes() > fetchConfig.maxRecordBytes)
++                    throw new RecordSizeException("Invalid record size: " + record.sizeInBytes()
++                            + " exceeds the configured maximum record size of " + fetchConfig.maxRecordBytes + ".",
++                            record.sizeInBytes(), fetchConfig.maxRecordBytes);
+                 // skip any records out of range
+                 if (record.offset() >= nextFetchOffset) {
+                     // we only do validation when the message should not be skipped.
+@@ -247,11 +281,15 @@
+      * @param fetchConfig {@link FetchConfig Configuration} to use
+      * @param deserializers {@link Deserializer}s to use to convert the raw bytes to the expected key and value types
+      * @param maxRecords The number of records to return; the number returned may be {@code 0 <= maxRecords}
++     * @param maxBytes The size of the records to return
++     * @param firstOfPoll True if the poll has no record yet: the first one is returned whatever {@code maxBytes} is
+      * @return {@link ConsumerRecord Consumer records}
+      */
+     <K, V> List<ConsumerRecord<K, V>> fetchRecords(FetchConfig fetchConfig,
+                                                    Deserializers<K, V> deserializers,
+-                                                   int maxRecords) {
++                                                   int maxRecords,
++                                                   long maxBytes,
++                                                   boolean firstOfPoll) {
+         // Error when fetching the next record before deserialization.
+         if (corruptLastRecord)
+             throw new KafkaException("Received exception when fetching the next record from " + partition
+@@ -265,9 +303,13 @@
+ 
+         try {
+             for (int i = 0; i < maxRecords; i++) {
++                // do not read a record that cannot be returned
++                if (maxBytes <= 0 && !(firstOfPoll && records.isEmpty()))
++                    break;
++
+                 // Only move to next record if there was no exception in the last fetch. Otherwise, we should
+                 // use the last record to do deserialization again.
+-                if (cachedRecordException == null) {
++                if (cachedRecordException == null && !recordPending) {
+                     corruptLastRecord = true;
+                     lastRecord = nextFetchedRecord(fetchConfig);
+                     corruptLastRecord = false;
+@@ -276,12 +318,20 @@
+                 if (lastRecord == null)
+                     break;
+ 
++                // a record that does not fit is kept for the next poll; the position does not move
++                recordPending = false;
++                if (lastRecord.sizeInBytes() > maxBytes && !(firstOfPoll && records.isEmpty())) {
++                    recordPending = true;
++                    break;
++                }
++
+                 Optional<Integer> leaderEpoch = maybeLeaderEpoch(currentBatch.partitionLeaderEpoch());
+                 TimestampType timestampType = currentBatch.timestampType();
+                 ConsumerRecord<K, V> record = parseRecord(deserializers, partition, leaderEpoch, timestampType, lastRecord);
+                 records.add(record);
+                 recordsRead++;
+                 bytesRead += lastRecord.sizeInBytes();
++                maxBytes -= lastRecord.sizeInBytes();
+                 nextFetchOffset = lastRecord.offset() + 1;
+                 // In some cases, the deserialization may have thrown an exception and the retry may succeed,
+                 // we allow user to move forward in this case.
+@@ -373,15 +423,21 @@
+         return abortedTransactions;
+     }
+ 
+-    private boolean containsAbortMarker(RecordBatch batch) {
++    private boolean containsAbortMarker(FetchConfig fetchConfig, RecordBatch batch) {
+         if (!batch.isControlBatch())
+             return false;
+ 
+-        Iterator<Record> batchIterator = batch.iterator();
+-        if (!batchIterator.hasNext())
++        Integer count = batch.countOrNull();
++        if (count != null && count == 0)
+             return false;
+ 
+-        Record firstRecord = batchIterator.next();
+-        return ControlRecordType.ABORT == ControlRecordType.parse(firstRecord.key());
++        // only the first record is read, and not more of it than the limit allows
++        try (CloseableIterator<Record> batchIterator = openRecords(fetchConfig, batch)) {
++            if (!batchIterator.hasNext())
++                return false;
++
++            Record firstRecord = batchIterator.next();
++            return ControlRecordType.ABORT == ControlRecordType.parse(firstRecord.key());
++        }
+     }
+ }
+--- a/org/apache/kafka/clients/consumer/internals/FetchCollector.java
++++ b/org/apache/kafka/clients/consumer/internals/FetchCollector.java
+@@ -92,9 +92,10 @@
+         final Fetch<K, V> fetch = Fetch.empty();
+         final Queue<CompletedFetch> pausedCompletedFetches = new ArrayDeque<>();
+         int recordsRemaining = fetchConfig.maxPollRecords;
++        long bytesRemaining = fetchConfig.maxPollBytes;
+ 
+         try {
+-            while (recordsRemaining > 0) {
++            while (recordsRemaining > 0 && bytesRemaining > 0) {
+                 final CompletedFetch nextInLineFetch = fetchBuffer.nextInLineFetch();
+ 
+                 if (nextInLineFetch == null || nextInLineFetch.isConsumed()) {
+@@ -129,9 +130,15 @@
+                     pausedCompletedFetches.add(nextInLineFetch);
+                     fetchBuffer.setNextInLineFetch(null);
+                 } else {
+-                    final Fetch<K, V> nextFetch = fetchRecords(nextInLineFetch, recordsRemaining);
++                    final long bytesBefore = nextInLineFetch.bytesRead();
++                    final Fetch<K, V> nextFetch = fetchRecords(nextInLineFetch, recordsRemaining, bytesRemaining,
++                            fetch.numRecords() == 0);
+                     recordsRemaining -= nextFetch.numRecords();
++                    bytesRemaining -= nextInLineFetch.bytesRead() - bytesBefore;
+                     fetch.add(nextFetch);
++                    // the next record does not fit in this poll
++                    if (nextInLineFetch.hasPendingRecord())
++                        break;
+                 }
+             }
+         } catch (KafkaException e) {
+@@ -146,7 +153,7 @@
+         return fetch;
+     }
+ 
+-    private Fetch<K, V> fetchRecords(final CompletedFetch nextInLineFetch, int maxRecords) {
++    private Fetch<K, V> fetchRecords(final CompletedFetch nextInLineFetch, int maxRecords, long maxBytes, boolean firstOfPoll) {
+         final TopicPartition tp = nextInLineFetch.partition;
+ 
+         if (!subscriptions.isAssigned(tp)) {
+@@ -168,7 +175,9 @@
+             if (nextInLineFetch.nextFetchOffset() == position.offset) {
+                 List<ConsumerRecord<K, V>> partRecords = nextInLineFetch.fetchRecords(fetchConfig,
+                         deserializers,
+-                        maxRecords);
++                        maxRecords,
++                        maxBytes,
++                        firstOfPoll);
+ 
+                 log.trace("Returning {} fetched records at offset {} for assigned partition {}",
+                         partRecords.size(), position, tp);
+--- a/org/apache/kafka/clients/consumer/internals/FetchConfig.java
++++ b/org/apache/kafka/clients/consumer/internals/FetchConfig.java
+@@ -37,6 +37,8 @@
+     public final boolean checkCrcs;
+     public final String clientRackId;
+     public final IsolationLevel isolationLevel;
++    public final int maxRecordBytes;
++    public final int maxPollBytes;
+ 
+     /**
+      * Constructs a new {@link FetchConfig} using explicitly provided values. This is provided here for tests that
+@@ -59,6 +61,8 @@
+         this.checkCrcs = checkCrcs;
+         this.clientRackId = clientRackId;
+         this.isolationLevel = isolationLevel;
++        this.maxRecordBytes = ConsumerConfig.DEFAULT_MAX_RECORD_BYTES;
++        this.maxPollBytes = ConsumerConfig.DEFAULT_MAX_POLL_BYTES;
+     }
+ 
+     /**
+@@ -87,6 +91,8 @@
+         this.checkCrcs = config.getBoolean(ConsumerConfig.CHECK_CRCS_CONFIG);
+         this.clientRackId = config.getString(ConsumerConfig.CLIENT_RACK_CONFIG);
+         this.isolationLevel = configuredIsolationLevel(config);
++        this.maxRecordBytes = config.getInt(ConsumerConfig.MAX_RECORD_BYTES_CONFIG);
++        this.maxPollBytes = config.getInt(ConsumerConfig.MAX_POLL_BYTES_CONFIG);
+     }
+ 
+     @Override
+@@ -100,6 +106,8 @@
+                 ", checkCrcs=" + checkCrcs +
+                 ", clientRackId='" + clientRackId + '\'' +
+                 ", isolationLevel=" + isolationLevel +
++                ", maxRecordBytes=" + maxRecordBytes +
++                ", maxPollBytes=" + maxPollBytes +
+                 '}';
+     }
+ }
+--- a/org/apache/kafka/common/RecordSizeException.java
++++ b/org/apache/kafka/common/RecordSizeException.java
+@@ -0,0 +1,45 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements. See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License. You may obtain a copy of the License at
++ *
++ *    http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.apache.kafka.common;
++
++/**
++ * Raised for a record, or for the records of a compressed batch of an old message format, larger than the consumer
++ * accepts. It is raised before the memory for the record is allocated.
++ */
++public class RecordSizeException extends InvalidRecordException {
++
++    private static final long serialVersionUID = 1;
++
++    private final long size;
++    private final long limit;
++
++    public RecordSizeException(String message, long size, long limit) {
++        super(message);
++        this.size = size;
++        this.limit = limit;
++    }
++
++    /** Returns the size in bytes; for a batch, the size up to and including the first record above the limit */
++    public long size() {
++        return size;
++    }
++
++    /** Returns the limit in bytes */
++    public long limit() {
++        return limit;
++    }
++}
+--- a/org/apache/kafka/common/network/ChannelState.java
++++ b/org/apache/kafka/common/network/ChannelState.java
+@@ -16,6 +16,7 @@
+  */
+ package org.apache.kafka.common.network;
+ 
++import org.apache.kafka.common.KafkaException;
+ import org.apache.kafka.common.errors.AuthenticationException;
+ 
+ /**
+@@ -76,6 +77,7 @@
+     private final State state;
+     private final AuthenticationException exception;
+     private final String remoteAddress;
++    private final KafkaException receiveError;
+ 
+     public ChannelState(State state) {
+         this(state, null, null);
+@@ -86,9 +88,28 @@
+     }
+     
+     public ChannelState(State state, AuthenticationException exception, String remoteAddress) {
++        this(state, exception, remoteAddress, null);
++    }
++
++    private ChannelState(State state, AuthenticationException exception, String remoteAddress, KafkaException receiveError) {
+         this.state = state;
+         this.exception = exception;
+         this.remoteAddress = remoteAddress;
++        this.receiveError = receiveError;
++    }
++
++    /**
++     * Returns the state of a channel that is closed because the size of a response was refused
++     */
++    public static ChannelState refusedReceive(KafkaException receiveError) {
++        return new ChannelState(State.LOCAL_CLOSE, null, null, receiveError);
++    }
++
++    /**
++     * Returns the error for a response whose size was refused, or null
++     */
++    public KafkaException receiveError() {
++        return receiveError;
+     }
+ 
+     public State state() {
+--- a/org/apache/kafka/common/network/SaslChannelBuilder.java
++++ b/org/apache/kafka/common/network/SaslChannelBuilder.java
+@@ -237,7 +237,8 @@
+                         socket.getInetAddress().getHostName(),
+                         loginManager.serviceName(),
+                         finalTransportLayer,
+-                        subjects.get(clientSaslMechanism));
++                        subjects.get(clientSaslMechanism),
++                        maxReceiveSize);
+             }
+             return new KafkaChannel(id, transportLayer, authenticatorCreator, maxReceiveSize,
+                 memoryPool != null ? memoryPool : MemoryPool.NONE, metadataRegistry);
+@@ -290,9 +291,10 @@
+                                                                String id,
+                                                                String serverHost,
+                                                                String servicePrincipal,
+-                                                               TransportLayer transportLayer, Subject subject) {
++                                                               TransportLayer transportLayer, Subject subject,
++                                                               int maxReceiveSize) {
+         return new SaslClientAuthenticator(configs, callbackHandler, id, subject, servicePrincipal,
+-                serverHost, clientSaslMechanism, transportLayer, time, logContext);
++                serverHost, clientSaslMechanism, transportLayer, time, logContext, maxReceiveSize);
+     }
+ 
+     // Package private for testing
+--- a/org/apache/kafka/common/network/Selector.java
++++ b/org/apache/kafka/common/network/Selector.java
+@@ -623,6 +623,8 @@
+                         desc, exceptionMessage);
+                 } else {
+                     log.warn("Unexpected error from {}; closing connection", desc, e);
++                    if (e instanceof InvalidReceiveException)
++                        channel.state(ChannelState.refusedReceive((InvalidReceiveException) e));
+                 }
+ 
+                 if (e instanceof DelayedResponseAuthenticationException)
+--- a/org/apache/kafka/common/record/internal/AbstractLegacyRecordBatch.java
++++ b/org/apache/kafka/common/record/internal/AbstractLegacyRecordBatch.java
+@@ -18,6 +18,7 @@
+ 
+ import org.apache.kafka.common.InvalidRecordException;
+ import org.apache.kafka.common.KafkaException;
++import org.apache.kafka.common.RecordSizeException;
+ import org.apache.kafka.common.compress.Compression;
+ import org.apache.kafka.common.errors.CorruptRecordException;
+ import org.apache.kafka.common.header.Header;
+@@ -237,8 +238,16 @@
+     }
+ 
+     CloseableIterator<Record> iterator(BufferSupplier bufferSupplier, int maxRecordBodySize) {
++        return streamingIterator(bufferSupplier, maxRecordBodySize, Long.MAX_VALUE);
++    }
++
++    /**
++     * Returns the records of the batch; as a compressed batch is read completely, the size of all of its records is
++     * limited to {@code maxTotalSize}
++     */
++    public CloseableIterator<Record> streamingIterator(BufferSupplier bufferSupplier, int maxRecordBodySize, long maxTotalSize) {
+         if (isCompressed())
+-            return new DeepRecordsIterator(this, false, Integer.MAX_VALUE, bufferSupplier, maxRecordBodySize);
++            return new DeepRecordsIterator(this, false, Integer.MAX_VALUE, bufferSupplier, maxRecordBodySize, maxTotalSize);
+ 
+         return new CloseableIterator<>() {
+             private boolean hasNext = true;
+@@ -292,9 +301,15 @@
+         private final InputStream stream;
+         private final int maxMessageSize;
+         private final int maxRecordBodySize;
++        private final long maxTotalSize;
++        private long totalSize = 0;
+         private final ByteBuffer offsetAndSizeBuffer;
+ 
+-        DataLogInputStream(InputStream stream, int maxMessageSize, int maxRecordBodySize) {
++        /** The approximate size of the objects made for each record; counted, as records can be very small */
++        private static final int RECORD_OBJECTS_SIZE = 256;
++
++        DataLogInputStream(InputStream stream, int maxMessageSize, int maxRecordBodySize, long maxTotalSize) {
++            this.maxTotalSize = maxTotalSize;
+             this.stream = stream;
+             this.maxMessageSize = maxMessageSize;
+             this.maxRecordBodySize = maxRecordBodySize;
+@@ -320,8 +335,13 @@
+             // also stops an adversarial inner size from triggering an OutOfMemoryError (see the equivalent
+             // guard in DefaultRecord for the V2 format).
+             if (size > maxRecordBodySize)
+-                throw new InvalidRecordException("Invalid record size: " + size +
+-                    " exceeds the configured maximum record size of " + maxRecordBodySize + ".");
++                throw new RecordSizeException("Invalid record size: " + size +
++                    " exceeds the configured maximum record size of " + maxRecordBodySize + ".", size, maxRecordBodySize);
++            // all records of the batch are kept until they are returned
++            totalSize += (long) size + RECORD_OBJECTS_SIZE;
++            if (totalSize > maxTotalSize)
++                throw new RecordSizeException("Invalid batch size: the records of a compressed batch of an old message format have " +
++                    totalSize + " bytes or more, which exceeds the configured maximum of " + maxTotalSize + ".", totalSize, maxTotalSize);
+ 
+             ByteBuffer batchBuffer = ByteBuffer.allocate(size);
+             Utils.readFully(stream, batchBuffer);
+@@ -342,7 +362,8 @@
+                                     boolean ensureMatchingMagic,
+                                     int maxMessageSize,
+                                     BufferSupplier bufferSupplier,
+-                                    int maxRecordBodySize) {
++                                    int maxRecordBodySize,
++                                    long maxTotalSize) {
+             LegacyRecord wrapperRecord = wrapperEntry.outerRecord();
+             this.wrapperMagic = wrapperRecord.magic();
+             if (wrapperMagic != RecordBatch.MAGIC_VALUE_V0 && wrapperMagic != RecordBatch.MAGIC_VALUE_V1)
+@@ -357,7 +378,7 @@
+                         wrapperMagic + ")");
+ 
+             InputStream stream = Compression.of(compressionType).build().wrapForInput(wrapperValue, wrapperRecord.magic(), bufferSupplier);
+-            LogInputStream<AbstractLegacyRecordBatch> logStream = new DataLogInputStream(stream, maxMessageSize, maxRecordBodySize);
++            LogInputStream<AbstractLegacyRecordBatch> logStream = new DataLogInputStream(stream, maxMessageSize, maxRecordBodySize, maxTotalSize);
+ 
+             long lastOffsetFromWrapper = wrapperEntry.lastOffset();
+             long timestampFromWrapper = wrapperRecord.timestamp();
+--- a/org/apache/kafka/common/record/internal/DefaultRecord.java
++++ b/org/apache/kafka/common/record/internal/DefaultRecord.java
+@@ -17,6 +17,7 @@
+ package org.apache.kafka.common.record.internal;
+ 
+ import org.apache.kafka.common.InvalidRecordException;
++import org.apache.kafka.common.RecordSizeException;
+ import org.apache.kafka.common.header.Header;
+ import org.apache.kafka.common.header.internals.RecordHeader;
+ import org.apache.kafka.common.record.TimestampType;
+@@ -297,8 +298,8 @@
+         // default here, and the config's upper bound), so this also stops an adversarial size from
+         // reaching ByteBuffer.allocate and raising OutOfMemoryError.
+         if (sizeOfBodyInBytes > maxRecordBodySize)
+-            throw new InvalidRecordException("Invalid record size: " + sizeOfBodyInBytes +
+-                " exceeds the configured maximum record size of " + maxRecordBodySize + ".");
++            throw new RecordSizeException("Invalid record size: " + sizeOfBodyInBytes +
++                " exceeds the configured maximum record size of " + maxRecordBodySize + ".", sizeOfBodyInBytes, maxRecordBodySize);
+         ByteBuffer recordBuffer = ByteBuffer.allocate(sizeOfBodyInBytes);
+         int bytesRead = Utils.readFully(input, recordBuffer);
+         if (bytesRead != sizeOfBodyInBytes)
+@@ -393,8 +394,8 @@
+         // maximum; as in readFrom, this doubles as the array-length allocation guard because
+         // maxRecordBodySize never exceeds SOFT_MAX_ARRAY_LENGTH.
+         if (sizeOfBodyInBytes > maxRecordBodySize)
+-            throw new InvalidRecordException("Invalid record size: " + sizeOfBodyInBytes +
+-                " exceeds the configured maximum record size of " + maxRecordBodySize + ".");
++            throw new RecordSizeException("Invalid record size: " + sizeOfBodyInBytes +
++                " exceeds the configured maximum record size of " + maxRecordBodySize + ".", sizeOfBodyInBytes, maxRecordBodySize);
+         int totalSizeInBytes = ByteUtils.sizeOfVarint(sizeOfBodyInBytes) + sizeOfBodyInBytes;
+ 
+         return readPartiallyFrom(input, totalSizeInBytes, baseOffset, baseTimestamp,
+--- a/org/apache/kafka/common/security/authenticator/SaslClientAuthenticator.java
++++ b/org/apache/kafka/common/security/authenticator/SaslClientAuthenticator.java
+@@ -30,6 +30,7 @@
+ import org.apache.kafka.common.message.SaslHandshakeRequestData;
+ import org.apache.kafka.common.network.Authenticator;
+ import org.apache.kafka.common.network.ByteBufferSend;
++import org.apache.kafka.common.network.InvalidReceiveException;
+ import org.apache.kafka.common.network.NetworkReceive;
+ import org.apache.kafka.common.network.ReauthenticationContext;
+ import org.apache.kafka.common.network.Send;
+@@ -141,6 +142,10 @@
+     private final Subject subject;
+     private final String servicePrincipal;
+     private final String host;
++    /** The maximum size of an answer during a login */
++    private static final int MAX_LOGIN_RECEIVE_SIZE = 1024 * 1024;
++
++    private final int maxReceiveSize;
+     private final String node;
+     private final String mechanism;
+     private final TransportLayer transportLayer;
+@@ -180,6 +185,22 @@
+                                    TransportLayer transportLayer,
+                                    Time time,
+                                    LogContext logContext) {
++        this(configs, callbackHandler, node, subject, servicePrincipal, host, mechanism, transportLayer, time, logContext,
++            NetworkReceive.UNLIMITED);
++    }
++
++    public SaslClientAuthenticator(Map<String, ?> configs,
++                                   AuthenticateCallbackHandler callbackHandler,
++                                   String node,
++                                   Subject subject,
++                                   String servicePrincipal,
++                                   String host,
++                                   String mechanism,
++                                   TransportLayer transportLayer,
++                                   Time time,
++                                   LogContext logContext,
++                                   int maxReceiveSize) {
++        this.maxReceiveSize = maxReceiveSize;
+         this.node = node;
+         this.subject = subject;
+         this.callbackHandler = callbackHandler;
+@@ -471,9 +492,19 @@
+         return flushedCompletely;
+     }
+ 
++    private NetworkReceive newReceive() {
++        // responses to earlier requests can arrive during a re-authentication
++        return new NetworkReceive(reauthInfo.reauthenticating() ? maxReceiveSize : MAX_LOGIN_RECEIVE_SIZE, node);
++    }
++
+     private byte[] receiveResponseOrToken() throws IOException {
+-        if (netInBuffer == null) netInBuffer = new NetworkReceive(node);
+-        netInBuffer.readFrom(transportLayer);
++        if (netInBuffer == null) netInBuffer = newReceive();
++        try {
++            netInBuffer.readFrom(transportLayer);
++        } catch (InvalidReceiveException e) {
++            setSaslState(SaslState.FAILED);
++            throw new SaslAuthenticationException("The size of an answer of the server during the login was refused: " + e.getMessage(), e);
++        }
+         byte[] serverPacket = null;
+         if (netInBuffer.complete()) {
+             netInBuffer.payload().rewind();
+@@ -567,7 +598,7 @@
+ 
+     private AbstractResponse receiveKafkaResponse() throws IOException {
+         if (netInBuffer == null)
+-            netInBuffer = new NetworkReceive(node);
++            netInBuffer = newReceive();
+         NetworkReceive receive = netInBuffer;
+         try {
+             byte[] responseBytes = receiveResponseOrToken();

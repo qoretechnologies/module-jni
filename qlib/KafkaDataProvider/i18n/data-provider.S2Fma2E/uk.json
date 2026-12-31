@@ -191,6 +191,30 @@
           "source": "The maximum delay in milliseconds between invocations of poll()",
           "message": "Максимальна затримка у мілісекундах між викликами poll()"
         },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Максимальний розмір у байтах, після розпакування, записів, які одне опитування читає в пам'ять; решту записів читає наступне опитування, а перший запис опитування читається завжди.\n\nТиповим значенням є значення `max.record.bytes`; максимум — 1 ГіБ або 64 МіБ для коду в пісочниці"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
+          "source": "Max Poll Bytes",
+          "message": "Максимум байтів за одне опитування"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.short_desc": {
+          "source": "The maximum size in bytes of the records that a single poll reads",
+          "message": "Максимальний розмір у байтах записів, які читає одне опитування"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
+          "source": "The maximum size in bytes of a record, after decompression; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Максимальний розмір запису в байтах після розпакування; більший запис зупиняє споживача на цьому записі, і жоден запис не пропускається.\n\nМаксимум — 1 ГіБ або 64 МіБ для коду в пісочниці"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
+          "source": "Max Record Bytes",
+          "message": "Максимальний розмір запису в байтах"
+        },
+        "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.short_desc": {
+          "source": "The maximum size in bytes of a record",
+          "message": "Максимальний розмір запису в байтах"
+        },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.c2Vzc2lvbi50aW1lb3V0Lm1z.desc": {
           "source": "The timeout used to detect client failures when using Kafka's group management facility.\n\nThe client sends periodic heartbeats to indicate its liveness to the broker.\n\nIf no heartbeats are received by the broker before the expiration of this session timeout, then the broker will remove this client from the group and initiate a rebalance.\n\nNote that the value must be in the allowable range as configured in the broker configuration by `group.min.session.timeout.ms` and `group.max.session.timeout.ms`",
           "message": "Таймаут, що використовується для виявлення збоїв клієнта під час використання засобу управління групами Kafka.\n\nКлієнт періодично надсилає сигнали серцебиття, щоб підтвердити свою активность брокеру.\n\nЯкщо брокер не отримує сигналів серцебиття до закінчення цього таймауту сесії, брокер вилучить цього клієнта з групи та ініціює ребалансування.\n\nЗверніть увагу, що значення має бути в допустимому діапазоні, налаштованому в конфігурації брокера за допомогою `group.min.session.timeout.ms` та `group.max.session.timeout.ms`"

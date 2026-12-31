@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.CRC32C;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -59,7 +61,12 @@ import org.apache.kafka.common.message.SyncGroupResponseData;
 import org.apache.kafka.common.protocol.ApiKeys;
 import org.apache.kafka.common.protocol.ByteBufferAccessor;
 import org.apache.kafka.common.protocol.Errors;
+import org.apache.kafka.common.record.TimestampType;
+import org.apache.kafka.common.record.internal.CompressionType;
+import org.apache.kafka.common.record.internal.DefaultRecordBatch;
 import org.apache.kafka.common.record.internal.MemoryRecords;
+import org.apache.kafka.common.record.internal.MemoryRecordsBuilder;
+import org.apache.kafka.common.record.internal.RecordBatch;
 import org.apache.kafka.common.record.internal.SimpleRecord;
 import org.apache.kafka.common.requests.AbstractRequest;
 import org.apache.kafka.common.requests.AbstractResponse;
@@ -126,6 +133,9 @@ public class KafkaTestBroker {
     /** the offset after the last record of each partition
      */
     private final List<Long> ends = new ArrayList<>();
+    /** the size that is announced for the answer to a request; the answer is never sent
+     */
+    private final Map<ApiKeys, Integer> announced = Collections.synchronizedMap(new HashMap<>());
     private final Map<Integer, Long> committed = new HashMap<>();
     private final List<Socket> sockets = new ArrayList<>();
     private final boolean login;
@@ -227,6 +237,83 @@ public class KafkaTestBroker {
         }
         logs.get(partition).put(offset, batch);
         ends.set(partition, offset + list.length);
+    }
+
+    /** Adds a batch with a record for each of the sizes of the values, which are separated by ","; a value is made of
+        one letter, "a" for the first record of the batch
+
+        @param magic the message format: 0, 1 or 2
+        @param compression the name of the compression, or "none"
+     */
+    public synchronized void addSizes(int partition, int magic, String compression, String sizes) {
+        int[] list = Arrays.stream(sizes.split(",")).mapToInt(Integer::parseInt).toArray();
+        SimpleRecord[] records = new SimpleRecord[list.length];
+        for (int i = 0; i < list.length; ++i) {
+            byte[] value = new byte[list[i]];
+            Arrays.fill(value, (byte)('a' + i % 26));
+            records[i] = new SimpleRecord(magic == 0 ? RecordBatch.NO_TIMESTAMP : 1L, null, value);
+        }
+        long offset = ends.get(partition);
+        addBuffer(partition, MemoryRecords.withRecords((byte)magic, offset, Compression.of(compression).build(),
+            magic == 0 ? TimestampType.NO_TIMESTAMP_TYPE : TimestampType.CREATE_TIME, records).buffer(), list.length);
+    }
+
+    /** Adds a compressed control batch of a transaction whose only record has a value with the given size, or, if the
+        size is -1, a control batch without a record
+
+        @param type the type of the control record: 0 for an aborted transaction, 1 for a committed one
+     */
+    public synchronized void addControl(int partition, int type, int size) {
+        long offset = ends.get(partition);
+        if (size < 0) {
+            ByteBuffer buf = ByteBuffer.allocate(DefaultRecordBatch.RECORD_BATCH_OVERHEAD);
+            DefaultRecordBatch.writeEmptyHeader(buf, RecordBatch.CURRENT_MAGIC_VALUE, 1L, (short)0, 0, offset, offset,
+                0, TimestampType.CREATE_TIME, 1L, true, true);
+            buf.flip();
+            addBuffer(partition, buf, 1);
+            return;
+        }
+        MemoryRecordsBuilder builder = new MemoryRecordsBuilder(ByteBuffer.allocate(1024),
+            RecordBatch.CURRENT_MAGIC_VALUE, Compression.of(CompressionType.GZIP).build(), TimestampType.CREATE_TIME,
+            offset, RecordBatch.NO_TIMESTAMP, 1L, (short)0, 0, true, false, 0, Integer.MAX_VALUE);
+        // the key has the version and the type
+        builder.append(1L, new byte[] {0, 0, 0, (byte)type}, new byte[size]);
+        ByteBuffer buf = builder.build().buffer();
+        // the builder makes only the usual control records, so the batch is marked as a control batch here
+        buf.put(ATTRIBUTES + 1, (byte)(buf.get(ATTRIBUTES + 1) | CONTROL_FLAG));
+        CRC32C crc = new CRC32C();
+        crc.update(buf.array(), buf.arrayOffset() + ATTRIBUTES, buf.limit() - ATTRIBUTES);
+        buf.putInt(CRC, (int)crc.getValue());
+        addBuffer(partition, buf, 1);
+    }
+
+    /** The positions of the checksum and of the attributes in a batch of the message format 2, and the flag of the
+        attributes for a control batch
+     */
+    private static final int CRC = 17;
+    private static final int ATTRIBUTES = 21;
+    private static final int CONTROL_FLAG = 0x20;
+
+    private void addBuffer(int partition, ByteBuffer buf, int records) {
+        long offset = ends.get(partition);
+        byte[] batch = new byte[buf.remaining()];
+        buf.get(batch);
+        logs.get(partition).put(offset, batch);
+        ends.set(partition, offset + records);
+    }
+
+    /** Announces an answer with the given size for each request of the given type, and sends nothing of it
+     */
+    public void announce(String request, int size) {
+        announced.put(ApiKeys.valueOf(request), size);
+    }
+
+    /** Returns how many requests of the given type arrived
+     */
+    public int count(String request) {
+        synchronized (log) {
+            return Collections.frequency(log, request);
+        }
     }
 
     /** Answers each fetch with an authorization error for the topic
@@ -343,6 +430,15 @@ public class KafkaTestBroker {
                 RequestHeader header = RequestHeader.parse(buf);
                 AbstractRequest req = AbstractRequest.parseRequest(header.apiKey(), header.apiVersion(),
                     new ByteBufferAccessor(buf)).request;
+                Integer size = announced.get(header.apiKey());
+                if (size != null) {
+                    add(header.apiKey().name());
+                    out.writeInt(size);
+                    out.flush();
+                    // until the client closes the connection
+                    in.read();
+                    return;
+                }
                 AbstractResponse ans;
                 switch (header.apiKey()) {
                     case SASL_HANDSHAKE: {
