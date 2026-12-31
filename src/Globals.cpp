@@ -2018,9 +2018,10 @@ static jbyteArray JNICALL qore_url_classloader_get_cached_class(JNIEnv* jenv, jc
     // decompress class data
     SimpleRefHolder<BinaryNode> b(new BinaryNode);
     DBG_JNI_ALLOC_FAIL_POINT(CachedClass);
-    ExceptionSink xsink;
-    if (jni_preallocate(**b, i->second.len, &xsink, "load a class of the module")) {
-        throw XsinkException(xsink);
+    // not jni_preallocate(): the JVM calls this also on threads that are not attached to Qore, where no Qore exception
+    // can be raised; Java gets an OutOfMemoryError
+    if (b->preallocate(i->second.len)) {
+        throw std::bad_alloc();
     }
     unsigned size = i->second.len;
     [[maybe_unused]] int rc = BZ2_bzBuffToBuffDecompress((char*)b->getPtr(), &size, (char*)i->second.byte_code,
