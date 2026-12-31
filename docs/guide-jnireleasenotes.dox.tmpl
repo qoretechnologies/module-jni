@@ -33,6 +33,7 @@
       (<a href="https://github.com/qoretechnologies/qore/issues/9419">issue 9419</a>)
     - Fixed: a \c MEMORY-ALLOCATION-ERROR exception is raised if the memory for a Java \c byte[] or for a large object
       of a database cannot be allocated
+    - Fixed: a Java service is no longer refused after sandboxed code has used Java
     - Fixed: Java can free the objects that %Qore code passes to a method, constructor, array or field when the call has
       returned; before, Java kept them until the %Qore thread ended, so a thread that ran for a long time and passed
       large values could end with a \c java.lang.OutOfMemoryError
