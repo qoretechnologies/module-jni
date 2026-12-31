@@ -858,10 +858,13 @@ public class Fetcher {
     \c jdbc driver is refused unless the governing sandboxes of the code that opens the connection and of the code
     that chose it trust that code, and no network or filesystem policy of the governing sandbox of the code that
     chose it restricts it.  A host that governs trusted code with a sandbox only for its interrupts or limits sets
-    \c SandboxManager::setUncontrolledApiPolicy() on it.  For code that more than one sandbox governs (a composition
-    of sandboxes, for example when a callback or closure of one sandboxed %Program runs code of another), the
-    sandbox trusts the code only if every member does.  The governing sandbox is
-    resolved as for a policy check (\c QoreSandboxManagerHelper::Policy), so neither check applies inside
+    \c SandboxManager::setUncontrolledApiPolicy() on it.  With %Qore 3.0 it also opens the file system, the network
+    and binds (\c SandboxManager::setFilesystemDefaultPolicy(), \c SandboxManager::setNetworkDefaultPolicy() and
+    \c SandboxManager::setNetworkBindDefaultPolicy(), each with \c True): a new sandbox restricts all three, and as
+    these policies do not apply to what Java code does itself, Java is refused while one of them restricts the code.
+    For code that more than one sandbox governs (a composition of sandboxes, for example when a callback or closure of
+    one sandboxed %Program runs code of another), the sandbox trusts the code only if every member does.  The governing
+    sandbox is resolved as for a policy check (\c QoreSandboxManagerHelper::Policy), so neither check applies inside
     \c SandboxManager::callWithSystemPolicy() or a \c SandboxManager::createSystemPolicyCall() capability (see
     above): this is intended, as a system-policy call is an explicit, trusted capability in which trusted code acts
     as the system for its caller; such code must not open connections or use options on behalf of a sandboxed caller

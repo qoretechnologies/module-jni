@@ -840,6 +840,8 @@ struct JniJavaCallerRecord {
     QoreProgram* pgm = nullptr;
     //! true if code of \c pgm runs on the thread as long as the record is used (never in the record of an owner)
     bool running = false;
+    //! true if \c pgm is the owner of a Java closure, which keeps its memory as long as the record is used
+    bool owner = false;
 };
 
 //! Returns the record of the code that obtained a value from Java on the thread (qore#7023)

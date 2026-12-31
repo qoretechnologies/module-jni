@@ -11,9 +11,11 @@
 # - a class, a method and the list of a JDBC column: the number of live objects of their kind, from
 #   Jni::org::qore::jni::dbg_jni_live_count(), is as before once the Program that made them is deleted, or, for a
 #   class whose binary name cannot be allocated, as before the import once the error is raised
+# - the buffer of a binary value: the error is raised instead of a write to a buffer that does not exist
 # - other values (a marker, and the class of java.lang.Object whose binary name cannot be allocated in the module's
 #   initialization, which then fails, so that the module, whose counters are gone with it, cannot be loaded again):
 #   run the test with valgrind; a leak is reported as "definitely lost"
+# The case that leaves memory on purpose is in test/jni-native-state-attach.qtest, so that it hides no leak here.
 
 %modern
 %no-child-restrictions
@@ -23,6 +25,7 @@
 %requires QUnit
 
 %module-cmd(jni) add-relative-classpath qore-jni-test.jar
+%module-cmd(jni) import java.io.ByteArrayOutputStream
 %module-cmd(jni) import java.util.ArrayList
 %module-cmd(jni) import java.util.HashMap
 %module-cmd(jni) import org.qore.jni.test.JdbcTransactionDriver
@@ -66,6 +69,10 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         addTestCase("the binary name of java.lang.Object that cannot be allocated in the module's initialization",
             \objectInternalNameTest());
         addTestCase("the entry of a canonical class loader that cannot be allocated", \canonicalLoaderCacheTest());
+        addTestCase("the buffer of a binary value for a Java byte array that cannot be allocated",
+            \binaryArrayTest());
+        addTestCase("the buffer for the byte code of an embedded class that cannot be allocated",
+            \cachedClassTest());
         set_return_value(main());
     }
 
@@ -501,6 +508,30 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         p.issueModuleCmd("jni", "import qoremod.QUnit.TestReporter");
         assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
         assertEq(0, Jni::org::qore::jni::dbg_jni_canonical_loader_leaked_refs());
+    }
+
+    binaryArrayTest() {
+        ByteArrayOutputStream os();
+        os.write(<00ff7f80>);
+        setFailPoint("binary-array");
+        assertAllocFails(sub () { os.toByteArray(); });
+        # the array is converted once the buffer can be allocated
+        assertEq(<00ff7f80>, os.toByteArray());
+        # an array without an element needs no buffer
+        os.reset();
+        assertEq(binary(), os.toByteArray());
+    }
+
+    cachedClassTest() {
+        # the module gives the byte code of the classes of Byte Buddy, which are embedded in it, as resources
+        const string ClassFile = "net/bytebuddy/ByteBuddy.class";
+        auto loader = Jni::org::qore::jni::get_class_loader();
+        setFailPoint("cached-class");
+        assertThrows("JNI-ERROR", "OutOfMemoryError", sub () { loader.getResourceAsStream(ClassFile); });
+        assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
+        # the class is given once the buffer can be allocated
+        binary data = loader.getResourceAsStream(ClassFile).readAllBytes();
+        assertEq(<cafebabe>, data.substr(0, 4));
     }
 
     #! quotes a string for the shell

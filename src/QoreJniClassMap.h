@@ -1863,8 +1863,9 @@ DLLLOCAL bool jni_governed_caller_reaches_intern(const QoreProgram* pgm);
 
 #ifdef DEBUG
 //! Returns the result of the check that decides if the Program of a record is sandboxed (see
-//! jni_recorded_program_sandboxed()), for a record of \a pgm, whose memory the caller keeps, with \a running given
-DLLLOCAL bool dbg_jni_check_recorded_program(QoreProgram* pgm, bool running);
+//! jni_recorded_program_sandboxed()), for a record of \a pgm, whose memory the caller keeps, with \a running and
+//! \a owner given
+DLLLOCAL bool dbg_jni_check_recorded_program(QoreProgram* pgm, bool running, bool owner);
 #endif
 
 //! Returns true if a restricting sandbox governs the calling code (QoreSandboxManagerHelper(All))

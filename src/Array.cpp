@@ -81,6 +81,7 @@ SimpleRefHolder<BinaryNode> Array::getBinary(Env& env, jarray array) {
     SimpleRefHolder<BinaryNode> rv(new BinaryNode);
 
     jsize size = env.getArrayLength(array);
+    DBG_JNI_ALLOC_FAIL_POINT(BinaryArray);
     ExceptionSink xsink;
     if (jni_preallocate(**rv, size, &xsink, "convert a Java byte array to a binary value")) {
         throw XsinkException(xsink);

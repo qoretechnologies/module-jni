@@ -8254,6 +8254,11 @@ static QoreValue exec_java_method(const QoreMethod& meth, BaseMethod* m, QoreObj
     if (!deny && pgm && pgm != caller_pgm) {
         QoreSandboxManagerHelper own(pgm);
         deny = jni_sandbox_restricts_io(own.get());
+#ifdef _QORE_HAS_PROGRAM_LOST_SANDBOX
+        // a Program that had a sandbox and lost it is not one that no sandbox restricts; asked after the sandbox was
+        // read (see JniProgramSandboxes)
+        deny = deny || qore_program_lost_sandbox(pgm);
+#endif
     }
     // an object that sandboxed code created keeps it as its origin, which governs the Java code of the call when
     // trusted code calls it; for code that a restricting sandbox governs, an origin other than its own Program
@@ -8931,6 +8936,7 @@ JniJavaCallerScope::JniJavaCallerScope(ClearTag) : prev(jni_java_caller), prev_s
 
 JniJavaCallerScope::JniJavaCallerScope(const JniJavaCallerRecord& rec)
         : JniJavaCallerScope(rec.pgm, rec.deny, rec.running) {
+    jni_java_caller.owner = rec.owner && jni_java_caller.pgm;
 }
 
 JniJavaCallerScope::~JniJavaCallerScope() {
@@ -8943,8 +8949,9 @@ JniJavaCallerScope::~JniJavaCallerScope() {
 JniJavaCallerRecord jni_java_caller_owner() {
     if (jni_java_caller.set || jni_java_supplier.set) {
         JniJavaCallerRecord rv = jni_java_caller.set ? jni_java_caller : jni_java_supplier;
-        // the owner is used after the call has ended
+        // the owner is used after the call has ended; the closure that gets it holds its memory itself
         rv.running = false;
+        rv.owner = false;
         return rv;
     }
     // no Qore code is known to have supplied the value (ex: Java code on a thread that Java started)
@@ -9034,30 +9041,61 @@ QoreProgram* JniJavaCallerScope::callSiteFrame() {
     return frame ? frame->getProgram() : nullptr;
 }
 
+//! The sandboxes that decide if a Program is sandboxed (see jni_program_sandboxed()), with a reference to each
+/** They are read when the object is made, and decided on and released later, when the Program can be gone
+*/
+class JniProgramSandboxes {
+public:
+    DLLLOCAL explicit JniProgramSandboxes(QoreProgram* p) : own(p) {
+#ifdef _QORE_HAS_PROGRAM_CREATOR_SANDBOX
+        // the sandbox of the code that created or changed the Program counts with the same rule as its own: a sandbox
+        // of its own that restricts nothing does not hide a restricting one of its creator, and a creator's sandbox
+        // that restricts nothing (trusted code with a sandbox only for its interrupts or limits) does not make it
+        // sandboxed.  Both of the creator's managers are checked, and either can be null: the governing one walks out
+        // to a sandboxed caller through a policy barrier or a system-policy capability, where the policy one resolves
+        // to the system's policy, so a Program that trusted code created for a sandboxed caller stays sandboxed
+        // (qore#7028)
+        QoreSandboxManager* policy = nullptr;
+        creator = qore_program_get_creator_sandbox(p, &policy);
+        creator_policy = policy;
+#endif
+#ifdef _QORE_HAS_PROGRAM_LOST_SANDBOX
+        // asked after the sandboxes were read, so that one that is released meanwhile is found or known to be lost
+        lost = qore_program_lost_sandbox(p);
+#endif
+    }
+
+    //! Returns true if one of the sandboxes restricts its code, or if the Program had a sandbox and has none any more
+    /** A Program loses its sandboxes in its deletion, in which code of it can still run, or when the host removes its
+        own one: its code was made for a sandbox, and is not taken for that of a Program that never had any
+    */
+    DLLLOCAL bool restricted() const {
+        return lost || jni_sandbox_restricts_io(own.get())
+#ifdef _QORE_HAS_PROGRAM_CREATOR_SANDBOX
+            || jni_sandbox_restricts_io(*creator) || jni_sandbox_restricts_io(*creator_policy)
+#endif
+            ;
+    }
+
+private:
+    QoreSandboxManagerHelper own;
+#ifdef _QORE_HAS_PROGRAM_CREATOR_SANDBOX
+    SimpleRefHolder<QoreSandboxManager> creator;
+    SimpleRefHolder<QoreSandboxManager> creator_policy;
+#endif
+    //! true if the Program had a sandbox and has none any more; only a Qore library with qore_program_lost_sandbox()
+    //! tells it
+    bool lost = false;
+};
+
 //! Returns true if the Program \a p, whose memory the caller keeps, is sandboxed
 /** A Program is sandboxed if its own sandbox restricts (jni_sandbox_restricts_io()), or if the sandbox of the code
     that created or changed it does (a Program that a tenant created), which only a Qore library with
-    qore_program_get_creator_sandbox() tells (qore#7023, qore#7028)
+    qore_program_get_creator_sandbox() tells (qore#7023, qore#7028).  One that had a sandbox and has none any more is
+    sandboxed as well
 */
 static bool jni_program_sandboxed(QoreProgram* p) {
-    QoreSandboxManagerHelper own(p);
-    if (own && jni_sandbox_restricts_io(own.get())) {
-        return true;
-    }
-#ifdef _QORE_HAS_PROGRAM_CREATOR_SANDBOX
-    // the sandbox of the code that created or changed the Program counts with the same rule as its own: a sandbox of
-    // its own that restricts nothing does not hide a restricting one of its creator, and a creator's sandbox that
-    // restricts nothing (trusted code with a sandbox only for its interrupts or limits) does not make it sandboxed.
-    // Both of the creator's managers are checked, and either can be null: the governing one walks out to a sandboxed
-    // caller through a policy barrier or a system-policy capability, where the policy one resolves to the system's
-    // policy, so a Program that trusted code created for a sandboxed caller stays sandboxed (qore#7028)
-    QoreSandboxManager* policy = nullptr;
-    SimpleRefHolder<QoreSandboxManager> creator(qore_program_get_creator_sandbox(p, &policy));
-    SimpleRefHolder<QoreSandboxManager> creator_policy(policy);
-    return jni_sandbox_restricts_io(*creator) || jni_sandbox_restricts_io(*creator_policy);
-#else
-    return false;
-#endif
+    return JniProgramSandboxes(p).restricted();
 }
 
 //! Returns true if the Program pointer \a ptr that Java gave names a sandboxed Program (see jni_program_sandboxed())
@@ -9082,12 +9120,65 @@ static bool jni_program_ptr_sandboxed(jlong ptr) {
     return jni_program_sandboxed(p);
 }
 
+#if defined(_QORE_HAS_PROGRAM_CREATOR_SANDBOX) && defined(_QORE_HAS_EXTERNAL_PROGRAM_HOLD) \
+    && defined(QORE_HAVE_DECLARATION_VALUES_FOR_CHECK) && defined(_QORE_HAS_PROGRAM_LOST_SANDBOX)
+//! defined if libqore can tell whether the owner of a Java closure is sandboxed (see jni_owner_sandboxed())
+#define JNI_HAVE_OWNER_SANDBOX_CHECK 1
+
+//! Returns true if the owner of a Java closure is sandboxed or was deleted
+/** The closure keeps the memory of the owner.  The hold keeps the sandboxes of the owner against its deletion by
+    another thread.  The thread that deletes the owner takes no hold, and runs code in the destructors of the objects
+    that the owner releases: an owner whose data is being released counts as deleted, and one that has lost its
+    sandboxes counts as sandboxed (see JniProgramSandboxes)
+*/
+static bool jni_owner_sandboxed(QoreProgram* pgm) {
+#ifdef DEBUG
+    // a test gate that runs code before the owner is held
+    if (dbg_jni_context_gate_set.load(std::memory_order_acquire)) {
+        dbg_jni_run_context_gate(DbgJniGatePoint::Owner);
+    }
+#endif
+    // declared before the hold: the sandboxes are decided on and released after it, and it can raise exceptions when it
+    // is released
+    std::optional<JniProgramSandboxes> sandboxes;
+    ExceptionSink xsink;
+    // the deletion of the owner by another thread waits for this block: it only reads, waits for nothing itself, and
+    // runs no code of Java or Qore
+    try {
+        QoreExternalProgramHold hold(&xsink, pgm);
+        if (xsink) {
+            // the deletion of the Program has started
+            xsink.clear();
+            return true;
+        }
+#ifdef DEBUG
+        // a test gate that runs code while the owner is held
+        if (dbg_jni_context_gate_set.load(std::memory_order_acquire)) {
+            dbg_jni_run_context_gate(DbgJniGatePoint::OwnerHeld);
+        }
+#endif
+        // the values are not used: only the object tells if the release of the data of a Program has started
+        ReferenceHolder<QoreListNode> values(new QoreListNode(autoTypeInfo), nullptr);
+        QoreDeclarationValuesForCheck data(**values);
+        if (data.holdProgram(pgm)) {
+            return true;
+        }
+        sandboxes.emplace(pgm);
+    } catch (std::bad_alloc&) {
+        return true;
+    }
+    return sandboxes->restricted();
+}
+#endif
+
 //! Returns true if the Program of the record \a rec is sandboxed, or if that is not known (see jni_program_sandboxed())
 /** The Program of a record of code that runs (JniJavaCallerRecord::running) does not need jni data: a Program that never
     used the jni module itself can call the methods of the Java objects of other Programs, and is as trusted as its
-    sandbox and that of its creator say, which it keeps as long as its code runs.  Without jni data, a Program that no
-    code of the thread is known to run, such as the owner of a Java closure, counts as sandboxed, as it can have been
-    deleted, and so does one that has no references any more.  With a Qore library that does not tell the sandbox of the
+    sandbox and that of its creator say, which it keeps as long as its code runs.  The owner of a Java closure
+    (JniJavaCallerRecord::owner) can be deleted at any time: a deleted one counts as sandboxed, and another one is held
+    against its deletion while its sandboxes are read, as its deletion releases them before the Program leaves the
+    registry of Programs.  Without jni data, any other Program counts as sandboxed, as it can have been deleted, and so
+    does one that has no references any more.  With a Qore library that does not tell the sandbox of the
     creator, every Program without jni data counts as sandboxed; with one that does, no such sandbox means that code
     that no sandbox governed created the Program
 */
@@ -9098,16 +9189,23 @@ static bool jni_recorded_program_sandboxed(const JniJavaCallerRecord& rec) {
         && QoreProgram::resolveProgramId(rec.pgm->getProgramId()) == rec.pgm) {
         return jni_program_sandboxed(rec.pgm);
     }
+#ifdef JNI_HAVE_OWNER_SANDBOX_CHECK
+    if (rec.owner && !Jvm::isForkedChild()) {
+        // the hold needs a thread of Qore; a call of a closure is made on one
+        return !is_valid_qore_thread() || jni_owner_sandboxed(rec.pgm);
+    }
+#endif
 #endif
     return jni_program_ptr_sandboxed(reinterpret_cast<jlong>(rec.pgm));
 }
 
 #ifdef DEBUG
-bool dbg_jni_check_recorded_program(QoreProgram* pgm, bool running) {
+bool dbg_jni_check_recorded_program(QoreProgram* pgm, bool running, bool owner) {
     JniJavaCallerRecord rec;
     rec.set = true;
     rec.pgm = pgm;
     rec.running = running;
+    rec.owner = owner;
     return jni_recorded_program_sandboxed(rec);
 }
 #endif
