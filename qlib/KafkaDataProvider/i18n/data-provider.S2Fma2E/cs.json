@@ -192,8 +192,8 @@
           "message": "Maximální prodleva v milisekundách mezi voláními poll()"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
-          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "Maximální velikost záznamů v bajtech po dekompresi, které jeden poll načte do paměti; další záznamy načte následující poll a první záznam pollu se načte vždy.\n\nVýchozí hodnotou je hodnota `max.record.bytes`; maximum je 1 GiB, nebo 64 MiB pro kód v sandboxu"
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory, with 256 bytes for each record and each header; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Maximální velikost záznamů v bajtech po dekompresi, které jeden poll načte do paměti, včetně 256 bajtů za každý záznam a každou hlavičku; další záznamy načte následující poll a první záznam pollu se načte vždy.\n\nVýchozí hodnotou je hodnota `max.record.bytes`; maximum je 1 GiB, nebo 64 MiB pro kód v sandboxu"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
           "source": "Max Poll Bytes",
@@ -204,8 +204,8 @@
           "message": "Maximální velikost záznamů v bajtech, které načte jeden poll"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
-          "source": "The maximum size in bytes of a record, after decompression; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "Maximální velikost záznamu v bajtech po dekompresi; větší záznam konzumenta na tomto záznamu zastaví a žádný záznam se nepřeskočí.\n\nMaximum je 1 GiB, nebo 64 MiB pro kód v sandboxu"
+          "source": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Maximální velikost záznamu v bajtech po dekompresi, včetně 256 bajtů za každou jeho hlavičku; větší záznam konzumenta na tomto záznamu zastaví a žádný záznam se nepřeskočí.\n\nMaximum je 1 GiB, nebo 64 MiB pro kód v sandboxu"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
           "source": "Max Record Bytes",

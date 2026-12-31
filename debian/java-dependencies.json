@@ -2695,7 +2695,7 @@
       "paths": [
         "qlib/KafkaDataProvider/jar/kafka-clients-4.3.2-qore1.jar"
       ],
-      "sha256": "bf99024717650c8401893917fce9f64926ebbc6c8c74cbfca1156d1166912f9b",
+      "sha256": "94c711986cbb4f4b2fc41cd87bbc5520c58c93e3a9ba1e288cb096b57052938b",
       "upstream": {
         "sha256": "edaf0818414a61a98d1d2e58d6966be8c9f780cef6ded2ffbab10dd841b2bfb8",
         "size": 10322356,

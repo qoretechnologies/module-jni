@@ -103,14 +103,14 @@
  
 +    /** <code>max.record.bytes</code> */
 +    public static final String MAX_RECORD_BYTES_CONFIG = "max.record.bytes";
-+    private static final String MAX_RECORD_BYTES_DOC = "The maximum size of a single record in bytes, after decompression. " +
-+            "The consumer raises an error for a larger record and does not move its position.";
++    private static final String MAX_RECORD_BYTES_DOC = "The maximum size of a single record in bytes, after decompression, plus 256 bytes for " +
++            "each header. The consumer raises an error for a larger record and does not move its position.";
 +    public static final int DEFAULT_MAX_RECORD_BYTES = 64 * 1024 * 1024;
 +
 +    /** <code>max.poll.bytes</code> */
 +    public static final String MAX_POLL_BYTES_CONFIG = "max.poll.bytes";
 +    private static final String MAX_POLL_BYTES_DOC = "The maximum size in bytes, after decompression, of the records returned by " +
-+            "a single poll. Further records are returned by the next poll. The first record of a poll is always returned.";
++            "a single poll, plus 256 bytes for each record and each header. Further records are returned by the next poll. The first record of a poll is always returned.";
 +    public static final int DEFAULT_MAX_POLL_BYTES = 64 * 1024 * 1024;
 +
      /** <code>send.buffer.bytes</code> */
@@ -145,60 +145,62 @@
  import org.apache.kafka.common.TopicPartition;
  import org.apache.kafka.common.errors.CorruptRecordException;
  import org.apache.kafka.common.errors.RecordDeserializationException;
-@@ -28,6 +29,7 @@
+@@ -28,7 +29,9 @@
  import org.apache.kafka.common.header.internals.RecordHeaders;
  import org.apache.kafka.common.message.FetchResponseData;
  import org.apache.kafka.common.record.TimestampType;
 +import org.apache.kafka.common.record.internal.AbstractLegacyRecordBatch;
  import org.apache.kafka.common.record.internal.ControlRecordType;
++import org.apache.kafka.common.record.internal.DefaultRecordBatch;
  import org.apache.kafka.common.record.internal.Record;
  import org.apache.kafka.common.record.internal.RecordBatch;
-@@ -70,12 +72,13 @@
-     private final FetchMetricsAggregator metricAggregator;
- 
-     private int recordsRead;
--    private int bytesRead;
-+    private long bytesRead;
-     private RecordBatch currentBatch;
-     private Record lastRecord;
+ import org.apache.kafka.common.requests.FetchRequest;
+@@ -76,6 +79,8 @@
      private CloseableIterator<Record> records;
      private Exception cachedRecordException = null;
      private boolean corruptLastRecord = false;
 +    private boolean recordPending = false;
++    private long sizeReturned = 0;
      private long nextFetchOffset;
      private Optional<Integer> lastEpoch;
      private boolean isConsumed = false;
-@@ -140,8 +143,9 @@
+@@ -140,6 +145,7 @@
          if (!isConsumed) {
              maybeCloseRecordStream();
              cachedRecordException = null;
 +            recordPending = false;
              this.isConsumed = true;
--            recordAggregatedMetrics(bytesRead, recordsRead);
-+            recordAggregatedMetrics((int) Math.min(bytesRead, Integer.MAX_VALUE), recordsRead);
+             recordAggregatedMetrics(bytesRead, recordsRead);
  
-             // we move the partition to the end if we received some bytes. This way, it's more likely that partitions
-             // for the same topic can remain together (allowing for more efficient serialization).
-@@ -179,6 +183,31 @@
+@@ -179,6 +185,40 @@
          }
      }
  
 +    /**
 +     * Returns the records of a batch, none of which is larger than {@link FetchConfig#maxRecordBytes}. A compressed
-+     * batch of an old message format is read completely, so the size of all of its records is limited as well.
++     * batch of an old message format is read completely, so the size of all of its records is limited as well. The
++     * same limit is for a block of a batch compressed with snappy, which is decompressed as a whole.
 +     */
 +    private CloseableIterator<Record> openRecords(FetchConfig fetchConfig, RecordBatch batch) {
++        long maxBatchBytes = Math.max(fetchConfig.maxRecordBytes, fetchConfig.maxPollBytes);
 +        if (batch instanceof AbstractLegacyRecordBatch)
 +            return ((AbstractLegacyRecordBatch) batch).streamingIterator(decompressionBufferSupplier,
-+                    fetchConfig.maxRecordBytes, Math.max(fetchConfig.maxRecordBytes, fetchConfig.maxPollBytes));
++                    fetchConfig.maxRecordBytes, maxBatchBytes);
++        if (batch instanceof DefaultRecordBatch)
++            return ((DefaultRecordBatch) batch).streamingIterator(decompressionBufferSupplier,
++                    fetchConfig.maxRecordBytes, maxBatchBytes);
 +        return batch.streamingIterator(decompressionBufferSupplier, fetchConfig.maxRecordBytes);
 +    }
 +
 +    /**
-+     * Returns the size of the records returned so far
++     * Returns the size of the records returned so far, with the objects made for them
 +     */
-+    long bytesRead() {
-+        return bytesRead;
++    long sizeReturned() {
++        return sizeReturned;
++    }
++
++    private static long sizeWithObjects(Record record) {
++        return record.sizeInBytes() + (1L + record.headers().length) * RecordSizeException.OBJECTS_SIZE;
 +    }
 +
 +    /**
@@ -211,7 +213,7 @@
      private Record nextFetchedRecord(FetchConfig fetchConfig) {
          while (true) {
              if (records == null || !records.hasNext()) {
-@@ -207,7 +236,7 @@
+@@ -207,7 +247,7 @@
                      consumeAbortedTransactionsUpTo(currentBatch.lastOffset());
  
                      long producerId = currentBatch.producerId();
@@ -220,7 +222,7 @@
                          abortedProducerIds.remove(producerId);
                      } else if (isBatchAborted(currentBatch)) {
                          log.debug("Skipping aborted record batch from partition {} with producerId {} and " +
-@@ -218,9 +247,14 @@
+@@ -218,9 +258,14 @@
                      }
                  }
  
@@ -236,7 +238,7 @@
                  // skip any records out of range
                  if (record.offset() >= nextFetchOffset) {
                      // we only do validation when the message should not be skipped.
-@@ -247,11 +281,15 @@
+@@ -247,11 +292,15 @@
       * @param fetchConfig {@link FetchConfig Configuration} to use
       * @param deserializers {@link Deserializer}s to use to convert the raw bytes to the expected key and value types
       * @param maxRecords The number of records to return; the number returned may be {@code 0 <= maxRecords}
@@ -253,7 +255,7 @@
          // Error when fetching the next record before deserialization.
          if (corruptLastRecord)
              throw new KafkaException("Received exception when fetching the next record from " + partition
-@@ -265,9 +303,13 @@
+@@ -265,9 +314,13 @@
  
          try {
              for (int i = 0; i < maxRecords; i++) {
@@ -268,13 +270,14 @@
                      corruptLastRecord = true;
                      lastRecord = nextFetchedRecord(fetchConfig);
                      corruptLastRecord = false;
-@@ -276,12 +318,20 @@
+@@ -276,12 +329,22 @@
                  if (lastRecord == null)
                      break;
  
 +                // a record that does not fit is kept for the next poll; the position does not move
 +                recordPending = false;
-+                if (lastRecord.sizeInBytes() > maxBytes && !(firstOfPoll && records.isEmpty())) {
++                long size = sizeWithObjects(lastRecord);
++                if (size > maxBytes && !(firstOfPoll && records.isEmpty())) {
 +                    recordPending = true;
 +                    break;
 +                }
@@ -285,11 +288,12 @@
                  records.add(record);
                  recordsRead++;
                  bytesRead += lastRecord.sizeInBytes();
-+                maxBytes -= lastRecord.sizeInBytes();
++                sizeReturned += size;
++                maxBytes -= size;
                  nextFetchOffset = lastRecord.offset() + 1;
                  // In some cases, the deserialization may have thrown an exception and the retry may succeed,
                  // we allow user to move forward in this case.
-@@ -373,15 +423,21 @@
+@@ -373,15 +436,21 @@
          return abortedTransactions;
      }
  
@@ -335,11 +339,11 @@
                      fetchBuffer.setNextInLineFetch(null);
                  } else {
 -                    final Fetch<K, V> nextFetch = fetchRecords(nextInLineFetch, recordsRemaining);
-+                    final long bytesBefore = nextInLineFetch.bytesRead();
++                    final long bytesBefore = nextInLineFetch.sizeReturned();
 +                    final Fetch<K, V> nextFetch = fetchRecords(nextInLineFetch, recordsRemaining, bytesRemaining,
 +                            fetch.numRecords() == 0);
                      recordsRemaining -= nextFetch.numRecords();
-+                    bytesRemaining -= nextInLineFetch.bytesRead() - bytesBefore;
++                    bytesRemaining -= nextInLineFetch.sizeReturned() - bytesBefore;
                      fetch.add(nextFetch);
 +                    // the next record does not fit in this poll
 +                    if (nextInLineFetch.hasPendingRecord())
@@ -407,7 +411,7 @@
  }
 --- a/org/apache/kafka/common/RecordSizeException.java
 +++ b/org/apache/kafka/common/RecordSizeException.java
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,48 @@
 +/*
 + * Licensed to the Apache Software Foundation (ASF) under one or more
 + * contributor license agreements. See the NOTICE file distributed with
@@ -427,10 +431,13 @@
 +package org.apache.kafka.common;
 +
 +/**
-+ * Raised for a record, or for the records of a compressed batch of an old message format, larger than the consumer
-+ * accepts. It is raised before the memory for the record is allocated.
++ * Raised for a record, for the records of a compressed batch of an old message format, or for a compressed block of a
++ * batch, larger than the consumer accepts. It is raised before the memory is allocated.
 + */
 +public class RecordSizeException extends InvalidRecordException {
++
++    /** The approximate size of the objects made for a record or a header; counted, as both can be very small */
++    public static final int OBJECTS_SIZE = 256;
 +
 +    private static final long serialVersionUID = 1;
 +
@@ -451,6 +458,108 @@
 +    /** Returns the limit in bytes */
 +    public long limit() {
 +        return limit;
++    }
++}
+--- a/org/apache/kafka/common/compress/SnappyBlockSizes.java
++++ b/org/apache/kafka/common/compress/SnappyBlockSizes.java
+@@ -0,0 +1,99 @@
++/*
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements. See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.
++ * The ASF licenses this file to You under the Apache License, Version 2.0
++ * (the "License"); you may not use this file except in compliance with
++ * the License. You may obtain a copy of the License at
++ *
++ *    http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package org.apache.kafka.common.compress;
++
++import org.apache.kafka.common.RecordSizeException;
++
++import java.nio.ByteBuffer;
++
++/**
++ * Checks the size after decompression that each block of data compressed with snappy states. The stream that decompresses
++ * the data allocates this size before it decompresses the block.
++ */
++public final class SnappyBlockSizes {
++
++    /** The start of the header of a stream; two integers with versions follow */
++    private static final byte[] MAGIC = {-126, 'S', 'N', 'A', 'P', 'P', 'Y', 0};
++    private static final int HEADER_SIZE = MAGIC.length + 2 * Integer.BYTES;
++
++    private SnappyBlockSizes() {}
++
++    /**
++     * Raises a {@link RecordSizeException} if a block is larger than the maximum. The data are read as by the stream:
++     * blocks with their length after a header, or a single block without a header.
++     *
++     * @param data the compressed data; the position does not change
++     * @param maxBlockSize the maximum size of a block after decompression
++     */
++    public static void check(ByteBuffer data, long maxBlockSize) {
++        ByteBuffer buffer = data.duplicate();
++        int end = buffer.limit();
++        int pos = buffer.position();
++        if (!hasHeader(buffer, pos, end)) {
++            checkBlock(buffer, pos, end, maxBlockSize);
++            return;
++        }
++        int magicStart = buffer.getInt(pos);
++        pos += HEADER_SIZE;
++        while (end - pos >= Integer.BYTES) {
++            int length = buffer.getInt(pos);
++            if (length == magicStart) {
++                // the header of another stream
++                if (end - pos < HEADER_SIZE)
++                    return;
++                pos += HEADER_SIZE;
++                continue;
++            }
++            pos += Integer.BYTES;
++            // the stream raises an exception for this length and reads no further block
++            if (length < 0 || length > end - pos)
++                return;
++            checkBlock(buffer, pos, pos + length, maxBlockSize);
++            pos += length;
++        }
++    }
++
++    private static boolean hasHeader(ByteBuffer buffer, int pos, int end) {
++        if (end - pos < HEADER_SIZE)
++            return false;
++        for (int i = 0; i < MAGIC.length; ++i) {
++            if (buffer.get(pos + i) != MAGIC[i])
++                return false;
++        }
++        return true;
++    }
++
++    /**
++     * Checks the size at the start of a block: 7 bits in each byte, the lowest ones first, and the highest bit is set if
++     * another byte follows
++     */
++    private static void checkBlock(ByteBuffer buffer, int pos, int end, long maxBlockSize) {
++        long size = 0;
++        for (int i = 0; i < 5 && pos + i < end; ++i) {
++            byte b = buffer.get(pos + i);
++            size |= (long) (b & 0x7f) << (7 * i);
++            if (b >= 0) {
++                if (size > maxBlockSize)
++                    throw new RecordSizeException("Invalid batch size: a compressed block of a batch has " + size +
++                        " bytes after decompression, which exceeds the configured maximum of " + maxBlockSize + ".", size, maxBlockSize);
++                return;
++            }
++        }
++        // the size has no end: the block is refused when it is decompressed
 +    }
 +}
 --- a/org/apache/kafka/common/network/ChannelState.java
@@ -538,15 +647,17 @@
                  if (e instanceof DelayedResponseAuthenticationException)
 --- a/org/apache/kafka/common/record/internal/AbstractLegacyRecordBatch.java
 +++ b/org/apache/kafka/common/record/internal/AbstractLegacyRecordBatch.java
-@@ -18,6 +18,7 @@
+@@ -18,7 +18,9 @@
  
  import org.apache.kafka.common.InvalidRecordException;
  import org.apache.kafka.common.KafkaException;
 +import org.apache.kafka.common.RecordSizeException;
  import org.apache.kafka.common.compress.Compression;
++import org.apache.kafka.common.compress.SnappyBlockSizes;
  import org.apache.kafka.common.errors.CorruptRecordException;
  import org.apache.kafka.common.header.Header;
-@@ -237,8 +238,16 @@
+ import org.apache.kafka.common.record.TimestampType;
+@@ -237,8 +239,16 @@
      }
  
      CloseableIterator<Record> iterator(BufferSupplier bufferSupplier, int maxRecordBodySize) {
@@ -564,7 +675,7 @@
  
          return new CloseableIterator<>() {
              private boolean hasNext = true;
-@@ -292,9 +301,15 @@
+@@ -292,9 +302,12 @@
          private final InputStream stream;
          private final int maxMessageSize;
          private final int maxRecordBodySize;
@@ -573,15 +684,12 @@
          private final ByteBuffer offsetAndSizeBuffer;
  
 -        DataLogInputStream(InputStream stream, int maxMessageSize, int maxRecordBodySize) {
-+        /** The approximate size of the objects made for each record; counted, as records can be very small */
-+        private static final int RECORD_OBJECTS_SIZE = 256;
-+
 +        DataLogInputStream(InputStream stream, int maxMessageSize, int maxRecordBodySize, long maxTotalSize) {
 +            this.maxTotalSize = maxTotalSize;
              this.stream = stream;
              this.maxMessageSize = maxMessageSize;
              this.maxRecordBodySize = maxRecordBodySize;
-@@ -320,8 +335,13 @@
+@@ -320,8 +333,13 @@
              // also stops an adversarial inner size from triggering an OutOfMemoryError (see the equivalent
              // guard in DefaultRecord for the V2 format).
              if (size > maxRecordBodySize)
@@ -590,14 +698,14 @@
 +                throw new RecordSizeException("Invalid record size: " + size +
 +                    " exceeds the configured maximum record size of " + maxRecordBodySize + ".", size, maxRecordBodySize);
 +            // all records of the batch are kept until they are returned
-+            totalSize += (long) size + RECORD_OBJECTS_SIZE;
++            totalSize += (long) size + RecordSizeException.OBJECTS_SIZE;
 +            if (totalSize > maxTotalSize)
 +                throw new RecordSizeException("Invalid batch size: the records of a compressed batch of an old message format have " +
 +                    totalSize + " bytes or more, which exceeds the configured maximum of " + maxTotalSize + ".", totalSize, maxTotalSize);
  
              ByteBuffer batchBuffer = ByteBuffer.allocate(size);
              Utils.readFully(stream, batchBuffer);
-@@ -342,7 +362,8 @@
+@@ -342,7 +360,8 @@
                                      boolean ensureMatchingMagic,
                                      int maxMessageSize,
                                      BufferSupplier bufferSupplier,
@@ -607,9 +715,12 @@
              LegacyRecord wrapperRecord = wrapperEntry.outerRecord();
              this.wrapperMagic = wrapperRecord.magic();
              if (wrapperMagic != RecordBatch.MAGIC_VALUE_V0 && wrapperMagic != RecordBatch.MAGIC_VALUE_V1)
-@@ -357,7 +378,7 @@
+@@ -356,8 +375,10 @@
+                 throw new InvalidRecordException("Found invalid compressed record set with null value (magic = " +
                          wrapperMagic + ")");
  
++            if (compressionType == CompressionType.SNAPPY)
++                SnappyBlockSizes.check(wrapperValue, maxTotalSize);
              InputStream stream = Compression.of(compressionType).build().wrapForInput(wrapperValue, wrapperRecord.magic(), bufferSupplier);
 -            LogInputStream<AbstractLegacyRecordBatch> logStream = new DataLogInputStream(stream, maxMessageSize, maxRecordBodySize);
 +            LogInputStream<AbstractLegacyRecordBatch> logStream = new DataLogInputStream(stream, maxMessageSize, maxRecordBodySize, maxTotalSize);
@@ -637,7 +748,66 @@
          ByteBuffer recordBuffer = ByteBuffer.allocate(sizeOfBodyInBytes);
          int bytesRead = Utils.readFully(input, recordBuffer);
          if (bytesRead != sizeOfBodyInBytes)
-@@ -393,8 +394,8 @@
+@@ -306,7 +307,7 @@
+                 " bytes in record payload, but the record payload reached EOF.");
+         recordBuffer.flip(); // prepare for reading
+         return readFrom(recordBuffer, sizeOfBodyInBytes, baseOffset, baseTimestamp,
+-                baseSequence, logAppendTime);
++                baseSequence, logAppendTime, maxRecordBodySize);
+     }
+ 
+     public static DefaultRecord readFrom(ByteBuffer buffer,
+@@ -314,9 +315,25 @@
+                                          long baseTimestamp,
+                                          int baseSequence,
+                                          Long logAppendTime) {
++        return readFrom(buffer, baseOffset, baseTimestamp, baseSequence, logAppendTime, Records.SOFT_MAX_ARRAY_LENGTH);
++    }
++
++    /**
++     * Decode a record from the buffer, rejecting a record that is larger than {@code maxRecordBodySize} before any object
++     * is made for it.
++     */
++    public static DefaultRecord readFrom(ByteBuffer buffer,
++                                         long baseOffset,
++                                         long baseTimestamp,
++                                         int baseSequence,
++                                         Long logAppendTime,
++                                         int maxRecordBodySize) {
+         int sizeOfBodyInBytes = ByteUtils.readVarint(buffer);
++        if (sizeOfBodyInBytes > maxRecordBodySize)
++            throw new RecordSizeException("Invalid record size: " + sizeOfBodyInBytes +
++                " exceeds the configured maximum record size of " + maxRecordBodySize + ".", sizeOfBodyInBytes, maxRecordBodySize);
+         return readFrom(buffer, sizeOfBodyInBytes, baseOffset, baseTimestamp,
+-            baseSequence, logAppendTime);
++            baseSequence, logAppendTime, maxRecordBodySize);
+     }
+ 
+     private static DefaultRecord readFrom(ByteBuffer buffer,
+@@ -324,7 +341,8 @@
+                                           long baseOffset,
+                                           long baseTimestamp,
+                                           int baseSequence,
+-                                          Long logAppendTime) {
++                                          Long logAppendTime,
++                                          int maxRecordBodySize) {
+         if (buffer.remaining() < sizeOfBodyInBytes)
+             throw new InvalidRecordException("Invalid record size: expected " + sizeOfBodyInBytes +
+                 " bytes in record payload, but instead the buffer has only " + buffer.remaining() +
+@@ -356,6 +374,12 @@
+                 throw new InvalidRecordException("Found invalid number of record headers " + numHeaders);
+             if (numHeaders > buffer.remaining())
+                 throw new InvalidRecordException("Found invalid number of record headers. " + numHeaders + " is larger than the remaining size of the buffer");
++            // the objects of the headers can be many times as large as the headers
++            long size = sizeOfBodyInBytes + (long) numHeaders * RecordSizeException.OBJECTS_SIZE;
++            if (numHeaders > 0 && size > maxRecordBodySize)
++                throw new RecordSizeException("Invalid record size: " + size + " with " + RecordSizeException.OBJECTS_SIZE +
++                    " bytes for each of its " + numHeaders + " headers exceeds the configured maximum record size of " +
++                    maxRecordBodySize + ".", size, maxRecordBodySize);
+ 
+             final Header[] headers;
+             if (numHeaders == 0)
+@@ -393,8 +417,8 @@
          // maximum; as in readFrom, this doubles as the array-length allocation guard because
          // maxRecordBodySize never exceeds SOFT_MAX_ARRAY_LENGTH.
          if (sizeOfBodyInBytes > maxRecordBodySize)
@@ -648,6 +818,78 @@
          int totalSizeInBytes = ByteUtils.sizeOfVarint(sizeOfBodyInBytes) + sizeOfBodyInBytes;
  
          return readPartiallyFrom(input, totalSizeInBytes, baseOffset, baseTimestamp,
+--- a/org/apache/kafka/common/record/internal/DefaultRecordBatch.java
++++ b/org/apache/kafka/common/record/internal/DefaultRecordBatch.java
+@@ -19,6 +19,7 @@
+ import org.apache.kafka.common.InvalidRecordException;
+ import org.apache.kafka.common.KafkaException;
+ import org.apache.kafka.common.compress.Compression;
++import org.apache.kafka.common.compress.SnappyBlockSizes;
+ import org.apache.kafka.common.errors.CorruptRecordException;
+ import org.apache.kafka.common.header.Header;
+ import org.apache.kafka.common.record.TimestampType;
+@@ -296,14 +297,14 @@
+         }
+     }
+ 
+-    private CloseableIterator<Record> uncompressedIterator() {
++    private CloseableIterator<Record> uncompressedIterator(int maxRecordBodySize) {
+         final ByteBuffer buffer = this.buffer.duplicate();
+         buffer.position(RECORDS_OFFSET);
+         return new RecordIterator() {
+             @Override
+             protected Record readNext(long baseOffset, long baseTimestamp, int baseSequence, Long logAppendTime) {
+                 try {
+-                    return DefaultRecord.readFrom(buffer, baseOffset, baseTimestamp, baseSequence, logAppendTime);
++                    return DefaultRecord.readFrom(buffer, baseOffset, baseTimestamp, baseSequence, logAppendTime, maxRecordBodySize);
+                 } catch (BufferUnderflowException e) {
+                     throw new InvalidRecordException("Incorrect declared batch size, premature EOF reached");
+                 }
+@@ -323,7 +324,7 @@
+             return Collections.emptyIterator();
+ 
+         if (!isCompressed())
+-            return uncompressedIterator();
++            return uncompressedIterator(Records.SOFT_MAX_ARRAY_LENGTH);
+ 
+         // for a normal iterator, we cannot ensure that the underlying compression stream is closed,
+         // so we decompress the full record set here. Use cases which call for a lower memory footprint
+@@ -353,7 +354,7 @@
+          * as it will allocate new byte array.
+          */
+         if (!isCompressed())
+-            return uncompressedIterator();
++            return uncompressedIterator(maxRecordBodySize);
+ 
+         // we define this to be a closable iterator so that caller (i.e. the log validator) needs to close it
+         // while we can save memory footprint of not decompressing the full record set ahead of time
+@@ -367,10 +368,22 @@
+ 
+     @Override
+     public CloseableIterator<Record> streamingIterator(BufferSupplier bufferSupplier, int maxRecordBodySize) {
+-        if (isCompressed())
+-            return compressedIterator(bufferSupplier, false, maxRecordBodySize);
+-        else
+-            return uncompressedIterator();
++        return streamingIterator(bufferSupplier, maxRecordBodySize, Long.MAX_VALUE);
++    }
++
++    /**
++     * Returns the records of the batch. A block of a batch compressed with snappy is decompressed as a whole, so its size
++     * is limited to {@code maxBlockSize}
++     */
++    public CloseableIterator<Record> streamingIterator(BufferSupplier bufferSupplier, int maxRecordBodySize, long maxBlockSize) {
++        if (!isCompressed())
++            return uncompressedIterator(maxRecordBodySize);
++        if (compressionType() == CompressionType.SNAPPY) {
++            ByteBuffer records = buffer.duplicate();
++            records.position(RECORDS_OFFSET);
++            SnappyBlockSizes.check(records, maxBlockSize);
++        }
++        return compressedIterator(bufferSupplier, false, maxRecordBodySize);
+     }
+ 
+     @Override
 --- a/org/apache/kafka/common/security/authenticator/SaslClientAuthenticator.java
 +++ b/org/apache/kafka/common/security/authenticator/SaslClientAuthenticator.java
 @@ -30,6 +30,7 @@

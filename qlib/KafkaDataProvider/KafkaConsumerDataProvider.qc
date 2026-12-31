@@ -65,9 +65,9 @@ public namespace KafkaDataProvider {
     @par Size limits
     The size of what is read into memory is limited, after decompression:
     |!Option|!Default|!Meaning
-    |\c max.record.bytes|64 MiB|the size of a record
-    |\c max.poll.bytes|\c max.record.bytes|the size of the records of a poll; further records are delivered after \
-        the next poll, and the first record of a poll is always read
+    |\c max.record.bytes|64 MiB|the size of a record, with 256 bytes for each of its headers
+    |\c max.poll.bytes|\c max.record.bytes|the size of the records of a poll, with 256 bytes for each record and each \
+        header; further records are delivered after the next poll, and the first record of a poll is always read
 
     Each option can be up to 1 GiB, or up to 64 MiB for code in a sandbox.
 
@@ -76,12 +76,15 @@ public namespace KafkaDataProvider {
     record is skipped, and the committed offset is not changed: a new consumer of the group with a larger
     \c max.record.bytes continues with this record.  A compressed batch of the old message formats 0 and 1 is read
     completely, so that the size of all of its records, with 256 bytes for each, is limited by the larger one of
-    \c max.record.bytes and \c max.poll.bytes.
+    \c max.record.bytes and \c max.poll.bytes.  A block of a batch compressed with snappy is decompressed as a whole,
+    and has the same limit.  To decompress data in the zstd format, up to 128 MiB more can be necessary, depending on
+    the compression level of the producer.
 
     A consumer asks a broker for at most 50 MiB (\c fetch.max.bytes of the Kafka client), and accepts a response of up
     to this size, or up to \c max.record.bytes if it is larger, plus 1 MiB.  A broker also returns a batch that is
     larger than the size it was asked for, so that a batch above this maximum stops the consumer as well; to read it,
-    set \c max.record.bytes to the size of the batch or more.
+    set \c max.record.bytes to the size of the batch or more.  This maximum is also for the other responses, such as the
+    metadata of the cluster, so that very small values of both options can stop a consumer of a very large cluster.
 
     Objects of this class cannot be serialized (\c SERIALIZATION-ERROR), as they hold the Kafka consumer client,
     authenticated with the credentials of their creator, and its connection; the members that hold them are \c transient
@@ -267,17 +270,17 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
                 "short_desc": "The maximum size in bytes of the records that a single poll reads",
                 "type": AbstractDataProviderTypeMap."int",
                 "desc": "The maximum size in bytes, after decompression, of the records that a single poll reads into "
-                    "memory; further records are read by the next poll, and the first record of a poll is always "
-                    "read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for "
-                    "code in a sandbox",
+                    "memory, with 256 bytes for each record and each header; further records are read by the next "
+                    "poll, and the first record of a poll is always read.\n\nThe default is the value of "
+                    "`max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
             },
             "max.record.bytes": <DataProviderOptionInfo>{
                 "display_name": "Max Record Bytes",
                 "short_desc": "The maximum size in bytes of a record",
                 "type": AbstractDataProviderTypeMap."int",
-                "desc": "The maximum size in bytes of a record, after decompression; a larger record stops the "
-                    "consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code "
-                    "in a sandbox",
+                "desc": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its "
+                    "headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe "
+                    "maximum is 1 GiB, or 64 MiB for code in a sandbox",
                 "default_value": DefaultMaxRecordBytes,
             },
             "session.timeout.ms": <DataProviderOptionInfo>{
@@ -618,8 +621,8 @@ public class KafkaConsumerDataProvider inherits DataProvider::Observer, KafkaDat
             }
             if (refused) {
                 throw "KAFKA-RECORD-SIZE-ERROR", sprintf("%s (%s); no record was skipped: to read it, set "
-                    "\"max.record.bytes\" (and \"max.poll.bytes\" for a compressed batch of an old message format) to "
-                    "a larger value and create the consumer again", ex.desc, info), refused;
+                    "\"max.record.bytes\" (and \"max.poll.bytes\" for a compressed batch of an old message format or "
+                    "with snappy) to a larger value and create the consumer again", ex.desc, info), refused;
             }
             if (!info) {
                 rethrow;

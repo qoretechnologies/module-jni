@@ -192,8 +192,8 @@
           "message": "poll() の呼び出し間の最大遅延時間（ミリ秒単位）"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
-          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "1 回のポーリングでメモリに読み込むレコードの、展開後の最大サイズ (バイト)。残りのレコードは次のポーリングで読み取られ、ポーリングの最初のレコードは常に読み取られます。\n\nデフォルトは `max.record.bytes` の値です。最大値は 1 GiB、サンドボックス内のコードでは 64 MiB です"
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory, with 256 bytes for each record and each header; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "1 回のポーリングでメモリに読み込むレコードの、展開後の最大サイズ (バイト)。レコードごと、ヘッダーごとに 256 バイトを加算します。残りのレコードは次のポーリングで読み取られ、ポーリングの最初のレコードは常に読み取られます。\n\nデフォルトは `max.record.bytes` の値です。最大値は 1 GiB、サンドボックス内のコードでは 64 MiB です"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
           "source": "Max Poll Bytes",
@@ -204,8 +204,8 @@
           "message": "1 回のポーリングで読み取るレコードの最大サイズ (バイト)"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
-          "source": "The maximum size in bytes of a record, after decompression; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "展開後のレコードの最大サイズ (バイト)。これより大きいレコードがあると、コンシューマーはそのレコードで停止し、レコードが読み飛ばされることはありません。\n\n最大値は 1 GiB、サンドボックス内のコードでは 64 MiB です"
+          "source": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "展開後のレコードの最大サイズ (バイト)。ヘッダーごとに 256 バイトを加算します。これより大きいレコードがあると、コンシューマーはそのレコードで停止し、レコードが読み飛ばされることはありません。\n\n最大値は 1 GiB、サンドボックス内のコードでは 64 MiB です"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
           "source": "Max Record Bytes",

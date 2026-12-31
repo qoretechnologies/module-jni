@@ -48,6 +48,10 @@ string sub keep(int port, string topic) {
     return KafkaTestSizes::keep(port, topic);
 }
 
+string sub count(int port, string topic, string options, int records) {
+    return KafkaTestSizes::count(port, topic, options, records);
+}
+
 string sub send(int port, string topic) {
     return KafkaTestSizes::send(port, topic);
 }
@@ -209,7 +213,7 @@ foreach string compression in (("none", "gzip", "zstd", "lz4", "snappy")) {
         sub (object b) { b.addSizes(0, 2, compression, "100,200,5000,300"); });
 }
 foreach int magic in ((0, 1)) {
-    foreach string compression in (("none", "gzip")) {
+    foreach string compression in (("none", "gzip", "snappy")) {
         test(sprintf("record-%d-%s", magic, compression), 1, Limit, 4,
             sub (object b) { b.addSizes(0, magic, compression, "100,200,5000,300"); });
     }
@@ -225,7 +229,7 @@ foreach int magic in ((0, 1)) {
 test("defaults", 1, "", 3, sub (object b) { b.addSizes(0, 2, "gzip", "10,100000,5"); });
 
 # the records of a poll
-const PollLimit = "max.record.bytes=1000;max.poll.bytes=1000";
+const PollLimit = "max.record.bytes=1000;max.poll.bytes=1400";
 test("poll", 1, PollLimit, 5, sub (object b) { b.addSizes(0, 2, "zstd", "400,400,400,400,400"); });
 test("poll-first", 1, "max.record.bytes=1000;max.poll.bytes=100", 3,
     sub (object b) { b.addSizes(0, 2, "none", "400,20,400"); });
@@ -235,6 +239,41 @@ with_broker("keep", 1, sub (object b, string topic) {
     b.addSizes(0, 2, "gzip", "400,400,400,400,400");
     out("keep", pgm.callFunction("keep", b.getPort(), topic));
 });
+
+# the objects of small records count as well: each record has 8 bytes, and 256 for the objects
+foreach int limit in ((2640, 2639)) {
+    with_broker("poll-small-" + limit, 1, sub (object b, string topic) {
+        b.addSizes(0, 2, "gzip", (map "1", xrange(20)).join(","));
+        out("poll-small-" + limit, pgm.callFunction("count", b.getPort(), topic,
+            "max.record.bytes=1000;max.poll.bytes=" + limit, 20));
+    });
+}
+
+# the headers of a record: a record with four headers has 19 bytes, and 256 for each header
+foreach string compression in (("none", "gzip")) {
+    foreach int limit in ((1043, 1042)) {
+        test(sprintf("headers-%s-%d", compression, limit), 1,
+            sprintf("max.record.bytes=%d;max.poll.bytes=9000", limit), 1,
+            sub (object b) { b.addHeaders(0, compression, 4, 1); });
+    }
+    # each record has 1043 bytes, one more for its length, and 256 for the objects of the record
+    foreach int limit in ((2600, 2599)) {
+        test(sprintf("headers-poll-%s-%d", compression, limit), 1, "max.record.bytes=2000;max.poll.bytes=" + limit, 2,
+            sub (object b) { b.addHeaders(0, compression, 4, 2); });
+    }
+}
+
+# the size that a snappy block states; the limit is the larger one of the two options
+foreach string form in (("plain", "stream", "second")) {
+    foreach int magic in (xrange(3)) {
+        foreach int size in ((5000, 5001)) {
+            test(sprintf("snappy-%s-%d-%d", form, magic, size), 1, "max.record.bytes=1000;max.poll.bytes=5000", 1,
+                sub (object b) { b.addSnappyBlock(0, magic, form, size); });
+        }
+    }
+    test("snappy-record-" + form, 1, "max.record.bytes=5000;max.poll.bytes=1000", 1,
+        sub (object b) { b.addSnappyBlock(0, 2, form, 5001); });
+}
 
 # control records of transactions
 const Committed = "isolation.level=read_committed;max.record.bytes=1000";

@@ -8,17 +8,25 @@
 `kafka-clients-4.3.2-qore.patch` limits how much the client reads into memory.
 
 - Two options of the consumer, `max.record.bytes` and `max.poll.bytes` (64 MiB each by default, at least 1):
-  - `max.record.bytes` is the maximum size of a record after decompression. A larger record raises an exception before
-    the memory for it is allocated. The position of the consumer does not change, no record is skipped, and each further
-    poll raises the exception again.
+  - `max.record.bytes` is the maximum size of a record after decompression. 256 bytes are counted for the
+    objects of each header. A larger record raises an exception before the memory for it is allocated. The position of
+    the consumer does not change, no record is skipped, and each further poll raises the exception again.
     The client reads a batch from its start, also if the position is in the middle of it, so the limit is also for the
     records before the position: to read what follows a larger record in its batch, raise the limit.
-  - `max.poll.bytes` is the maximum size of the records of a poll. A record that does not fit is kept and returned
+  - `max.poll.bytes` is the maximum size of the records of a poll. 256 bytes are counted for the objects of each record
+    and each header, so that the number of records is limited as well. A record that does not fit is kept and returned
     first by the next poll. The first record of a poll is always returned.
 - `RecordSizeException`, a subclass of `InvalidRecordException` with the size and the limit, is the cause of the
   `KafkaException` that the consumer raises for a record.
 - A compressed batch of the old message formats 0 and 1 is read completely by the client, so the size of all of its
-  records is limited as well, by the larger one of the two options. 256 bytes are counted for the objects of each record.
+  records is limited as well, by the larger one of the two options. 256 bytes are counted for the objects of each
+  record.
+- A block of a batch compressed with snappy is decompressed as a whole. The size that the block states is compared with
+  the larger one of the two options before the memory is allocated (`SnappyBlockSizes`).
+- The other formats need no further limit. gzip is decompressed in small pieces and lz4 in blocks of at most 4 MiB.
+  zstd needs a window whose size depends on the compression level: at most 128 MiB, the default limit of the library
+  (`ZSTD_WINDOWLOG_LIMIT_DEFAULT`, 2^27 bytes), which is kept because producers can use every level. The memory is not
+  part of the Java heap.
 - The first record of a control batch is read with the limit of a record, and no other record is read to look for the
   end of an aborted transaction. A control batch without a record is no such end.
 - The size of a response is limited: for a consumer to the larger one of `fetch.max.bytes` and `max.record.bytes` plus
@@ -37,10 +45,11 @@ The share consumer (`KafkaShareConsumer`), which the module does not use, reads 
 needs Python 3.12 or later, `patch`, JDK 25 and network access (or the inputs in `--cache`). The script
 
 - downloads the release jar, its source jar and the SLF4J API, and checks their pinned SHA-256 hashes;
-- compiles the source files that the patch changes against the release jar without the patch, and stops unless each class
-  is equal to the one in the release jar, so that a replaced class has no other change than the patch;
+- compiles the source files that the patch changes against the release jar without the patch, and stops unless each
+  class is equal to the one in the release jar, so that a replaced class has no other change than the patch;
 - compiles them with the patch, and replaces the classes that differ;
-- adds `RecordSizeException.class` and `META-INF/QORE-MODIFICATIONS.txt`, and copies all other members unchanged.
+- adds `RecordSizeException.class`, `SnappyBlockSizes.class` and `META-INF/QORE-MODIFICATIONS.txt`, and copies all other
+  members unchanged.
 
 The result does not depend on the machine: the hash is the one in `qlib/java-provider-dependencies.sha256` and
 `debian/java-dependencies.json`. After a change of the patch, update both, and regenerate the RPM vendor component pins

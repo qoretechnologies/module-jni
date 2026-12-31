@@ -232,27 +232,38 @@ class QoreKafkaConsumer {
         return recordSizeError;
     }
 
+    /** Returns the description of a record that was refused because of its size
+
+        This method raises no exception, so that the original error stays.
+
+        @return the description, or null if the error has another reason or if the description cannot be made
+     */
     private Hash getRecordSizeError(Throwable e) {
-        RecordSizeException size = null;
-        Throwable cause = e;
-        // a limit, as causes can be circular
-        for (int i = 0; cause != null && size == null && i < 10; ++i, cause = cause.getCause()) {
-            if (cause instanceof RecordSizeException) {
-                size = (RecordSizeException)cause;
+        try {
+            RecordSizeException size = null;
+            Throwable cause = e;
+            // a limit, as causes can be circular
+            for (int i = 0; cause != null && size == null && i < 10; ++i, cause = cause.getCause()) {
+                if (cause instanceof RecordSizeException) {
+                    size = (RecordSizeException)cause;
+                }
             }
-        }
-        TopicPartition tp = size == null ? null : getErrorPartition(e.getMessage());
-        if (tp == null) {
+            TopicPartition tp = size == null ? null : getErrorPartition(e.getMessage());
+            if (tp == null) {
+                return null;
+            }
+            Hash rv = new Hash();
+            rv.put("topic", tp.topic());
+            rv.put("partition", tp.partition());
+            // the position is known, as records were fetched from it
+            rv.put("offset", cons.position(tp, Duration.ZERO));
+            rv.put("size", size.size());
+            rv.put("limit", size.limit());
+            return rv;
+        } catch (Throwable t) {
+            // the original error is more important than its description
             return null;
         }
-        Hash rv = new Hash();
-        rv.put("topic", tp.topic());
-        rv.put("partition", tp.partition());
-        // the position is known, as records were fetched from it
-        rv.put("offset", cons.position(tp, Duration.ZERO));
-        rv.put("size", size.size());
-        rv.put("limit", size.limit());
-        return rv;
     }
 
     /** Returns the partition that the message of the client names for a record that cannot be read, or null

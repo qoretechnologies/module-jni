@@ -192,8 +192,8 @@
           "message": "Maksymalne opóźnienie w milisekundach między wywołaniami poll()"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
-          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "Maksymalny rozmiar w bajtach, po dekompresji, rekordów, które jedno odpytanie wczytuje do pamięci; dalsze rekordy odczytuje następne odpytanie, a pierwszy rekord odpytania jest odczytywany zawsze.\n\nWartością domyślną jest wartość `max.record.bytes`; maksimum wynosi 1 GiB lub 64 MiB dla kodu w piaskownicy"
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory, with 256 bytes for each record and each header; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Maksymalny rozmiar w bajtach, po dekompresji, rekordów, które jedno odpytanie wczytuje do pamięci, z doliczeniem 256 bajtów za każdy rekord i każdy nagłówek; dalsze rekordy odczytuje następne odpytanie, a pierwszy rekord odpytania jest odczytywany zawsze.\n\nWartością domyślną jest wartość `max.record.bytes`; maksimum wynosi 1 GiB lub 64 MiB dla kodu w piaskownicy"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
           "source": "Max Poll Bytes",
@@ -204,8 +204,8 @@
           "message": "Maksymalny rozmiar w bajtach rekordów odczytywanych przez jedno odpytanie"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
-          "source": "The maximum size in bytes of a record, after decompression; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "Maksymalny rozmiar rekordu w bajtach po dekompresji; większy rekord zatrzymuje konsumenta na tym rekordzie i żaden rekord nie jest pomijany.\n\nMaksimum wynosi 1 GiB lub 64 MiB dla kodu w piaskownicy"
+          "source": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Maksymalny rozmiar rekordu w bajtach po dekompresji, z doliczeniem 256 bajtów za każdy jego nagłówek; większy rekord zatrzymuje konsumenta na tym rekordzie i żaden rekord nie jest pomijany.\n\nMaksimum wynosi 1 GiB lub 64 MiB dla kodu w piaskownicy"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
           "source": "Max Record Bytes",

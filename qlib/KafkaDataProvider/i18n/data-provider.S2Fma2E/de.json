@@ -192,8 +192,8 @@
           "message": "Die maximale Verzögerung in Millisekunden zwischen Aufrufen von poll()"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
-          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "Die maximale Größe der Datensätze in Bytes nach dem Entpacken, die ein einzelner Poll in den Speicher liest; weitere Datensätze liest der nächste Poll, und der erste Datensatz eines Polls wird immer gelesen.\n\nDer Standardwert ist der Wert von `max.record.bytes`; das Maximum ist 1 GiB, oder 64 MiB für Code in einer Sandbox"
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory, with 256 bytes for each record and each header; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Die maximale Größe der Datensätze in Bytes nach dem Entpacken, die ein einzelner Poll in den Speicher liest, mit 256 Bytes für jeden Datensatz und jeden Header; weitere Datensätze liest der nächste Poll, und der erste Datensatz eines Polls wird immer gelesen.\n\nDer Standardwert ist der Wert von `max.record.bytes`; das Maximum ist 1 GiB, oder 64 MiB für Code in einer Sandbox"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
           "source": "Max Poll Bytes",
@@ -204,8 +204,8 @@
           "message": "Die maximale Größe der Datensätze in Bytes, die ein einzelner Poll liest"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
-          "source": "The maximum size in bytes of a record, after decompression; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "Die maximale Größe eines Datensatzes in Bytes nach dem Entpacken; ein größerer Datensatz hält den Consumer bei diesem Datensatz an, und kein Datensatz wird übersprungen.\n\nDas Maximum ist 1 GiB, oder 64 MiB für Code in einer Sandbox"
+          "source": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "Die maximale Größe eines Datensatzes in Bytes nach dem Entpacken, mit 256 Bytes für jeden seiner Header; ein größerer Datensatz hält den Consumer bei diesem Datensatz an, und kein Datensatz wird übersprungen.\n\nDas Maximum ist 1 GiB, oder 64 MiB für Code in einer Sandbox"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
           "source": "Max Record Bytes",

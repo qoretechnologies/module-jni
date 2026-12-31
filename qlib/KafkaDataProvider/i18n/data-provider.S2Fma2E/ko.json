@@ -192,8 +192,8 @@
           "message": "poll() 호출 사이의 최대 지연 시간(밀리초 단위)"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
-          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "한 번의 폴링으로 메모리에 읽어 들이는 레코드의 압축을 푼 최대 크기(바이트)입니다. 나머지 레코드는 다음 폴링에서 읽으며, 폴링의 첫 번째 레코드는 항상 읽습니다.\n\n기본값은 `max.record.bytes`의 값입니다. 최댓값은 1GiB이며, 샌드박스의 코드에서는 64MiB입니다"
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory, with 256 bytes for each record and each header; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "한 번의 폴링으로 메모리에 읽어 들이는 레코드의 압축을 푼 최대 크기(바이트)이며, 레코드와 헤더마다 256바이트를 더합니다. 나머지 레코드는 다음 폴링에서 읽으며, 폴링의 첫 번째 레코드는 항상 읽습니다.\n\n기본값은 `max.record.bytes`의 값입니다. 최댓값은 1GiB이며, 샌드박스의 코드에서는 64MiB입니다"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
           "source": "Max Poll Bytes",
@@ -204,8 +204,8 @@
           "message": "한 번의 폴링으로 읽는 레코드의 최대 크기(바이트)"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
-          "source": "The maximum size in bytes of a record, after decompression; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "압축을 푼 레코드의 최대 크기(바이트)입니다. 더 큰 레코드가 있으면 컨슈머가 그 레코드에서 중지되며, 건너뛰는 레코드는 없습니다.\n\n최댓값은 1GiB이며, 샌드박스의 코드에서는 64MiB입니다"
+          "source": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "압축을 푼 레코드의 최대 크기(바이트)이며, 헤더마다 256바이트를 더합니다. 더 큰 레코드가 있으면 컨슈머가 그 레코드에서 중지되며, 건너뛰는 레코드는 없습니다.\n\n최댓값은 1GiB이며, 샌드박스의 코드에서는 64MiB입니다"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
           "source": "Max Record Bytes",

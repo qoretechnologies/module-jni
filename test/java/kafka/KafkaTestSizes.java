@@ -95,6 +95,16 @@ public class KafkaTestSizes {
         return String.join("|", polls) + error;
     }
 
+    /** Polls until the given number of records was returned and returns the number of records of each poll */
+    public static String count(int port, String topic, String options, int records) {
+        String rv = read(port, topic, 1, options, records);
+        List<String> list = new ArrayList<>();
+        for (String poll : rv.split("\\|")) {
+            list.add(poll.startsWith("!") ? poll : String.valueOf(poll.split(",").length));
+        }
+        return String.join(",", list);
+    }
+
     private static String toString(ConsumerRecords<String, String> recs) {
         List<String> list = new ArrayList<>();
         for (ConsumerRecord<String, String> rec : recs) {
@@ -122,7 +132,7 @@ public class KafkaTestSizes {
         The partition 0 has five records with 400 bytes, and two of them fit in a poll.
      */
     public static String keep(int port, String topic) {
-        String options = "max.record.bytes=1000;max.poll.bytes=1000";
+        String options = "max.record.bytes=1000;max.poll.bytes=1400";
         try (KafkaConsumer<String, String> c = getConsumer(port, topic, 1, options)) {
             TopicPartition tp = new TopicPartition(topic, 0);
             StringBuilder sb = new StringBuilder(read(c, topic, 1));

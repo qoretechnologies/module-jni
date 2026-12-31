@@ -27,6 +27,8 @@ class JniKafkaSizeLimitsTest inherits QUnit::Test {
         addTestCase("size of a record", \recordTest());
         addTestCase("size of a batch of an old format", \batchTest());
         addTestCase("size of the records of a poll", \pollTest());
+        addTestCase("headers of a record", \headerTest());
+        addTestCase("size of a snappy block", \snappyTest());
         addTestCase("control records", \controlTest());
         addTestCase("size of a response", \responseTest());
         addTestCase("data provider", \providerTest());
@@ -53,6 +55,8 @@ class JniKafkaSizeLimitsTest inherits QUnit::Test {
             "1-none": BeforeLarge,
             "0-gzip": NothingReturned,
             "1-gzip": NothingReturned,
+            "0-snappy": NothingReturned,
+            "1-snappy": NothingReturned,
         }.pairIterator();
     }
 
@@ -75,6 +79,9 @@ class JniKafkaSizeLimitsTest inherits QUnit::Test {
         assertEq("0@0:400,0@1:400|0@2:400,0@3:400|0@4:400", res.poll);
         # the first record of a poll is always returned
         assertEq("0@0:400|0@1:20|0@2:400", res."poll-first");
+        # the objects of small records count as well
+        assertEq("10,10", res."poll-small-2640");
+        assertEq("9,9,2", res."poll-small-2639");
         # all partitions together
         list<string> polls = res."poll-partitions".split("|");
         list<string> records = ();
@@ -86,6 +93,29 @@ class JniKafkaSizeLimitsTest inherits QUnit::Test {
         assertEq(("0@0:400", "0@1:400", "1@0:400", "1@1:400", "2@0:400", "2@1:400"), sort(records));
         # the record that did not fit is returned after a pause, and not after a change of the position
         assertEq("0@0:400,0@1:400 paused  resumed 0@2:400,0@3:400 back 0@1:400,0@2:400 forward 0@4:400", res.keep);
+    }
+
+    headerTest() {
+        foreach string compression in (("none", "gzip")) {
+            assertEq("0@0:1", res{"headers-" + compression + "-1043"}, compression);
+            assertEq("!size 1043 limit 1042 position 0 again", res{"headers-" + compression + "-1042"}, compression);
+            # in the size of the records of a poll, too
+            assertEq("0@0:1,0@1:1", res{"headers-poll-" + compression + "-2600"}, compression);
+            assertEq("0@0:1|0@1:1", res{"headers-poll-" + compression + "-2599"}, compression);
+        }
+    }
+
+    snappyTest() {
+        foreach string form in (("plain", "stream", "second")) {
+            foreach int magic in (xrange(3)) {
+                string label = sprintf("snappy-%s-%d-", form, magic);
+                assertEq("!size 5001 limit 5000 position 0 again", res{label + "5001"}, label);
+                # with the maximum size, the block is decompressed, and its data are refused
+                assertRegex("^!org\\.apache\\.kafka\\.common\\.KafkaException: .* position 0 again$",
+                    res{label + "5000"}, label);
+            }
+            assertEq("!size 5001 limit 5000 position 0 again", res{"snappy-record-" + form}, form);
+        }
     }
 
     controlTest() {

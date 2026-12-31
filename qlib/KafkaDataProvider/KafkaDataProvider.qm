@@ -177,10 +177,11 @@ module KafkaDataProvider {
 /** @page kafkadataproviderreleasenotes KafkaDataProvider Release Notes
 
     @section kafkadataprovider_v2_6 KafkaDataProvider v2.6
-    - the size of a record and of a poll is limited: the new options \c max.record.bytes (64 MiB by default) and
-      \c max.poll.bytes of a @ref KafkaDataProvider::KafkaConsumerDataProvider "KafkaConsumerDataProvider"; a consumer
-      stops at a larger record with a \c KAFKA-RECORD-SIZE-ERROR and skips no record (see
-      @ref kafkaconsumerdataprovider_size "size limits")
+    - <b>Behavior change</b>: the size of a record and of a poll is limited: the new options \c max.record.bytes
+      (64 MiB by default) and \c max.poll.bytes of a
+      @ref KafkaDataProvider::KafkaConsumerDataProvider "KafkaConsumerDataProvider"; a consumer stops at a larger record
+      with a \c KAFKA-RECORD-SIZE-ERROR and skips no record (see @ref kafkaconsumerdataprovider_size "size limits"); to
+      read records above 64 MiB, set a larger value
     - the size of a response of a broker is limited as well: for a consumer to 50 MiB, or to
       \c max.record.bytes if it is larger, plus 1 MiB, and for a producer to 65 MiB
     - the module uses the Kafka client 4.3.2 with a patch for these limits (\c kafka-clients-4.3.2-qore1.jar); the patch

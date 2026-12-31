@@ -192,8 +192,8 @@
           "message": "Le délai maximum en millisecondes entre les invocations de poll()"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.desc": {
-          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "La taille maximale en octets, après décompression, des enregistrements qu'un seul poll lit en mémoire ; les autres enregistrements sont lus par le poll suivant, et le premier enregistrement d'un poll est toujours lu.\n\nLa valeur par défaut est celle de `max.record.bytes` ; le maximum est de 1 Gio, ou de 64 Mio pour du code dans un bac à sable"
+          "source": "The maximum size in bytes, after decompression, of the records that a single poll reads into memory, with 256 bytes for each record and each header; further records are read by the next poll, and the first record of a poll is always read.\n\nThe default is the value of `max.record.bytes`; the maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "La taille maximale en octets, après décompression, des enregistrements qu'un seul poll lit en mémoire, avec 256 octets pour chaque enregistrement et chaque en-tête ; les autres enregistrements sont lus par le poll suivant, et le premier enregistrement d'un poll est toujours lu.\n\nLa valeur par défaut est celle de `max.record.bytes` ; le maximum est de 1 Gio, ou de 64 Mio pour du code dans un bac à sable"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnBvbGwuYnl0ZXM.display_name": {
           "source": "Max Poll Bytes",
@@ -204,8 +204,8 @@
           "message": "La taille maximale en octets des enregistrements lus par un seul poll"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.desc": {
-          "source": "The maximum size in bytes of a record, after decompression; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
-          "message": "La taille maximale d'un enregistrement en octets après décompression ; un enregistrement plus grand arrête le consommateur à cet enregistrement, et aucun enregistrement n'est ignoré.\n\nLe maximum est de 1 Gio, ou de 64 Mio pour du code dans un bac à sable"
+          "source": "The maximum size in bytes of a record, after decompression, with 256 bytes for each of its headers; a larger record stops the consumer at this record, and no record is skipped.\n\nThe maximum is 1 GiB, or 64 MiB for code in a sandbox",
+          "message": "La taille maximale d'un enregistrement en octets après décompression, avec 256 octets pour chacun de ses en-têtes ; un enregistrement plus grand arrête le consommateur à cet enregistrement, et aucun enregistrement n'est ignoré.\n\nLe maximum est de 1 Gio, ou de 64 Mio pour du code dans un bac à sable"
         },
         "app.S2Fma2E.action.bXNnLXJlY2VpdmVk.option.bWF4LnJlY29yZC5ieXRlcw.display_name": {
           "source": "Max Record Bytes",
