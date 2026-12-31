@@ -743,6 +743,13 @@ module ExcelDataProvider {
       given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
       record; rows written with the \c streaming option are not counted
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - a record that cannot be written leaves nothing in the workbook: a text that is longer than a cell can hold, or a
+      record with too many columns, is refused with an error that names the column before a row is made, also if the
+      record goes to several worksheets; before, an incomplete row stayed in the workbook
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - the first record is refused if it has no fields and there is no \c headers option, and the next record sets the
+      columns; before, it was accepted, and all later records failed
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section ExcelDataProvider_v1_8 ExcelDataProvider v1.8
     - a @ref ExcelDataProvider::ExcelWriteDataProvider "ExcelWriteDataProvider" writes its file or stream only with

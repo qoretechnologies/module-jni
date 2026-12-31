@@ -25,11 +25,14 @@
 #! the EmailDataProvider namespace. All classes used in the EmailDataProvider module should be inside this namespace
 public namespace EmailDataProvider {
 #! Provides a data provider for writing EML (RFC 822 / MIME) email files
-/** The file or stream is written only with commit() or
+/** An EML file holds one message, so one record can be created; a second one is refused, and the first message stays as
+    it is.  To write another message, create a new provider.
+
+    The file or stream is written only with commit() or
     @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()"; a provider that is released with records that
     were neither written nor given up with rollback() raises an exception
 
-    The records stay in memory until they are written or given up; trusted code can limit them with
+    The message stays in memory until it is written or given up; trusted code can limit what is kept with
     @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()".
 */
 public class EmlWriteDataProvider inherits DataProvider::AbstractDataProvider {
@@ -53,7 +56,7 @@ public class EmlWriteDataProvider inherits DataProvider::AbstractDataProvider {
                     "[FileLocationHandler::getOutputStreamForLocation()](https://qoretechnologies.com/"
                     "manual/qorus/current/qore/modules/FileLocationHandler/html/"
                     "class_file_location_handler_1_1_file_location_handler.html"
-                    "#a46f7e9cc0e76e0d7e30cae79513cd35)",
+                    "#a46f7e9cc0e76e0d7e30cae79513cd35); an EML file holds one message",
             },
             "stream": <DataProviderOptionInfo>{
                 "display_name": "EML Output Stream",
@@ -188,15 +191,26 @@ public class EmlWriteDataProvider inherits DataProvider::AbstractDataProvider {
         throw "EML-WRITE-ERROR", sprintf("a %s cannot be copied: its output has a single owner", self.className());
     }
 
-    #! Creates a single record in the data provider
+    #! Creates the message of the EML file
     /** @param rec the record to create; should contain email fields such as \c from, \c to,
         \c cc, \c bcc, \c subject, \c date, \c body_text, \c body_html, \c attachments,
         \c message_id, \c in_reply_to, \c reply_to, \c references
         @param create_options no options are currently supported
 
         @return the record created (echoes back the input)
+
+        @throw EML-WRITE-ERROR there is a message already, which stays as it is, or the message was already written or
+        given up
     */
     private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        if (!writer) {
+            throw "EML-WRITE-ERROR", "the message was already written or given up; create a new provider to write "
+                "another message";
+        }
+        if (created) {
+            throw "EML-WRITE-ERROR", "an EML file holds one message, and there is one already; create a new provider "
+                "to write another message";
+        }
         if (keep_limited) {
             keepValue("eml-write", rec);
             on_error cancelKeptRecord();

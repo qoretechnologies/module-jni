@@ -34,6 +34,11 @@
     - the write data providers for Avro, EML, Excel, ICS, ODP, ODS, ODT, PowerPoint, VCF and Word files, for
       spreadsheets and for JasperReports reports ask the object given with \c setKeepLimit() before they keep a
       record in memory (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - \c EmailDataProvider 1.4: a provider for an EML file takes one message and refuses a second one with
+      \c EML-WRITE-ERROR; before, the second message replaced the first one without an error
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - \c ExcelDataProvider 1.9: a record that cannot be written leaves no incomplete row in the workbook
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
     - Fixed: Java code that clears the class loader context of its thread and then calls
       @ref org.qore.jni.QoreJavaApi.initQore() gets the global Java context of the module also in a process that %Qore
       started; a Debug build of the module ended there with a failed assertion.  Java code that must not reach this

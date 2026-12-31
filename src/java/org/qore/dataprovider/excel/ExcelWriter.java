@@ -21,6 +21,7 @@
 
 package org.qore.dataprovider.excel;
 
+import org.apache.poi.ss.SpreadsheetVersion;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Row;
@@ -241,23 +242,32 @@ public class ExcelWriter implements Closeable {
                     ex);
             }
         }
+        // made here, not with the first row: a workbook can hold only a limited number of cell styles
+        for (SpreadsheetFormatCode code : codes.values()) {
+            getFormatStyle(code);
+        }
         state.columnFormats = codes;
     }
 
     /**
+     * Returns the cell style of a format code, which is made with the first call
+     */
+    private CellStyle getFormatStyle(SpreadsheetFormatCode code) {
+        CellStyle style = formatStyles.get(code.getCode());
+        if (style == null) {
+            style = workbook.createCellStyle();
+            style.setDataFormat(dataFormat.getFormat(code.getCode()));
+            formatStyles.put(code.getCode(), style);
+        }
+        return style;
+    }
+
+    /**
      * Resolves the format code and cell style of each column of a worksheet once its columns are known
-     *
-     * @throws IllegalArgumentException a column format names a column that is not written
      */
     private void resolveColumnStyles(SheetState state) {
         if (state.columnStyles != null) {
             return;
-        }
-        for (String column : state.columnFormats.keySet()) {
-            if (!state.headers.contains(column)) {
-                throw new IllegalArgumentException(String.format("a format is given for column \"%s\", which is not "
-                    + "one of the columns written: %s", column, state.headers));
-            }
         }
         SpreadsheetFormatCode[] codes = new SpreadsheetFormatCode[state.headers.size()];
         CellStyle[] styles = new CellStyle[state.headers.size()];
@@ -266,14 +276,8 @@ public class ExcelWriter implements Closeable {
             if (code == null) {
                 continue;
             }
-            CellStyle style = formatStyles.get(code.getCode());
-            if (style == null) {
-                style = workbook.createCellStyle();
-                style.setDataFormat(dataFormat.getFormat(code.getCode()));
-                formatStyles.put(code.getCode(), style);
-            }
             codes[i] = code;
-            styles[i] = style;
+            styles[i] = getFormatStyle(code);
         }
         state.columnCodes = codes;
         state.columnStyles = styles;
@@ -449,17 +453,15 @@ public class ExcelWriter implements Closeable {
      *
      * @param sheet the 0-based index of the worksheet
      * @param data the values of the row by column name
+     * @throws IllegalArgumentException the row cannot be written; the worksheet stays as it was, see
+     * {@link #checkRow(int, Hash)}
      */
     public void writeRow(int sheet, Hash data) {
         SheetState state = getSheet(sheet);
         // With no predefined headers, the first record's keys define the columns; they are taken before any row is
         // written, so the header row is always written first and no rows ever need to be shifted (SXSSF streaming
         // sheets cannot shift rows that were already flushed)
-        if (state.headers.isEmpty()) {
-            for (Object key : data.keySet()) {
-                state.headers.add(key.toString());
-            }
-        }
+        state.headers = checkRow(state, data);
         resolveColumnStyles(state);
         writeHeaders(state);
 
@@ -472,6 +474,90 @@ public class ExcelWriter implements Closeable {
                 cell.setCellStyle(state.columnStyles[i]);
             }
         }
+    }
+
+    /**
+     * Checks that a data row can be written to a worksheet; nothing is changed
+     *
+     * A record that is written to several worksheets is checked for all of them before the first row is written.
+     *
+     * @param sheet the 0-based index of the worksheet
+     * @param data the values of the row by column name
+     * @throws IllegalArgumentException the worksheet has no columns and the row has no values, a column format names a
+     * column that is not written, there are more columns or rows than a worksheet of the format can have, or a text is
+     * longer than a cell can hold; the message names the column, not the value
+     */
+    public void checkRow(int sheet, Hash data) {
+        checkRow(getSheet(sheet), data);
+    }
+
+    /**
+     * Checks that a data row can be written to a worksheet, before a row is made for it
+     *
+     * A row that is removed again would leave its texts in the workbook.
+     *
+     * @return the columns of the worksheet: those that are set, or the keys of the row
+     */
+    private ArrayList<String> checkRow(SheetState state, Hash data) {
+        SpreadsheetVersion version = workbook.getSpreadsheetVersion();
+        ArrayList<String> columns = state.headers;
+        if (columns.isEmpty()) {
+            columns = new ArrayList<String>();
+            for (Object key : data.keySet()) {
+                columns.add(key.toString());
+            }
+            if (columns.isEmpty()) {
+                throw new IllegalArgumentException("the first record of a worksheet without columns has no fields, so "
+                    + "there are no columns to write");
+            }
+        }
+        if (state.columnStyles == null) {
+            for (String column : state.columnFormats.keySet()) {
+                if (!columns.contains(column)) {
+                    throw new IllegalArgumentException(String.format("a format is given for column \"%s\", which is "
+                        + "not one of the columns written: %s", column, columns));
+                }
+            }
+            if (columns.size() > version.getMaxColumns()) {
+                throw new IllegalArgumentException(String.format("%d columns cannot be written; a worksheet of this "
+                    + "format has at most %d", columns.size(), version.getMaxColumns()));
+            }
+        }
+        boolean header = !state.headersWritten && state.writeHeaderRow;
+        if (state.rowOffset + state.currentRow + (header ? 1 : 0) >= version.getMaxRows()) {
+            throw new IllegalArgumentException(String.format("the worksheet is full; a worksheet of this format has at "
+                + "most %d rows", version.getMaxRows()));
+        }
+        for (String column : columns) {
+            if (header) {
+                checkText(version, "header", column, state.columnHeaders.getOrDefault(column, column));
+            }
+            Object value = data.get(column);
+            if (isText(value)) {
+                checkText(version, "value", column, value.toString());
+            }
+        }
+        return columns;
+    }
+
+    /**
+     * Checks that a cell can hold a text
+     */
+    private static void checkText(SpreadsheetVersion version, String what, String column, String text) {
+        if (text.length() > version.getMaxTextLength()) {
+            // a header can be the name of the column, which is then too long for the message
+            String name = column.length() > 100 ? column.substring(0, 100) + "..." : column;
+            throw new IllegalArgumentException(String.format("the %s of column \"%s\" has %d characters; a cell can "
+                + "hold at most %d", what, name, text.length(), version.getMaxTextLength()));
+        }
+    }
+
+    /**
+     * Returns true if a value is written as text; see {@link #setCellValue(Cell, Object)}
+     */
+    private static boolean isText(Object value) {
+        return value != null && !(value instanceof Boolean) && !(value instanceof Number)
+            && !(value instanceof ZonedDateTime) && !(value instanceof Date);
     }
 
     /**
@@ -501,6 +587,7 @@ public class ExcelWriter implements Closeable {
             cell.setCellValue((Date) value);
             cell.setCellStyle(dateStyle);
         } else {
+            // text, whose length was checked; see isText()
             cell.setCellValue(value.toString());
         }
     }

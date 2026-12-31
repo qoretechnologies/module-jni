@@ -386,11 +386,7 @@ public class OdsWriter implements Closeable {
         // With no predefined headers, the first record's keys define the columns; they are taken before any row is
         // written, so the header row is always written first and the first record never has to be copied down a row
         // (copying lost the value types of the first record, e.g. dates became strings)
-        if (state.headers.isEmpty()) {
-            for (Object key : data.keySet()) {
-                state.headers.add(key.toString());
-            }
-        }
+        state.headers = checkRow(state, data);
         resolveColumnStyles(state);
         writeHeaders(state);
 
@@ -405,6 +401,48 @@ public class OdsWriter implements Closeable {
             }
         }
         state.currentRow++;
+    }
+
+    /**
+     * Checks that a data row can be written to a sheet; nothing is changed
+     *
+     * A record that is written to several sheets is checked for all of them before the first row is written.
+     *
+     * @param sheet the 0-based index of the sheet
+     * @param data the values of the row by column name
+     * @throws IllegalArgumentException the sheet has no columns and the row has no values, or a column format names a
+     * column that is not written
+     */
+    public void checkRow(int sheet, Hash data) {
+        checkRow(getSheet(sheet), data);
+    }
+
+    /**
+     * Checks that a data row can be written to a sheet, before anything is written for it
+     *
+     * @return the columns of the sheet: those that are set, or the keys of the row
+     */
+    private static ArrayList<String> checkRow(SheetState state, Hash data) {
+        ArrayList<String> columns = state.headers;
+        if (columns.isEmpty()) {
+            columns = new ArrayList<String>();
+            for (Object key : data.keySet()) {
+                columns.add(key.toString());
+            }
+            if (columns.isEmpty()) {
+                throw new IllegalArgumentException("the first record of a worksheet without columns has no fields, so "
+                    + "there are no columns to write");
+            }
+        }
+        if (state.columnStyles == null) {
+            for (String column : state.columnFormats.keySet()) {
+                if (!columns.contains(column)) {
+                    throw new IllegalArgumentException(String.format("a format is given for column \"%s\", which is "
+                        + "not one of the columns written: %s", column, columns));
+                }
+            }
+        }
+        return columns;
     }
 
     /**
@@ -486,12 +524,6 @@ public class OdsWriter implements Closeable {
     private void resolveColumnStyles(SheetState state) {
         if (state.columnStyles != null) {
             return;
-        }
-        for (String column : state.columnFormats.keySet()) {
-            if (!state.headers.contains(column)) {
-                throw new IllegalArgumentException(String.format("a format is given for column \"%s\", which is not "
-                    + "one of the columns written: %s", column, state.headers));
-            }
         }
         SpreadsheetFormatCode[] codes = new SpreadsheetFormatCode[state.headers.size()];
         String[] styles = new String[state.headers.size()];

@@ -258,6 +258,7 @@ module EmailDataProvider {
             "display_name": "Write EML Email File",
             "short_desc": "Write an EML email message to a file location",
             "desc": "Writes an EML (RFC 822 / MIME) email message to a file path.\n\n"
+                "An EML file holds one message, so only one record can be written; a second record is refused.\n\n"
                 "Each record written represents a single email message with the following fields:\n"
                 "- `from`: the sender's email address\n"
                 "- `to`: list of To recipients\n"
@@ -293,6 +294,7 @@ module EmailDataProvider {
             "short_desc": "Create EML email data and return as binary",
             "desc": "Create EML (RFC 822 / MIME) email data in memory and return it as binary data; useful "
                 "for generating EML files without writing to disk.\n\n"
+                "An EML file holds one message, so only one record can be written; a second record is refused.\n\n"
                 "Each record written represents a single email message with the standard email fields "
                 "including `from`, `to`, `cc`, `bcc`, `subject`, `date`, `body_text`, `body_html`, "
                 "`attachments`, `message_id`, `in_reply_to`, `reply_to`, and `references`.\n\n"
@@ -402,6 +404,10 @@ module EmailDataProvider {
 
     @subsection EmailDataProvider_writing_eml Writing EML Files
 
+    An EML file holds one message: a provider takes one record, and a second one is refused with \c EML-WRITE-ERROR,
+    while the first message stays as it is.  To write another message, create a new provider for its
+    file.
+
     @code{.py}
     %requires EmailDataProvider
 
@@ -440,6 +446,8 @@ module EmailDataProvider {
     Common exceptions:
     - \c EML-READ-OPTION-ERROR: Invalid read options or option conflicts for EML provider
     - \c EML-WRITE-OPTION-ERROR: Invalid write options or option conflicts for EML provider
+    - \c EML-WRITE-ERROR: a second message for an EML file, or a message after the file was written or given up;
+      \c createRecord() raises it as \c CREATE-RECORD-ERROR
     - \c MSG-READ-OPTION-ERROR: Invalid read options or option conflicts for MSG provider
     - \c MBOX-READ-OPTION-ERROR: Invalid read options or option conflicts for MBOX provider
 
@@ -454,6 +462,10 @@ module EmailDataProvider {
     - @ref EmailDataProvider::EmlWriteDataProvider "EmlWriteDataProvider" asks the object
       given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
       record
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - <b>Behavior change</b>: an @ref EmailDataProvider::EmlWriteDataProvider "EmlWriteDataProvider" refuses a second
+      record with \c EML-WRITE-ERROR, as an EML file holds one message; before, a second message took the place of the
+      first one, which was lost without an error
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section EmailDataProvider_v1_3 EmailDataProvider Module Version 1.3

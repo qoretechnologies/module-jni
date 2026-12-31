@@ -822,14 +822,23 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
             map keepValue("excel-write", rec), targets;
         }
         hash<auto> row = getRow(rec);
+        list<string> columns = keys rec;
+        # a record that cannot be written to one of its worksheets is written to none
         foreach int i in (targets) {
             # the first record written to a worksheet without columns: its keys are the columns
             if (!sheets[i].columns) {
-                list<string> columns = keys rec;
                 checkColumns(sheets[i].column_opts, columns, sprintf("worksheet %y", sheets[i].name));
+            }
+            # writeRow() checks the row again, so the check is not needed for a single worksheet
+            if (targets.size() > 1) {
+                writer.checkRow(i, row);
+            }
+        }
+        foreach int i in (targets) {
+            writer.writeRow(i, row);
+            if (!sheets[i].columns) {
                 sheets[i].columns = columns;
             }
-            writer.writeRow(i, row);
             ++sheets[i].count;
         }
         ++created;

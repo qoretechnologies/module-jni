@@ -67,18 +67,19 @@ public class EmlWriter implements Closeable {
 
     /**
      * Writes an email message from a Hash record.
-     * EML is a single-message format; only one message can be written.
-     * Calling this method more than once replaces the previous message.
+     * An EML file holds one message, so a second one is refused.  If a message cannot be made, the writer stays empty.
      *
      * Expected keys: from, to, cc, bcc, subject, date, body_text, body_html,
      * attachments, message_id, in_reply_to, reply_to, references
      *
      * @param data the email data as a Hash
+     * @throws IllegalStateException there is a message already, which stays as it is
      * @throws Exception if there is an error creating the message
      */
     public void writeMessage(Hash data) throws Exception {
-        // EML is single-message format; replace any previous message
-        messages.clear();
+        if (!messages.isEmpty()) {
+            throw new IllegalStateException("an EML file holds one message, and there is one already");
+        }
         MimeMessage msg = new MimeMessage(session);
 
         // from

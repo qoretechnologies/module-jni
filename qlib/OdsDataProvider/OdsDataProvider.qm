@@ -548,6 +548,10 @@ module OdsDataProvider {
       given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
       record
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - the first record is refused if it has no fields and there is no \c headers option, and the next record sets the
+      columns; before, it was accepted, and all later records failed.  A record that goes to several worksheets is
+      written to none if one of them cannot take it
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section OdsDataProvider_v1_6 OdsDataProvider Module Version 1.6
     - a @ref OdsDataProvider::OdsWriteDataProvider "OdsWriteDataProvider" writes its file or stream only with

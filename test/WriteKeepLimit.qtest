@@ -74,8 +74,6 @@ public class WriteKeepLimitTest inherits QUnit::Test {
         #! The writers: the kind given to the limit, a record and the options
         const Writers = (
             {"kind": "avro-write", "rec": {"a": "x"}, "opts": {"schema": AvroSchema}},
-            {"kind": "eml-write", "rec": {"from": "a@example.com", "to": ("b@example.com",), "subject": "Hi",
-                "body_text": "Hello"}},
             {"kind": "excel-write", "rec": {"a": "x"}},
             {"kind": "ics-write", "rec": {"summary": "Meeting", "dtstart": 2026-01-01T10:00:00Z,
                 "dtend": 2026-01-01T11:00:00Z}},
@@ -103,6 +101,10 @@ public class WriteKeepLimitTest inherits QUnit::Test {
         addTestCase("jasperreports: the limit is asked and gets everything back", \jasperTest());
         addTestCase("rollback() and commit() give the records back", \endTest());
         addTestCase("a record that cannot be written is given back", \failedRecordTest());
+        addTestCase("a record that cannot be written leaves nothing in a workbook", \failedRowTest());
+        addTestCase("a record that one worksheet cannot take is written to none", \failedSheetsTest());
+        addTestCase("the first record sets the columns only if it is written", \firstRecordTest());
+        addTestCase("eml-write: a file holds one message", \emlTest());
         addTestCase("each worksheet of a record counts", \sheetsTest());
         addTestCase("rows in temporary files are not counted", \streamingTest());
         set_return_value(main());
@@ -238,6 +240,243 @@ public class WriteKeepLimitTest inherits QUnit::Test {
         avro.createRecord({"a": 1});
         assertThrows("CREATE-RECORD-ERROR", \avro.createRecord(), ({"a": "x"},));
         assertEq((2, 1, 10), (limit.asked, limit.count, limit.size));
+    }
+
+    #! Creates a record that is refused, and returns the description of the error
+    private string refused(AbstractDataProvider dp, hash<auto> rec, string label) {
+        try {
+            dp.createRecord(rec);
+        } catch (hash<ExceptionInfo> ex) {
+            assertEq("CREATE-RECORD-ERROR", ex.err, label);
+            return ex.desc;
+        }
+        fail(label + ": the record was accepted");
+        return "";
+    }
+
+    #! Returns the rows of a worksheet as lists of values, as they are in the file; numbers are returned as integers
+    private static list<auto> getRows(string kind, binary data, string sheet) {
+        AbstractDataProvider dp = kind == "ods-write"
+            ? new OdsWorksheetReadDataProvider({"data": data, "worksheet": sheet})
+            : new ExcelWorksheetReadDataProvider({"data": data, "worksheet": sheet});
+        list<auto> rows = map $1.values(), dp.searchRecords();
+        return map (map $1.typeCode() == NT_FLOAT ? $1.toInt() : $1, $1), rows;
+    }
+
+    failedRowTest() {
+        string text = strmul("x", 32768);
+        foreach hash<auto> opts in ({"format": "xlsx"}, {"format": "xls"}, {"streaming": True}) {
+            string label = opts.format ?? "streaming";
+            CountingLimit limit(100);
+            ExcelWriteDataProvider dp(opts);
+            dp.setKeepLimit(limit);
+            # a first record that is refused does not set the columns
+            string desc = refused(dp, {"b": "secret", "c": text}, label);
+            assertRegex("column \"c\" has 32768 characters.*at most 32767", desc, label);
+            assertFalse(desc =~ /secret|xxx/, label);
+            assertEq(0, limit.count, label);
+            dp.createRecord({"a": 1, "b": strmul("y", 32767)});
+            # neither does a later one leave a row
+            map refused(dp, {"a": $1, "b": text}, label), xrange(0, 5);
+            dp.createRecord({"a": 2, "b": "z"});
+            assertEq(opts.streaming ? 0 : 2, limit.count, label);
+            hash<auto> info = dp.finishCreate();
+            assertEq(2, info.record_count, label);
+            assertEq((("a", "b"), (1, strmul("y", 32767)), (2, "z")),
+                WriteKeepLimitTest::getRows("excel-write", info.data, "Sheet1"), label);
+            assertEq(0, limit.count, label);
+
+            # a header that is too long
+            dp = new ExcelWriteDataProvider(opts);
+            assertRegex("the header of column \"x{100}\\.\\.\\.\" has 32768 characters", refused(dp, {text: 1}, label),
+                label);
+            dp.createRecord({"a": 1});
+            assertEq((("a",), (1,)), WriteKeepLimitTest::getRows("excel-write", dp.getData(), "Sheet1"), label);
+            dp.rollback();
+
+            # more columns than the format has
+            int max = opts.format == "xls" ? 256 : 16384;
+            dp = new ExcelWriteDataProvider(opts);
+            hash<auto> wide = map {"c" + $1: $1}, xrange(0, max + 1);
+            assertEq(max + 1, wide.size());
+            assertRegex(sprintf("%d columns.*at most %d", max + 1, max), refused(dp, wide, label), label);
+            dp.createRecord({"a": 1});
+            assertEq((("a",), (1,)), WriteKeepLimitTest::getRows("excel-write", dp.getData(), "Sheet1"), label);
+            dp.rollback();
+        }
+
+        # more rows than the format has
+        CountingLimit limit(10);
+        ExcelWriteDataProvider dp({"format": "xls", "header_row": 65535});
+        dp.setKeepLimit(limit);
+        dp.createRecord({"a": 1});
+        map assertRegex("the worksheet is full.*at most 65536 rows", refused(dp, {"a": 2}, "rows")), xrange(0, 2);
+        assertEq(1, limit.count);
+        assertEq(1, dp.finishCreate().record_count);
+    }
+
+    failedSheetsTest() {
+        string text = strmul("x", 32768);
+        foreach hash<auto> w in (
+            {"kind": "excel-write"},
+            {"kind": "excel-write", "opts": {"format": "xls"}},
+            {"kind": "excel-write", "opts": {"streaming": True}},
+            {"kind": "ods-write"},
+        ) {
+            string label = sprintf("%s %y", w.kind, w.opts);
+            hash<auto> opts = {
+                "sheets": (
+                    {"worksheet": "One"},
+                    {"worksheet": "Two", "column_formats": {"b": "0.00"}},
+                ),
+                "route": "all",
+            } + w.opts;
+            CountingLimit limit(100);
+            AbstractDataProvider dp = WriteKeepLimitTest::getWriter(w.kind, opts);
+            dp.setKeepLimit(limit);
+            # the second worksheet cannot take the first record: it has no column "b"
+            assertRegex("Two", refused(dp, {"a": 1, "c": 1}, label), label);
+            assertEq(0, limit.count, label);
+            if (w.kind == "excel-write") {
+                refused(dp, {"b": 1, "c": text}, label);
+            }
+            dp.createRecord({"a": 1, "b": 2});
+            if (w.kind == "excel-write") {
+                refused(dp, {"a": text, "b": 2}, label);
+            }
+            dp.createRecord({"a": 3, "b": 4});
+            assertEq(w.opts.streaming ? 0 : 4, limit.count, label);
+            hash<auto> info = dp.finishCreate();
+            assertEq(2, info.record_count, label);
+            assertEq({"One": 2, "Two": 2}, info.sheet_counts, label);
+            foreach string sheet in ("One", "Two") {
+                assertEq((("a", "b"), (1, 2), (3, 4)), WriteKeepLimitTest::getRows(w.kind, info.data, sheet),
+                    label + " " + sheet);
+            }
+            assertEq(0, limit.count, label);
+
+            # the columns of one worksheet are set, those of the other are not
+            dp = WriteKeepLimitTest::getWriter(w.kind, {
+                "sheets": ({"worksheet": "One", "columns": ("a",)}, {"worksheet": "Two"}),
+                "route": "all",
+            } + w.opts);
+            assertRegex("has no fields", refused(dp, {}, label), label);
+            dp.createRecord({"a": 1});
+            info = dp.finishCreate();
+            assertEq({"One": 1, "Two": 1}, info.sheet_counts, label);
+            foreach string sheet in ("One", "Two") {
+                assertEq((("a",), (1,)), WriteKeepLimitTest::getRows(w.kind, info.data, sheet), label + " " + sheet);
+            }
+        }
+    }
+
+    firstRecordTest() {
+        foreach hash<auto> w in (
+            {"kind": "excel-write"},
+            {"kind": "excel-write", "opts": {"format": "xls"}},
+            {"kind": "excel-write", "opts": {"streaming": True}},
+            {"kind": "ods-write"},
+            {"kind": "spreadsheet-write"},
+            {"kind": "word-write", "opts": {"content_type": "table"}},
+            {"kind": "powerpoint-write", "opts": {"content_type": "table"}},
+            {"kind": "odt-write", "opts": {"content_type": "table"}},
+            {"kind": "odp-write", "opts": {"content_type": "table"}},
+        ) {
+            string label = sprintf("%s %y", w.kind, w.opts);
+            CountingLimit limit(100);
+            AbstractDataProvider dp = WriteKeepLimitTest::getWriter(w.kind, w.opts);
+            dp.setKeepLimit(limit);
+            assertRegex("the first record.*has no fields", refused(dp, {}, label), label);
+            assertEq(0, limit.count, label);
+            dp.createRecord({"a": "x"});
+            # a later record without fields is an empty row
+            dp.createRecord({});
+            hash<auto> info = dp.finishCreate();
+            assertEq(2, info.record_count, label);
+
+            # the document is as if the record had not been tried
+            AbstractDataProvider dp0 = WriteKeepLimitTest::getWriter(w.kind, w.opts);
+            dp0.createRecord({"a": "x"});
+            dp0.createRecord({});
+            assertEq(getText(w.kind, dp0.finishCreate().data), getText(w.kind, info.data), label);
+
+            # with headers, the first record can be empty
+            dp = WriteKeepLimitTest::getWriter(w.kind, w.opts + {"headers": ("a",)});
+            dp.createRecord({});
+            assertEq(1, dp.finishCreate().record_count, label);
+        }
+    }
+
+    #! Returns the content of a document that is compared
+    private static auto getText(string kind, binary data) {
+        switch (kind) {
+            case "word-write": return map $1, (new WordReadDataProvider({"data": data})).searchRecords();
+            case "powerpoint-write": return map $1, (new PowerPointReadDataProvider({"data": data})).searchRecords();
+            case "odt-write": return map $1, (new OdtReadDataProvider({"data": data})).searchRecords();
+            case "odp-write": return map $1, (new OdpReadDataProvider({"data": data})).searchRecords();
+            case "ods-write": return WriteKeepLimitTest::getRows(kind, data, "Sheet1");
+        }
+        return WriteKeepLimitTest::getRows("excel-write", data, "Sheet1");
+    }
+
+    #! An EML file holds one message: a second one is refused, and the first one stays
+    emlTest() {
+        hash<auto> rec = {"from": "a@example.com", "to": ("b@example.com",), "subject": "First", "body_text": "Hello"};
+        CountingLimit limit(5);
+        EmlWriteDataProvider dp();
+        dp.setKeepLimit(limit);
+        # a message that cannot be made leaves the provider empty and usable
+        refused(dp, rec + {"from": "a b@@example.com"}, "bad address");
+        assertEq((0, 0), (limit.count, limit.size));
+        assertEq(0, dp.getCreatedCount());
+        dp.createRecord(rec);
+        assertEq((1, 10, "eml-write"), (limit.count, limit.size, limit.kind));
+        binary data = dp.getData();
+        int asked = limit.asked;
+        map assertRegex("EML-WRITE-ERROR.*holds one message", refused(dp, rec + {"subject": "Second"}, "second")),
+            xrange(0, 2);
+        # the limit is not asked for a message that is not taken
+        assertEq((asked, 1, 10), (limit.asked, limit.count, limit.size));
+        hash<auto> info = dp.finishCreate();
+        assertEq(1, info.record_count);
+        assertEq(data, info.data);
+        assertRegex("Subject: First", info.data.toString());
+        assertEq((0, 0), (limit.count, limit.size));
+        assertRegex("EML-WRITE-ERROR.*create a new provider", refused(dp, rec, "after the file"));
+
+        # the limit refuses the message
+        limit = new CountingLimit(0);
+        dp = new EmlWriteDataProvider();
+        dp.setKeepLimit(limit);
+        assertRegex("TEST-LIMIT", refused(dp, rec, "limit"));
+        assertEq(0, limit.count);
+
+        # without a limit
+        string path = tmp.path + DirSep + "one.eml";
+        dp = new EmlWriteDataProvider({"path": path});
+        dp.createRecord(rec);
+        assertRegex("holds one message", refused(dp, rec + {"subject": "Second"}, "second"));
+        dp.commit();
+        assertRegex("Subject: First", ReadOnlyFile::readTextFile(path));
+        assertRegex("create a new provider", refused(dp, rec, "after commit()"));
+        assertEq(1, dp.getCreatedCount());
+
+        # a provider that ends or is rolled back gives the message back
+        limit = new CountingLimit(5);
+        {
+            EmlWriteDataProvider dp1();
+            dp1.setKeepLimit(limit);
+            dp1.createRecord(rec);
+            assertEq(1, limit.count);
+        }
+        assertEq((0, 0), (limit.count, limit.size));
+        dp = new EmlWriteDataProvider({"path": tmp.path + DirSep + "none.eml"});
+        dp.setKeepLimit(limit);
+        dp.createRecord(rec);
+        dp.rollback();
+        assertEq((0, 0), (limit.count, limit.size));
+        assertFalse(is_file(tmp.path + DirSep + "none.eml"));
+        assertRegex("create a new provider", refused(dp, rec, "after rollback()"));
     }
 
     sheetsTest() {

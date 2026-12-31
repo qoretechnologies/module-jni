@@ -296,6 +296,12 @@ public class OdpWriter implements Closeable {
     }
 
     private void writeTableRow(Hash data) {
+        // checked before anything is made for the table
+        if (currentTable == null && headers.isEmpty() && data.keySet().isEmpty()) {
+            throw new IllegalArgumentException("the first record of a table without headers has no fields, so there "
+                + "are no columns to write");
+        }
+
         try {
             // Initialize table if needed
             if (currentTable == null) {

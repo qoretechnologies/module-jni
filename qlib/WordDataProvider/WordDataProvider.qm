@@ -415,6 +415,10 @@ module WordDataProvider {
       given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
       record
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - in the table mode, the first record is refused if it has no fields and there is no \c headers option, and the next
+      record sets the columns; before, it was accepted, and the values of later
+      records were not written
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section WordDataProvider_v1_4 WordDataProvider Module Version 1.4
     - a @ref WordDataProvider::WordWriteDataProvider "WordWriteDataProvider" writes its file or stream only with
