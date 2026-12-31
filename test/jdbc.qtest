@@ -1,4 +1,5 @@
 #!/usr/bin/env qore
+# test-parallel: serial - shared JDBC test database
 # Copyright (C) 2026 Qore Technologies, s.r.o.
 # SPDX-License-Identifier: MIT
 

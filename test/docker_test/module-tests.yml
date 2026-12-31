@@ -112,6 +112,7 @@ tree-already-tested:
     - if: $CI_COMMIT_BRANCH == "develop" && $MODULE_PARENT_SOURCE == "push"
   script:
     - python3 -B -W error test/docker_test/test_squash_head.py
+    - python3 -B -W error test/docker_test/test_run_qtests.py
     - python3 -B -W error test/docker_test/test_tree_already_tested.py
     # The squash-merge check uses the original event to distinguish a develop push from a manual run.
     - CI_PIPELINE_SOURCE="$MODULE_PARENT_SOURCE" sh test/docker_test/tree-already-tested.sh
