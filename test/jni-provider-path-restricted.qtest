@@ -1100,7 +1100,13 @@ class XJms inherits JmsConnection {
         try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
     }
 }
+class XOpcUa inherits OpcUaConnection {
+    static string f(OpcUaConnection c, hash<auto> h) {
+        try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
+    }
+}
 string sub mqtt_get_impl(object c, hash<auto> h) { return XMqtt::f(c, h); }
+string sub opcua_get_impl(object c, hash<auto> h) { return XOpcUa::f(c, h); }
 string sub jms_get_impl(object c, hash<auto> h) { return XJms::f(c, h); }
 ");
             string l = r.label + ": subclass: lent ";
@@ -1110,6 +1116,9 @@ string sub jms_get_impl(object c, hash<auto> h) { return XJms::f(c, h); }
             assertRegex(lentRefused("XMqtt", "getImpl", "MqttConnection"), p.callFunction("mqtt_get_impl",
                 new MqttConnection("c", "c", "mqtt://127.0.0.1:1"), {"ssl.keystore.location": ods}),
                 l + "mqtt getImpl() runtime options");
+            assertRegex(lentRefused("XOpcUa", "getImpl", "OpcUaConnection"), p.callFunction("opcua_get_impl",
+                new OpcUaConnection("c", "c", "opcua://127.0.0.1:1"), {"ssl.keystore.location": ods}),
+                l + "opcua getImpl() runtime options");
             assertRegex(lentRefused("XJms", "getImpl", "JmsConnection"), p.callFunction("jms_get_impl",
                 new JmsConnection("c", "c", "jms://x", {}, {"connection_factory_class": classOf("Refused")}),
                 {"provider_classpath": jarOf("Refused")}), l + "jms getImpl() runtime options");
