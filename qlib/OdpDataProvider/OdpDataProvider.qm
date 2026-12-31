@@ -27,7 +27,7 @@
 %modern
 
 # supports using the DataProvider module
-%requires(reexport) DataProvider >= 3.12
+%requires(reexport) DataProvider >= 3.74
 %requires DocumentInputLimits
 %requires FileLocationHandler >= 3.6
 %requires Util
@@ -66,7 +66,7 @@
 %module-cmd(jni) import org.qore.dataprovider.odp.OdpWriter
 
 module OdpDataProvider {
-    version = "1.4";
+    version = "1.5";
     desc = "user module providing a data provider API for reading and writing ODP presentations";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -444,6 +444,12 @@ OdpReadDataProvider dp("input.odp", {"max_size": 1024 * 1024, "max_uncompressed_
 */
 
 /** @page odpdataproviderreleasenotes OdpDataProvider Release Notes
+
+    @section OdpDataProvider_v1_5 OdpDataProvider Module Version 1.5
+    - @ref OdpDataProvider::OdpWriteDataProvider "OdpWriteDataProvider" asks the object
+      given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
+      record
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section OdpDataProvider_v1_4 OdpDataProvider Module Version 1.4
     - a @ref OdpDataProvider::OdpWriteDataProvider "OdpWriteDataProvider" writes its file or stream only with

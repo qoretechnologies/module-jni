@@ -1,0 +1,290 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%modern
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires QUnit
+%requires Util
+%requires DataProvider >= 3.74
+%requires FsUtil
+%requires jni
+%requires AvroDataProvider
+%requires EmailDataProvider
+%requires ExcelDataProvider
+%requires IcsDataProvider
+%requires JasperReportsDataProvider
+%requires OdpDataProvider
+%requires OdsDataProvider
+%requires OdtDataProvider
+%requires PowerPointDataProvider
+%requires SpreadsheetDataProvider
+%requires VcfDataProvider
+%requires WordDataProvider
+
+%exec-class WriteKeepLimitTest
+
+const AvroSchema = '{"type":"record","name":"Item","fields":[{"name":"a","type":"string"}]}';
+
+#! Counts the values that a provider keeps and refuses more than "max"
+class CountingLimit inherits DataProvider::AbstractDataKeepLimit {
+    public {
+        int max;
+        int asked = 0;
+        int count = 0;
+        int size = 0;
+        string kind = "";
+    }
+
+    constructor(int max) {
+        self.max = max;
+    }
+
+    int keep(string what, auto value) {
+        if (count >= max) {
+            throw "TEST-LIMIT", sprintf("no more than %d records", max);
+        }
+        kind = what;
+        ++asked;
+        ++count;
+        size += 10;
+        return 10;
+    }
+
+    int keepSize(string what, int bytes) {
+        throw "TEST-ERROR", "the writers keep records";
+    }
+
+    release(string what, int count, int size) {
+        self.count -= count;
+        self.size -= size;
+    }
+}
+
+#! The writers of the module ask the limit for the records that they keep in memory
+public class WriteKeepLimitTest inherits QUnit::Test {
+    private {
+        TmpDir tmp;
+
+        #! The writers: the kind given to the limit, a record and the options
+        const Writers = (
+            {"kind": "avro-write", "rec": {"a": "x"}, "opts": {"schema": AvroSchema}},
+            {"kind": "eml-write", "rec": {"from": "a@example.com", "to": ("b@example.com",), "subject": "Hi",
+                "body_text": "Hello"}},
+            {"kind": "excel-write", "rec": {"a": "x"}},
+            {"kind": "ics-write", "rec": {"summary": "Meeting", "dtstart": 2026-01-01T10:00:00Z,
+                "dtend": 2026-01-01T11:00:00Z}},
+            {"kind": "odp-write", "rec": {"title": "T", "body": "B"}},
+            {"kind": "odp-write", "rec": {"a": "x"}, "opts": {"content_type": "table"}},
+            {"kind": "ods-write", "rec": {"a": "x"}},
+            {"kind": "odt-write", "rec": {"text": "x"}},
+            {"kind": "odt-write", "rec": {"a": "x"}, "opts": {"content_type": "table"}},
+            {"kind": "powerpoint-write", "rec": {"title": "T", "body": "B"}},
+            {"kind": "powerpoint-write", "rec": {"a": "x"}, "opts": {"content_type": "table"}},
+            {"kind": "spreadsheet-write", "rec": {"a": "x"}},
+            {"kind": "spreadsheet-write", "rec": {"a": "x"}, "opts": {"format": "ods"}},
+            {"kind": "vcf-write", "rec": {"formatted_name": "Jane Doe", "given_name": "Jane", "family_name": "Doe"}},
+            {"kind": "word-write", "rec": {"text": "x"}},
+            {"kind": "word-write", "rec": {"a": "x"}, "opts": {"content_type": "table"}},
+        );
+    }
+
+    constructor() : Test("WriteKeepLimitTest", "1.0") {
+        foreach hash<auto> w in (Writers) {
+            string label = w.kind + (w.opts.content_type ? " " + w.opts.content_type : "")
+                + (w.opts.format ? " " + w.opts.format : "");
+            addTestCase(label + ": the limit is asked and gets everything back", \limitTest(), (w,));
+        }
+        addTestCase("jasperreports: the limit is asked and gets everything back", \jasperTest());
+        addTestCase("rollback() and commit() give the records back", \endTest());
+        addTestCase("a record that cannot be written is given back", \failedRecordTest());
+        addTestCase("each worksheet of a record counts", \sheetsTest());
+        addTestCase("rows in temporary files are not counted", \streamingTest());
+        set_return_value(main());
+    }
+
+    globalSetUp() {
+        tmp = new TmpDir();
+    }
+
+    private static AbstractDataProvider getWriter(string kind, *hash<auto> opts) {
+        switch (kind) {
+            case "avro-write": return new AvroWriteDataProvider(opts);
+            case "eml-write": return new EmlWriteDataProvider(opts);
+            case "excel-write": return new ExcelWriteDataProvider(opts);
+            case "ics-write": return new IcsWriteDataProvider(opts);
+            case "odp-write": return new OdpWriteDataProvider(opts);
+            case "ods-write": return new OdsWriteDataProvider(opts);
+            case "odt-write": return new OdtWriteDataProvider(opts);
+            case "powerpoint-write": return new PowerPointWriteDataProvider(opts);
+            case "spreadsheet-write": return new SpreadsheetWriteDataProvider(opts);
+            case "vcf-write": return new VcfWriteDataProvider(opts);
+            case "word-write": return new WordWriteDataProvider(opts);
+        }
+        throw "TEST-ERROR", kind;
+    }
+
+    #! Creates two records, and a third one that the limit refuses
+    private checkLimit(AbstractDataProvider dp, CountingLimit limit, string kind, hash<auto> rec) {
+        dp.setKeepLimit(limit);
+        dp.createRecord(rec);
+        dp.createRecord(rec);
+        assertEq((2, 20, kind), (limit.count, limit.size, limit.kind));
+        *hash<ExceptionInfo> err;
+        try {
+            dp.createRecord(rec);
+        } catch (hash<ExceptionInfo> ex) {
+            err = ex;
+        }
+        assertRegex("TEST-LIMIT", sprintf("%s: %s", err.err, err.desc));
+        # the refused record is not counted
+        assertEq((2, 20), (limit.count, limit.size));
+    }
+
+    limitTest(hash<auto> w) {
+        CountingLimit limit(2);
+        {
+            AbstractDataProvider dp = WriteKeepLimitTest::getWriter(w.kind, w.opts);
+            checkLimit(dp, limit, w.kind, w.rec);
+            *hash<auto> info = dp.finishCreate();
+            # the refused record is not in the output
+            assertEq(2, info.record_count);
+            assertGt(0, info.data.size());
+            # nothing is kept after the data were returned, while the provider lives
+            assertEq((0, 0), (limit.count, limit.size));
+        }
+        assertEq((0, 0), (limit.count, limit.size));
+
+        # a provider that ends without a call gives everything back
+        {
+            AbstractDataProvider dp = WriteKeepLimitTest::getWriter(w.kind, w.opts);
+            dp.setKeepLimit(limit);
+            dp.createRecord(w.rec);
+            assertEq((1, 10), (limit.count, limit.size));
+        }
+        assertEq((0, 0), (limit.count, limit.size));
+
+        # without a limit, nothing is asked
+        limit.asked = 0;
+        AbstractDataProvider dp = WriteKeepLimitTest::getWriter(w.kind, w.opts);
+        map dp.createRecord(w.rec), xrange(0, 3);
+        assertEq(3, dp.finishCreate().record_count);
+        assertEq(0, limit.asked);
+    }
+
+    jasperTest() {
+        string jrxml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<jasperReport name=\"T\" pageWidth=\"595\" pageHeight=\"842\" columnWidth=\"555\" leftMargin=\"20\" "
+            "rightMargin=\"20\" topMargin=\"20\" bottomMargin=\"20\">\n<field name=\"name\" "
+            "class=\"java.lang.String\"/>\n<detail><band height=\"20\"><element kind=\"textField\" x=\"0\" y=\"0\" "
+            "width=\"200\" height=\"20\"><expression><![CDATA[$F{name}]]></expression></element></band></detail>\n"
+            "</jasperReport>\n";
+        CountingLimit limit(2);
+        JasperReportsDataProvider dp({"template_data": binary(jrxml), "output_format": "csv"});
+        checkLimit(dp, limit, "jasperreports", {"name": "Alice"});
+        # the report can be made again until the provider is completed
+        assertEq(2, (dp.getData().toString() =~ x/(Alice)/g).size());
+        assertEq((2, 20), (limit.count, limit.size));
+        hash<auto> info = dp.finishCreate();
+        assertEq(2, info.record_count);
+        assertEq(2, (info.data.toString() =~ x/(Alice)/g).size());
+        assertEq((0, 0), (limit.count, limit.size));
+    }
+
+    endTest() {
+        CountingLimit limit(2);
+        foreach string ext in (("xlsx", "ods", "docx")) {
+            string kind = {"xlsx": "excel-write", "ods": "ods-write", "docx": "word-write"}{ext};
+            hash<auto> rec = {"a": "x", "text": "x"};
+            string path = tmp.path + DirSep + "out." + ext;
+            {
+                AbstractDataProvider dp = WriteKeepLimitTest::getWriter(kind, {"path": path});
+                dp.setKeepLimit(limit);
+                dp.createRecord(rec);
+                assertEq(1, limit.count, ext);
+                dp.rollback();
+                assertEq((0, 0), (limit.count, limit.size), ext);
+                assertFalse(is_file(path), ext);
+            }
+            AbstractDataProvider dp = WriteKeepLimitTest::getWriter(kind, {"path": path});
+            dp.setKeepLimit(limit);
+            dp.createRecord(rec);
+            assertEq(1, limit.count, ext);
+            dp.commit();
+            assertEq((0, 0), (limit.count, limit.size), ext);
+            assertTrue(is_file(path), ext);
+        }
+    }
+
+    #! The counts stay right when the writer refuses a record that the limit has accepted
+    failedRecordTest() {
+        CountingLimit limit(5);
+        SpreadsheetWriteDataProvider dp({"headers": ("a",)});
+        dp.setKeepLimit(limit);
+        dp.createRecord({"a": "x"});
+        assertThrows("CREATE-RECORD-ERROR", \dp.createRecord(), ({"b": "x"},));
+        assertEq((2, 1, 10), (limit.asked, limit.count, limit.size));
+
+        AvroWriteDataProvider avro({
+            "schema": '{"type":"record","name":"Item","fields":[{"name":"a","type":"int"}]}',
+        });
+        limit = new CountingLimit(5);
+        avro.setKeepLimit(limit);
+        avro.createRecord({"a": 1});
+        assertThrows("CREATE-RECORD-ERROR", \avro.createRecord(), ({"a": "x"},));
+        assertEq((2, 1, 10), (limit.asked, limit.count, limit.size));
+    }
+
+    sheetsTest() {
+        foreach string kind in (("excel-write", "ods-write")) {
+            hash<auto> opts = {
+                "sheets": ({"worksheet": "One", "when": "@a == 1"}, {"worksheet": "All"}),
+                "route": "all",
+            };
+            CountingLimit limit(3);
+            AbstractDataProvider dp = WriteKeepLimitTest::getWriter(kind, opts);
+            dp.setKeepLimit(limit);
+            # in both worksheets
+            dp.createRecord({"a": 1});
+            assertEq((2, 20), (limit.count, limit.size), kind);
+            # there is room for one of the two rows only: none is kept
+            assertThrows("CREATE-RECORD-ERROR", "TEST-LIMIT", \dp.createRecord(), ({"a": 1},));
+            assertEq((2, 20), (limit.count, limit.size), kind);
+            # in one worksheet
+            dp.createRecord({"a": 2});
+            assertEq((3, 30), (limit.count, limit.size), kind);
+            assertEq({"One": 1, "All": 2}, dp.finishCreate().sheet_counts, kind);
+            assertEq((0, 0), (limit.count, limit.size), kind);
+
+            # a record that is skipped is not kept
+            limit = new CountingLimit(0);
+            dp = WriteKeepLimitTest::getWriter(kind, {
+                "sheets": ({"worksheet": "One", "when": "@a == 1"},),
+                "unmatched": "skip",
+            });
+            dp.setKeepLimit(limit);
+            dp.createRecord({"a": 2});
+            assertEq(0, limit.asked, kind);
+        }
+    }
+
+    streamingTest() {
+        CountingLimit limit(0);
+        {
+            ExcelWriteDataProvider dp({"streaming": True});
+            dp.setKeepLimit(limit);
+            map dp.createRecord({"a": $1}), xrange(0, 3);
+            assertEq(3, dp.finishCreate().record_count);
+        }
+        assertEq(0, limit.asked);
+        # the option applies only to xlsx
+        ExcelWriteDataProvider dp({"streaming": True, "format": "xls"});
+        dp.setKeepLimit(limit);
+        assertThrows("CREATE-RECORD-ERROR", "TEST-LIMIT", \dp.createRecord(), ({"a": 1},));
+    }
+}

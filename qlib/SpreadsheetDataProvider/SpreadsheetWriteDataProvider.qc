@@ -30,6 +30,9 @@ public namespace SpreadsheetDataProvider {
     records written (@ref DataProvider::GeneratedDataInfo "GeneratedDataInfo").  See
     @ref spreadsheetdataprovider_writing.
 
+    The data of the records stay in memory until the spreadsheet is written; trusted code can limit them with
+    @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()".
+
     @par Example
     @code{.py}
 SpreadsheetWriteDataProvider dp({"format": "xlsx", "worksheet": "Prices"});
@@ -287,6 +290,18 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
     */
     private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
         checkWriter();
+        if (!keep_limited) {
+            return writeRecord(rec);
+        }
+        keepValue("spreadsheet-write", rec);
+        on_error cancelKeptRecord();
+        hash<auto> rv = writeRecord(rec);
+        acceptKeptRecord();
+        return rv;
+    }
+
+    #! Adds a record to the rows of the worksheet
+    private:internal hash<auto> writeRecord(hash<auto> rec) {
         if (!headers) {
             if (!rec) {
                 throw "SPREADSHEET-WRITE-ERROR", "the first record has no fields, so the worksheet has no columns";
@@ -513,6 +528,7 @@ public class SpreadsheetWriteDataProvider inherits DataProvider::AbstractDataPro
     # releases the writer
     private closeWriter() {
         if (writer) {
+            on_exit releaseAllKept();
             string w = remove writer;
             rows = ();
             bridge("close-writer", w);

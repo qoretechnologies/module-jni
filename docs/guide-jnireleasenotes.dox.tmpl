@@ -31,6 +31,9 @@
       a worksheet with many columns
       (<a href="https://github.com/qoretechnologies/qore/issues/10414">issue 10414</a>,
       <a href="https://github.com/qoretechnologies/qore/issues/10417">issue 10417</a>)
+    - the write data providers for Avro, EML, Excel, ICS, ODP, ODS, ODT, PowerPoint, VCF and Word files, for
+      spreadsheets and for JasperReports reports ask the object given with \c setKeepLimit() before they keep a
+      record in memory (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
     - Fixed: Java code that clears the class loader context of its thread and then calls
       @ref org.qore.jni.QoreJavaApi.initQore() gets the global Java context of the module also in a process that %Qore
       started; a Debug build of the module ended there with a failed assertion.  Java code that must not reach this

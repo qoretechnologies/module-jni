@@ -27,7 +27,7 @@
 %modern
 
 # supports using the DataProvider module
-%requires(reexport) DataProvider >= 3.12
+%requires(reexport) DataProvider >= 3.74
 %requires FileLocationHandler >= 3.13
 %requires Util
 %requires ValueMask
@@ -68,7 +68,7 @@
 %module-cmd(jni) import org.qore.dataprovider.ods.OdsWriter
 
 module OdsDataProvider {
-    version = "1.6";
+    version = "1.7";
     desc = "user module providing a data provider API for reading and writing ODS spreadsheets";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -542,6 +542,12 @@ module OdsDataProvider {
 */
 
 /** @page odsdataproviderreleasenotes OdsDataProvider Release Notes
+
+    @section OdsDataProvider_v1_7 OdsDataProvider Module Version 1.7
+    - @ref OdsDataProvider::OdsWriteDataProvider "OdsWriteDataProvider" asks the object
+      given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
+      record
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section OdsDataProvider_v1_6 OdsDataProvider Module Version 1.6
     - a @ref OdsDataProvider::OdsWriteDataProvider "OdsWriteDataProvider" writes its file or stream only with

@@ -28,6 +28,9 @@ public namespace VcfDataProvider {
 /** The file or stream is written only with commit() or
     @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()"; a provider that is released with records that
     were neither written nor given up with rollback() raises an exception
+
+    The records stay in memory until they are written or given up; trusted code can limit them with
+    @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()".
 */
 public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
     public {
@@ -194,7 +197,14 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
         @return the record created (echoes back the input)
     */
     private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
-        writer.writeContact(rec);
+        if (keep_limited) {
+            keepValue("vcf-write", rec);
+            on_error cancelKeptRecord();
+            writer.writeContact(rec);
+            acceptKeptRecord();
+        } else {
+            writer.writeContact(rec);
+        }
         ++created;
         output.recordCreated();
         return rec;
@@ -220,6 +230,8 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
         # taken out first: the writer is not used again if it cannot be closed, or if code of the output calls this
         # provider
         VcfWriter w = remove writer;
+        # after the writer is gone
+        on_exit releaseAllKept();
         on_exit {
             w.close();
             delete w;
@@ -234,6 +246,7 @@ public class VcfWriteDataProvider inherits DataProvider::AbstractDataProvider {
         output.setDone();
         if (writer) {
             # taken out first: the records are given up even if the writer cannot be closed
+            on_exit releaseAllKept();
             VcfWriter w = remove writer;
             w.close();
             delete w;

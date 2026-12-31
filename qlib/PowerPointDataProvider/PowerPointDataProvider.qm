@@ -27,7 +27,7 @@
 %modern
 
 # supports using the DataProvider module
-%requires(reexport) DataProvider >= 3.12
+%requires(reexport) DataProvider >= 3.74
 %requires FileLocationHandler >= 3.6
 %requires Util
 
@@ -53,7 +53,7 @@
 %module-cmd(jni) import org.qore.dataprovider.powerpoint.PowerPointWriter
 
 module PowerPointDataProvider {
-    version = "1.3";
+    version = "1.4";
     desc = "user module providing a data provider API for reading and writing PowerPoint presentations";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -346,6 +346,12 @@ module PowerPointDataProvider {
 */
 
 /** @page powerpointdataproviderreleasenotes PowerPointDataProvider Release Notes
+
+    @section PowerPointDataProvider_v1_4 PowerPointDataProvider Module Version 1.4
+    - @ref PowerPointDataProvider::PowerPointWriteDataProvider "PowerPointWriteDataProvider" asks the object
+      given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
+      record
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section PowerPointDataProvider_v1_3 PowerPointDataProvider Module Version 1.3
     - a @ref PowerPointDataProvider::PowerPointWriteDataProvider "PowerPointWriteDataProvider" writes its file or stream only with

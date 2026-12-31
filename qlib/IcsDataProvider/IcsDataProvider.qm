@@ -27,7 +27,7 @@
 %modern
 
 # supports using the DataProvider module
-%requires(reexport) DataProvider >= 3.12
+%requires(reexport) DataProvider >= 3.74
 %requires FileLocationHandler >= 3.6
 %requires Util
 
@@ -44,7 +44,7 @@
 %module-cmd(jni) import org.qore.dataprovider.ical.IcsWriter
 
 module IcsDataProvider {
-    version = "1.4";
+    version = "1.5";
     desc = "user module providing a data provider API for reading and writing iCalendar (ICS) files";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -261,6 +261,12 @@ module IcsDataProvider {
 */
 
 /** @page icsdataproviderreleasenotes IcsDataProvider Release Notes
+
+    @section IcsDataProvider_v1_5 IcsDataProvider Module Version 1.5
+    - @ref IcsDataProvider::IcsWriteDataProvider "IcsWriteDataProvider" asks the object
+      given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
+      record
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section IcsDataProvider_v1_4 IcsDataProvider Module Version 1.4
     - a calendar that defines a time zone with rules that the iCal4j library would leave out is refused; times in such a

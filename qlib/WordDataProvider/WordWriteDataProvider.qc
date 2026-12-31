@@ -28,6 +28,9 @@ public namespace WordDataProvider {
 /** The file or stream is written only with commit() or
     @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()"; a provider that is released with records that
     were neither written nor given up with rollback() raises an exception
+
+    The records stay in memory until they are written or given up; trusted code can limit them with
+    @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()".
 */
 public class WordWriteDataProvider inherits DataProvider::AbstractDataProvider {
     public {
@@ -235,15 +238,27 @@ public class WordWriteDataProvider inherits DataProvider::AbstractDataProvider {
         For table mode, the record should have key-value pairs matching the table columns.
     */
     private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        if (keep_limited) {
+            keepValue("word-write", rec);
+            on_error cancelKeptRecord();
+            writeRecord(rec);
+            acceptKeptRecord();
+        } else {
+            writeRecord(rec);
+        }
+        ++created;
+        output.recordCreated();
+        return rec;
+    }
+
+    #! Writes a record in the form of the content type
+    private:internal writeRecord(hash<auto> rec) {
         string content_type = opts.content_type ?? "paragraphs";
         if (content_type == "paragraphs") {
             writer.writeParagraph(rec.text ?? "", rec.style ?? "Normal");
         } else {
             writer.writeRow(rec);
         }
-        ++created;
-        output.recordCreated();
-        return rec;
     }
 
     #! Commits (writes) the Word file
@@ -266,6 +281,8 @@ public class WordWriteDataProvider inherits DataProvider::AbstractDataProvider {
         # taken out first: the writer is not used again if it cannot be closed, or if code of the output calls this
         # provider
         WordWriter w = remove writer;
+        # after the writer is gone
+        on_exit releaseAllKept();
         on_exit {
             w.close();
             delete w;
@@ -280,6 +297,7 @@ public class WordWriteDataProvider inherits DataProvider::AbstractDataProvider {
         output.setDone();
         if (writer) {
             # taken out first: the records are given up even if the writer cannot be closed
+            on_exit releaseAllKept();
             WordWriter w = remove writer;
             w.close();
             delete w;

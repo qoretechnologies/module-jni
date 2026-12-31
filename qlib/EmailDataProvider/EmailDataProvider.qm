@@ -27,7 +27,7 @@
 %modern
 
 # supports using the DataProvider module
-%requires(reexport) DataProvider >= 3.12
+%requires(reexport) DataProvider >= 3.74
 %requires FileLocationHandler >= 3.6
 %requires Util
 
@@ -63,7 +63,7 @@
 %module-cmd(jni) import org.qore.dataprovider.email.MboxIterator
 
 module EmailDataProvider {
-    version = "1.3";
+    version = "1.4";
     desc = "user module providing a data provider API for reading and writing email messages in EML, MSG, and MBOX formats";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -449,6 +449,12 @@ module EmailDataProvider {
 */
 
 /** @page emaildataproviderreleasenotes EmailDataProvider Release Notes
+
+    @section EmailDataProvider_v1_4 EmailDataProvider Module Version 1.4
+    - @ref EmailDataProvider::EmlWriteDataProvider "EmlWriteDataProvider" asks the object
+      given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
+      record
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section EmailDataProvider_v1_3 EmailDataProvider Module Version 1.3
     - a @ref EmailDataProvider::EmlWriteDataProvider "EmlWriteDataProvider" writes its file or stream only with
