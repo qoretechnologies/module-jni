@@ -396,11 +396,26 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
 
         @return the client, which is not connected
 
+        @throw APP-SANDBOX-ACCESS-DENIED the calling code is sandboxed
         @throw OPCUA-CONFIG-ERROR an option is missing for the security policy or the authentication type, or options
         contradict each other
         @throw OPCUA-TIMEOUT-ERROR the discovery of the server's endpoints did not complete by the deadline
     */
     static OpcUaClient getClient(hash<auto> copts, *LoggerInterface logger, *date deadline) {
+        # Java I/O that the sandbox does not control: sandboxed code is refused
+        DataProviderActionCatalog::checkSandboxAccess(OpcUaDataProvider::AppName);
+        return AbstractOpcUaDataProvider::getClientIntern(copts, logger, deadline);
+    }
+
+    #! Returns a client for the module's connections and data providers, which check their callers themselves
+    /** A data provider that the host lent to sandboxed code connects its client with the options of its creator
+    */
+    static OpcUaClient getClient(hash<auto> copts, *LoggerInterface logger, *date deadline, Priv::ModuleToken token) {
+        Priv::check_token(token);
+        return AbstractOpcUaDataProvider::getClientIntern(copts, logger, deadline);
+    }
+
+    static private:internal OpcUaClient getClientIntern(hash<auto> copts, *LoggerInterface logger, *date deadline) {
         if (!exists deadline) {
             deadline = now_us() + milliseconds(AbstractOpcUaDataProvider::getConnectTimeout(copts.connect_timeout));
         }

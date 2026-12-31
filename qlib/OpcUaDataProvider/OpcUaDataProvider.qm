@@ -639,6 +639,8 @@ OpcUaDataProvider opcua({
 /** @page opcuadataproviderreleasenotes OpcUaDataProvider Release Notes
 
     @section opcuadataproviderv1120 OpcUaDataProvider Module Version 1.12.0
+    - \c AbstractOpcUaDataProvider::getClient() refuses code in a sandbox that does not trust it with uncontrolled APIs
+      (\c APP-SANDBOX-ACCESS-DENIED), as \c OpcUaConnection::get() does
     - the client of a provider is disconnected, and a server is stopped, also when the last reference ends in code that
       the object was lent to and that a sandbox refuses uncontrolled APIs
     - the object that OpcUaConnection::get() returns disconnects the client that the connection made for it also if

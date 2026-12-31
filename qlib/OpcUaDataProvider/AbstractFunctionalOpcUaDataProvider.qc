@@ -998,7 +998,7 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     private connectClient(string operation) {
         int connect_timeout = getConnectTimeout(opcOpts().connect_timeout);
         date deadline = now_us() + milliseconds(connect_timeout);
-        OpcUaClient new_client = getClient(opcOpts(), logger, deadline);
+        OpcUaClient new_client = AbstractOpcUaDataProvider::getClient(opcOpts(), logger, deadline, Priv::Token);
         setOpcUaClientIntern(new_client, Priv::Token);
         try {
             # the errors of the connection can give the URL with its credentials (qore#9331)

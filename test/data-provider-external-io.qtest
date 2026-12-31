@@ -60,6 +60,7 @@ class DataProviderExternalIoTest inherits QUnit::Test {
             \constructorTest());
         addTestCase("a connection that trusted code created refuses a sandboxed caller its I/O",
             \trustedConnectionTest());
+        addTestCase("the calls that make a client refuse a sandboxed caller", \clientMakerTest());
         set_return_value(main());
     }
 
@@ -164,7 +165,7 @@ class DataProviderExternalIoTest inherits QUnit::Test {
                 int constructors
                     = (c.value =~ x/(\n[ \t]+(?:public[ \t]+|private[ \t]+|private:internal[ \t]+)?constructor\()/g)
                     .size();
-                int checks = (c.value =~ x/(\{\n[ \t]+#[^\n]*\n[ \t]+DataProviderActionCatalog::checkSandboxAccess\()/g)
+                int checks = (c.value =~ x/(constructor\((?:(?!\{\n).)*\{\n[ \t]+#[^\n]*\n[ \t]+DataProviderActionCatalog::checkSandboxAccess\()/gs)
                     .size();
                 assertTrue(constructors > 0, class_name + ": has constructors");
                 assertEq(constructors, checks, class_name + ": every constructor starts with the check");
@@ -243,6 +244,85 @@ class DataProviderExternalIoTest inherits QUnit::Test {
         # the connection classes of these modules; the other modules have none that the test can construct
         foreach string mod in ("JdbcDataProvider", "KafkaDataProvider", "MqttDataProvider") {
             assertTrue(checked{mod}.size() > 0, mod + ": a connection was checked");
+        }
+    }
+
+    #! Returns the public functions that make a client, and get() of two connections; no URL has a server
+    private static hash<string, code> getMakers() {
+        load_module("FlywayDataProvider");
+        load_module("JdbcDataProvider");
+        load_module("MqttDataProvider");
+        load_module("OpcUaDataProvider");
+        return {
+            "AbstractMqttDataProvider::getClient()": auto sub () {
+                return call_static_method("AbstractMqttDataProvider", "getClient", {"url": "tcp://127.0.0.1:1",
+                    "client_id": "c", "connect_timeout": 1, "keep_alive_interval": 1, "clean_start": True});
+            },
+            "AbstractOpcUaDataProvider::getClient()": auto sub () {
+                return call_static_method("AbstractOpcUaDataProvider", "getClient", {"url": "opc.tcp://127.0.0.1:1",
+                    "security_policy": "None", "auth_type": "Anonymous",
+                    "connect_timeout": 2000});
+            },
+            "FlywayConnection::get()": auto sub () {
+                return create_object("FlywayConnection", "c", "c", "flyway:jdbc:postgresql://127.0.0.1:1/x", {},
+                    {"user": "u", "password": "p"}).get();
+            },
+            "JdbcConnection::get()": auto sub () {
+                return create_object("JdbcConnection", "c", "c", "jdbc:postgresql://127.0.0.1:1/x", {},
+                    {"user": "u", "password": "p"}).get();
+            },
+        };
+    }
+
+    #! Returns the error of the call, or "made"
+    private static string getResult(code c) {
+        try {
+            c();
+        } catch (hash<ExceptionInfo> ex) {
+            return ex.err;
+        }
+        return "made";
+    }
+
+    clientMakerTest() {
+        hash<string, code> makers = getMakers();
+        hash<string, string> host = map {$1.key: getResult($1.value)}, makers.pairIterator();
+        # a client of the MQTT library does not connect when it is created; the others ask their server or driver first
+        assertEq({
+            "AbstractMqttDataProvider::getClient()": "made",
+            "AbstractOpcUaDataProvider::getClient()": "JNI-ERROR",
+            "FlywayConnection::get()": "JNI-ERROR",
+            "JdbcConnection::get()": "JNI-ERROR",
+        }, host);
+        # what the sandbox allows -> the error of each call, or no value for the result of the host's code
+        hash<string, hash<auto>> sandboxes = {
+            "without trust": {"fs": True, "net": True, "bind": True, "error": "APP-SANDBOX-ACCESS-DENIED"},
+            "trusted": {"trust": True, "fs": True, "net": True, "bind": True},
+            # the Java code applies no policy, so a policy that restricts anything refuses it also with the trust
+            "trusted, no network": {"trust": True, "fs": True, "bind": True, "error": "INVALID-FUNCTION-ACCESS"},
+            "trusted, one network denied": {"trust": True, "fs": True, "net": True, "bind": True,
+                "denied": "192.0.2.0/24", "error": "INVALID-FUNCTION-ACCESS"},
+            "trusted, no binds": {"trust": True, "fs": True, "net": True, "error": "INVALID-FUNCTION-ACCESS"},
+            "trusted, no file system": {"trust": True, "net": True, "bind": True, "error": "INVALID-FUNCTION-ACCESS"},
+        };
+        foreach hash<auto> s in (sandboxes.pairIterator()) {
+            SandboxManager sm();
+            sm.setFilesystemDefaultPolicy(s.value.fs ?? False);
+            sm.setNetworkDefaultPolicy(s.value.net ?? False);
+            sm.setNetworkBindDefaultPolicy(s.value.bind ?? False);
+            sm.setUncontrolledApiPolicy(s.value.trust ?? False);
+            if (s.value.denied) {
+                sm.addNetworkDeniedIPRange(s.value.denied);
+            }
+            Program p(PO_NEW_STYLE);
+            p.setSandboxManager(sm);
+            p.parse("auto sub through(code c) { return c(); }", "external-io-client-maker-callers");
+            foreach hash<auto> i in (makers.pairIterator()) {
+                code c = i.value;
+                assertEq(s.value.error ?? host{i.key}, p.callFunction("through", string sub () {
+                    return DataProviderExternalIoTest::getResult(c);
+                }), i.key + ": " + s.key);
+            }
         }
     }
 
