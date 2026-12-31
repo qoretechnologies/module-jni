@@ -31,7 +31,7 @@ import java.util.concurrent.ConcurrentHashMap;
     NativeCleanup replaces the Cleaner-based path with a direct
     PhantomReference + ReferenceQueue model:
 
-      - Each wrapper allocates a {@link Ref} pinning the (native ptr, kind)
+      - Each wrapper allocates a {@code Ref} pinning the (native ptr, kind)
         pair via a PhantomReference to the wrapper.
       - A dedicated C++ thread (spawned from Jvm::createVM in module-jni)
         blocks on queue.remove() and dispatches the native cleanup directly
@@ -39,13 +39,13 @@ import java.util.concurrent.ConcurrentHashMap;
         a JNI native-method invocation adapter, so it is immune to JIT
         codecache reorganisation and class-unloading-driven adapter eviction.
 
-    Wrapper classes obtain a Ref from {@link #register} and store it for the
+    Wrapper classes obtain a Ref from {@code register} and store it for the
     instance's lifetime.  Explicit teardown paths (e.g. QoreObjectBase.destroy)
-    call {@link #unregister} to clear the Ref so the C++ thread does not also
+    call {@code unregister} to clear the Ref so the C++ thread does not also
     fire on the same pointer.
 
     Shutdown: once native clients are quiescent, Jvm::destroyVM calls
-    {@link #shutdown} to close registration, snapshot all outstanding handles,
+    {@code shutdown} to close registration, snapshot all outstanding handles,
     and wake the C++ thread with a sentinel. After joining the thread, it
     claims and releases every remaining handle, including wrappers not yet
     collected by Java. Queue ordering and garbage collection are irrelevant.
@@ -239,7 +239,7 @@ public final class NativeCleanup {
     private static native boolean releaseWaitHookEnabled0();
 
     /** Sentinel kind used at shutdown to wake the C++ thread blocked on
-        queue.remove().  See {@link #shutdown}. */
+        queue.remove().  See {@code shutdown}. */
     public static final int KIND_SENTINEL = -1;
 
     /** Removes the opaque handle of an invocation handler's dispatcher. */
