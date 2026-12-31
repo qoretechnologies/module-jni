@@ -81,7 +81,11 @@ SimpleRefHolder<BinaryNode> Array::getBinary(Env& env, jarray array) {
     SimpleRefHolder<BinaryNode> rv(new BinaryNode);
 
     jsize size = env.getArrayLength(array);
-    rv->preallocate(size);
+    DBG_JNI_ALLOC_FAIL_POINT(BinaryArray);
+    // the binary value has no buffer to write to if the memory cannot be allocated
+    if (rv->preallocate(size)) {
+        throw std::bad_alloc();
+    }
 
     for (jsize i = 0; i < size; ++i) {
         jbyte byte = env.getByteArrayElement(static_cast<jbyteArray>(array), i);

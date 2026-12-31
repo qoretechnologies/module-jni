@@ -596,6 +596,8 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"object-set-private", DbgJniFailPoint::ObjectSetPrivate},
     {"class-namespace-add", DbgJniFailPoint::ClassNamespaceAdd},
     {"dropped-error-sink", DbgJniFailPoint::DroppedErrorSink},
+    {"binary-array", DbgJniFailPoint::BinaryArray},
+    {"cached-class", DbgJniFailPoint::CachedClass},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip, const char* then) {
@@ -731,7 +733,7 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
             "\"class-resolve-abstract\", \"class-publish-incomplete\", \"class-save\", \"version-string\", "
             "\"class-copy-import\", \"module-info\", \"wait-child-status\", \"init-namespace\", "
             "\"program-data-attach\", \"class-unusable-error\", \"object-set-private\", \"class-namespace-add\", "
-            "\"dropped-error-sink\""
+            "\"dropped-error-sink\", \"binary-array\", \"cached-class\""
 #ifdef QORE_JNI_PROGRAM_DATA_SINK
             ", \"program-release\" or \"program-copy-result\""
 #else

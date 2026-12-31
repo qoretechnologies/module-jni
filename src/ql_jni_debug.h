@@ -320,6 +320,10 @@ enum class DbgJniFailPoint {
     //! the sink that converts the error dropped when the partial class of a failed build cannot be published cannot
     //! be allocated (jni_log_dropped_error(); std::bad_alloc; qore#8872)
     DroppedErrorSink,
+    //! the buffer of the binary value for a Java byte array cannot be allocated (Array::getBinary(); std::bad_alloc)
+    BinaryArray,
+    //! the buffer for the byte code of a class embedded in the module cannot be allocated (std::bad_alloc)
+    CachedClass,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running

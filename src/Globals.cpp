@@ -2012,7 +2012,11 @@ static jbyteArray JNICALL qore_url_classloader_get_cached_class(JNIEnv* jenv, jc
 
     // decompress class data
     SimpleRefHolder<BinaryNode> b(new BinaryNode);
-    b->preallocate(i->second.len);
+    DBG_JNI_ALLOC_FAIL_POINT(CachedClass);
+    // the binary value has no buffer to write to if the memory cannot be allocated
+    if (b->preallocate(i->second.len)) {
+        throw std::bad_alloc();
+    }
     unsigned size = i->second.len;
     [[maybe_unused]] int rc = BZ2_bzBuffToBuffDecompress((char*)b->getPtr(), &size, (char*)i->second.byte_code,
         i->second.compressed_len, 0, 0);
