@@ -32,7 +32,8 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
     /** The clients connect to an OPC UA server
     */
     private final int getConnectionDomainsImpl() {
-        return DOM_NETWORK;
+        # the module also reads the key store and trust store files of the options
+        return DOM_NETWORK | DOM_FILESYSTEM;
     }
 
     #! Returns @ref True: the options of the connection and of its data providers name local files
@@ -125,7 +126,7 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
         OpcUaConnection src = cast<OpcUaConnection>(getLentDataProviderSource(constructor_options));
         return new OpcUaDataProvider(src.orig_opts - ("monitored_nodes", "publishing_interval",
             "sampling_interval", "queue_size", "discard_oldest") + {"url": src.real_url}
-            + constructor_options);
+            + constructor_options, Priv::Token);
     }
 
     #! Returns the string type for the first data provider type

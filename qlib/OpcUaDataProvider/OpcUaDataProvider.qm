@@ -641,6 +641,9 @@ OpcUaDataProvider opcua({
     @section opcuadataproviderv1120 OpcUaDataProvider Module Version 1.12.0
     - \c AbstractOpcUaDataProvider::getClient() refuses code in a sandbox that does not trust it with uncontrolled APIs
       (\c APP-SANDBOX-ACCESS-DENIED), as \c OpcUaConnection::get() does
+    - code restricted from the \c FILESYSTEM functional domain (ex: \c PO_NO_FILESYSTEM) cannot create an
+      @ref OpcUaDataProvider::OpcUaConnection "OpcUaConnection", as with MqttConnection, nor use the options that name a
+      key store or trust store file for a data provider or a client; a connection that the host lends it works
     - the client of a provider is disconnected, and a server is stopped, also when the last reference ends in code that
       the object was lent to and that a sandbox refuses uncontrolled APIs
     - the object that OpcUaConnection::get() returns disconnects the client that the connection made for it also if

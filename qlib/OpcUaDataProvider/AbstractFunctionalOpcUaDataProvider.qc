@@ -634,9 +634,30 @@ public class AbstractFunctionalOpcUaDataProvider inherits AbstractOpcUaDataProvi
     }
 
     #! Creates the object from constructor options
+    /** @throw PERMISSION-DENIED the calling code is restricted from the \c FILESYSTEM functional domain, and the
+        options name a key store or trust store file
+    */
     constructor(*hash<auto> options) {
         # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
         DataProviderActionCatalog::checkSandboxAccess(OpcUaDataProvider::AppName);
+        AbstractOpcUaDataProvider::checkFileOptions(options);
+        init(options);
+    }
+
+    #! Creates the object from the options of a connection's creator, for the module's connections
+    /** The options of a connection are confined for code that the host lent it to (ConnectionProvider's
+        getLentDataProviderSource())
+    */
+    constructor(hash<auto> options, Priv::ModuleToken token) {
+        # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
+        DataProviderActionCatalog::checkSandboxAccess(OpcUaDataProvider::AppName);
+        Priv::check_token(token);
+        init(options);
+    }
+
+    #! Creates the object from the options
+    private:internal init(*hash<auto> options) {
+        # private:internal: a subclass, which code restricted from the file system can declare, cannot call it
         @debug {
             # the credentials of the URL are masked (qore#9331)
             LoggerWrapper::debug("AbstractFunctionalOpcUaDataProvider::constructor() url: %y",
