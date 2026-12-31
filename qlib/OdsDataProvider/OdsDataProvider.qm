@@ -554,8 +554,7 @@ module OdsDataProvider {
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
     - a character that an XML document cannot contain, such as a control character, is written as \c "?", as in the
       Office formats; before, the file could not be read.  A worksheet name with such a character is refused
-    - a character outside the Basic Multilingual Plane, such as an emoji, does not make the written file unreadable any
-      more
+    - emojis can be written to ODS files
 
     @section OdsDataProvider_v1_6 OdsDataProvider Module Version 1.6
     - a @ref OdsDataProvider::OdsWriteDataProvider "OdsWriteDataProvider" writes its file or stream only with

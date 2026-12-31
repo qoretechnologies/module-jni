@@ -65,6 +65,9 @@ hashdecl ExcelWriteSheetInfo {
 */
 public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider {
     public {
+        #! The most UTF-16 units that a cell can hold as text, in XLSX and XLS
+        const MaxCellText = 32767;
+
         #! Provider info
         const ProviderInfo = <DataProviderInfo>{
             "type": "ExcelWriteDataProvider",
@@ -467,6 +470,9 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
             checkColumns(opts{"column_formats", "column_masks", "column_headers"}, opts.headers);
         }
         checkHeaderRow(opts.header_row ?? 1, opts.write_headers ?? True);
+        if (opts.write_headers ?? True) {
+            checkHeaderTexts("headers", opts.headers, opts.column_headers);
+        }
         writer = new ExcelWriter(opts.worksheet ?? "Sheet1", opts.format ?? "xlsx", opts.streaming ?? False);
         # the writer is released if it cannot be set up, as the destructor does not run when a constructor fails
         on_error {
@@ -582,6 +588,9 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
             "header_row": values.header_row ?? 1,
         };
         checkHeaderRow(rv.header_row, rv.write_headers);
+        if (rv.write_headers) {
+            checkHeaderTexts("columns", values.columns, values.column_headers, label);
+        }
         if (exists values.when) {
             try {
                 rv.condition = DataProvider::parseDpqlExpression(values.when);
@@ -684,6 +693,31 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
             rv{i.key} = ValueMask::toSpreadsheetFormat(i.value);
         }
         return rv;
+    }
+
+    #! Checks that a cell can hold each header that is known before the first record
+    /** @param opt the option with the names of the columns, which are the headers of the columns without a text
+        @param columns the names of the columns, if they are given
+        @param column_headers the header texts by column name, if any
+        @param label the worksheet of the \c sheets option the options are given for, if any
+
+        @throw EXCEL-WRITE-OPTION-ERROR a header is longer than a cell can hold
+    */
+    private checkHeaderTexts(string opt, *softlist<string> columns, *hash<auto> column_headers, *string label) {
+        foreach string column in (columns ?? keys column_headers) {
+            bool given = exists column_headers{column};
+            string text = given ? column_headers{column} : column;
+            # the length is counted in UTF-16 units, of which a text has at most as many as bytes
+            if (text.size() <= MaxCellText) {
+                continue;
+            }
+            int len = convert_encoding(text, "UTF-16BE").size() / 2;
+            if (len > MaxCellText) {
+                error("EXCEL-WRITE-OPTION-ERROR", "%s: the header of column %y has %d characters; a cell can hold at "
+                    "most %d", getColumnOptionError(given ? "column_headers" : opt, label),
+                    column.length() > 100 ? column.substr(0, 100) + "..." : column, len, MaxCellText);
+            }
+        }
     }
 
     #! Checks that each column in the \c column_formats, \c column_masks and \c column_headers options is written

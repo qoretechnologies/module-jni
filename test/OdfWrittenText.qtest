@@ -4,8 +4,6 @@
 # Copyright (C) 2026 Qore Technologies, s.r.o.
 # SPDX-License-Identifier: MIT
 
-%modern
-
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib"
@@ -19,6 +17,10 @@
 %requires OdsDataProvider
 %requires OdtDataProvider
 %requires SpreadsheetDataProvider
+
+%module-cmd(jni) import java.io.ByteArrayInputStream
+%module-cmd(jni) import java.util.zip.ZipEntry
+%module-cmd(jni) import java.util.zip.ZipInputStream
 
 %exec-class OdfWrittenTextTest
 
@@ -75,6 +77,15 @@ public class OdfWrittenTextTest inherits QUnit::Test {
         assertEq(Written, (map $1{Good}, rows));
         assertEq(Written, (map $1{"A" + Good}, rows));
 
+        # an emoji in the text of a number format
+        dp = new OdsWriteDataProvider({"column_formats": {"n": "0.00\" 😀🎉\""}});
+        dp.createRecord({"n": 1.5});
+        data = dp.finishCreate().data;
+        rows = map $1, (new OdsWorksheetReadDataProvider({"data": data, "header_names": True})).searchRecords();
+        assertEq(1.5, rows[0].n);
+        # ODFDOM writes such a character as a reference
+        assertRegex("<number:text> (😀🎉|&#128512;&#127881;)</number:text>", getStyles(data));
+
         # characters beyond the first plane in a worksheet name and next to each other, in a file, and after more records
         string emoji = "😀🎉 & &#55357;";
         string path = tmp.path + DirSep + "emoji.ods";
@@ -93,6 +104,19 @@ public class OdfWrittenTextTest inherits QUnit::Test {
         data = sdp.finishCreate().data;
         rows = map $1, (new OdsWorksheetReadDataProvider({"data": data, "header_names": True})).searchRecords();
         assertEq(Written, (map $1.a, rows));
+    }
+
+    #! Returns the two parts of an ODF file that can hold its styles
+    private static string getStyles(binary data) {
+        string rv = "";
+        ZipInputStream zip(new ByteArrayInputStream(data));
+        on_exit zip.close();
+        while (*ZipEntry entry = zip.getNextEntry()) {
+            if (entry.getName() == "styles.xml" || entry.getName() == "content.xml") {
+                rv += zip.readAllBytes().toString("UTF-8");
+            }
+        }
+        return rv;
     }
 
     #! A name is refused, as two names could become the same

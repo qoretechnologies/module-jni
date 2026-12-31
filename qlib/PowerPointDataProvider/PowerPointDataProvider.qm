@@ -348,13 +348,11 @@ module PowerPointDataProvider {
 /** @page powerpointdataproviderreleasenotes PowerPointDataProvider Release Notes
 
     @section PowerPointDataProvider_v1_4 PowerPointDataProvider Module Version 1.4
-    - @ref PowerPointDataProvider::PowerPointWriteDataProvider "PowerPointWriteDataProvider" asks the object
-      given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
-      record
+    - @ref PowerPointDataProvider::PowerPointWriteDataProvider "PowerPointWriteDataProvider" asks the object given with
+      @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a record
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
     - in the table mode, the first record is refused if it has no fields and there is no \c headers option, and the next
-      record sets the columns; before, the
-      error did not say why
+      record sets the columns; before, the error did not say why
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section PowerPointDataProvider_v1_3 PowerPointDataProvider Module Version 1.3

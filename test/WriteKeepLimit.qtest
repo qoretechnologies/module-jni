@@ -3,8 +3,6 @@
 
 # Copyright (C) 2026 Qore Technologies, s.r.o.
 
-%modern
-
 %prepend-module-path "${SCRIPT_DIR}/../build"
 %prepend-module-path "${SCRIPT_DIR}/../qlib"
 %prepend-module-path "${SCRIPT_DIR}/../build/qlib"
@@ -285,6 +283,32 @@ public class WriteKeepLimitTest inherits QUnit::Test {
             assertEq((("a", "b"), (1, strmul("y", 32767)), (2, "z")),
                 WriteKeepLimitTest::getRows("excel-write", info.data, "Sheet1"), label);
             assertEq(0, limit.count, label);
+
+            # a header of an option that is too long is refused before there is a record
+            foreach hash<auto> i in ((
+                {"opts": {"headers": ("a", text)}, "err": "invalid \"headers\" option: the header of column \"x"},
+                {"opts": {"headers": ("a", "b"), "column_headers": {"b": text}},
+                    "err": "invalid \"column_headers\" option: the header of column \"b\""},
+                {"opts": {"column_headers": {"b": text}},
+                    "err": "invalid \"column_headers\" option: the header of column \"b\""},
+                {"opts": {"sheets": ({"worksheet": "S", "columns": ("a", text)},)},
+                    "err": "worksheet \"S\": invalid \"columns\": the header of column \"x"},
+            )) {
+                assertThrows("EXCEL-WRITE-OPTION-ERROR", i.err + ".* has 32768 characters", sub () {
+                    new ExcelWriteDataProvider(opts + i.opts);
+                }, NOTHING, label);
+            }
+            # an emoji has two UTF-16 units; a name that is not written as the header can be longer
+            assertThrows("EXCEL-WRITE-OPTION-ERROR", "has 32768 characters", sub () {
+                new ExcelWriteDataProvider(opts + {"headers": (strmul("😀", 16384),)});
+            }, NOTHING, label);
+            foreach hash<auto> ok in ((
+                {"headers": (strmul("é", 32767),)},
+                {"headers": (text,), "column_headers": {text: "short"}},
+                {"headers": (text,), "write_headers": False},
+            )) {
+                assertEq(0, (new ExcelWriteDataProvider(opts + ok)).finishCreate().record_count, label);
+            }
 
             # a header that is too long
             dp = new ExcelWriteDataProvider(opts);

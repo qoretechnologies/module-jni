@@ -422,18 +422,15 @@ OdtReadDataProvider dp("input.odt", {"max_size": 1024 * 1024, "max_uncompressed_
 /** @page odtdataproviderreleasenotes OdtDataProvider Release Notes
 
     @section OdtDataProvider_v1_5 OdtDataProvider Module Version 1.5
-    - @ref OdtDataProvider::OdtWriteDataProvider "OdtWriteDataProvider" asks the object
-      given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
-      record
+    - @ref OdtDataProvider::OdtWriteDataProvider "OdtWriteDataProvider" asks the object given with
+      @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a record
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
     - in the table mode, the first record is refused if it has no fields and there is no \c headers option, and the next
-      record sets the columns; before, the
-      error did not say why
+      record sets the columns; before, the error did not say why
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
     - a character that an XML document cannot contain, such as a control character, is written as \c "?", as in the
       Office formats; before, the file could not be read
-    - a character outside the Basic Multilingual Plane, such as an emoji, does not make the written file unreadable any
-      more
+    - emojis can be written to ODT files
 
     @section OdtDataProvider_v1_4 OdtDataProvider Module Version 1.4
     - a @ref OdtDataProvider::OdtWriteDataProvider "OdtWriteDataProvider" writes its file or stream only with
