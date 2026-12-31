@@ -385,6 +385,26 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
             copts{prefix + ".password"} ?? "", copts{prefix + ".type"} ?? "PKCS12");
     }
 
+    #! The options that name local files that the module reads
+    const FileOptions = ("ssl.keystore.location", "ssl.truststore.location");
+
+    #! Refuses options that name local files to calling code that is restricted from the file system
+    /** The module's code reads the key store and trust store files with its own %Program's options, so the
+        restrictions of the calling code are checked here, also those of the code that a lent object was lent to
+        (@ref Qore::SandboxManager::isLentToRestricted() "SandboxManager::isLentToRestricted()"); the data providers
+        and clients of a connection take the options of its creator without the check
+
+        @throw PERMISSION-DENIED the calling code is restricted from the \c FILESYSTEM functional domain, and the
+        options name a key store or trust store file
+    */
+    static checkFileOptions(*hash<auto> copts) {
+        *list<string> names = map $1, FileOptions, exists copts{$1};
+        if (names && SandboxManager::isLentToRestricted(DOM_FILESYSTEM)) {
+            throw "PERMISSION-DENIED", sprintf("the calling code may not use the opcua option(s) %y, which name local "
+                "files, as it is restricted from the FILESYSTEM functional domain", names);
+        }
+    }
+
     #! Returns a configured OPC UA client for the given options
     /** The client discovers the endpoints of the server before it is created; the discovery is bounded by the given
         deadline, or else by the connect timeout of the options
@@ -396,11 +416,30 @@ public class AbstractOpcUaDataProvider inherits DataProvider::AbstractDataProvid
 
         @return the client, which is not connected
 
+        @throw APP-SANDBOX-ACCESS-DENIED the calling code is sandboxed
+        @throw PERMISSION-DENIED the calling code is restricted from the \c FILESYSTEM functional domain, and the
+        options name a key store or trust store file
         @throw OPCUA-CONFIG-ERROR an option is missing for the security policy or the authentication type, or options
         contradict each other
         @throw OPCUA-TIMEOUT-ERROR the discovery of the server's endpoints did not complete by the deadline
     */
     static OpcUaClient getClient(hash<auto> copts, *LoggerInterface logger, *date deadline) {
+        # Java I/O that the sandbox does not control: sandboxed code is refused
+        DataProviderActionCatalog::checkSandboxAccess(OpcUaDataProvider::AppName);
+        # the options of the calling code
+        AbstractOpcUaDataProvider::checkFileOptions(copts);
+        return AbstractOpcUaDataProvider::getClientIntern(copts, logger, deadline);
+    }
+
+    #! Returns a client for the module's connections and data providers, which check their callers themselves
+    /** A data provider that the host lent to sandboxed code connects its client with the options of its creator
+    */
+    static OpcUaClient getClient(hash<auto> copts, *LoggerInterface logger, *date deadline, Priv::ModuleToken token) {
+        Priv::check_token(token);
+        return AbstractOpcUaDataProvider::getClientIntern(copts, logger, deadline);
+    }
+
+    static private:internal OpcUaClient getClientIntern(hash<auto> copts, *LoggerInterface logger, *date deadline) {
         if (!exists deadline) {
             deadline = now_us() + milliseconds(AbstractOpcUaDataProvider::getConnectTimeout(copts.connect_timeout));
         }

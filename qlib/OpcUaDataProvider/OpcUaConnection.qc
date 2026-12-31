@@ -32,7 +32,8 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
     /** The clients connect to an OPC UA server
     */
     private final int getConnectionDomainsImpl() {
-        return DOM_NETWORK;
+        # the module also reads the key store and trust store files of the options
+        return DOM_NETWORK | DOM_FILESYSTEM;
     }
 
     #! Returns @ref True: the options of the connection and of its data providers name local files
@@ -125,7 +126,7 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
         OpcUaConnection src = cast<OpcUaConnection>(getLentDataProviderSource(constructor_options));
         return new OpcUaDataProvider(src.orig_opts - ("monitored_nodes", "publishing_interval",
             "sampling_interval", "queue_size", "discard_oldest") + {"url": src.real_url}
-            + constructor_options);
+            + constructor_options, Priv::Token);
     }
 
     #! Returns the string type for the first data provider type
@@ -179,23 +180,27 @@ public class OpcUaConnection inherits ConnectionProvider::AbstractConnectionWith
             LoggerWrapper::debug("OpcUaConnection::getImpl() connect: %y rtopts: %y", connect,
                 Priv::ConnectionUrlMasker::maskOptions(rtopts, ConnectionScheme.options));
         }
+        # ConnectionProvider confines the members and runtime options for code that the host lent the connection to,
+        # also when a subclass calls this method directly, as in MqttConnection
+        OpcUaConnection src = cast<OpcUaConnection>(getLentTargetSource(rtopts));
+        string target = src.real_url;
         int connect_timeout = AbstractOpcUaDataProvider::getConnectTimeout(rtopts.connect_timeout
-            ?? orig_opts.connect_timeout);
+            ?? src.orig_opts.connect_timeout);
         # issue #4842: one deadline of connect_timeout bounds the discovery of the server's endpoints and the connect
         # (which is also the ping), so a dead, firewalled or stalled OPC UA server cannot hang the connection monitor
         # thread; the discovery that the client made before had no bound (qore#9331)
         date deadline = now_us() + milliseconds(connect_timeout);
         # the wrapper owns the client from here: if the connect fails, its destructor disconnects the client
-        OpcUaConnectionWrapper rv(AbstractOpcUaDataProvider::getClient(orig_opts + {"url": real_url} + rtopts,
-            logger, deadline), connect_timeout, Priv::Token);
+        OpcUaConnectionWrapper rv(AbstractOpcUaDataProvider::getClient(src.orig_opts + {"url": target} + rtopts,
+            logger, deadline, Priv::Token), connect_timeout, Priv::Token);
         if (connect) {
             # the connect is asynchronous, as the client's connect() blocks until it connects or fails without the
             # deadline; the errors of the connection can give the URL with its credentials (qore#9331)
             Priv::ConnectionUrlMasker::call(sub () {
                 AbstractOpcUaDataProvider::awaitFutureWithDeadline(rv.client.connectAsync(),
                     AbstractOpcUaDataProvider::getRemainingTimeout(deadline),
-                    sprintf("OPC UA connect to %y", Priv::ConnectionUrlMasker::maskUrl(real_url)));
-            }, real_url);
+                    sprintf("OPC UA connect to %y", Priv::ConnectionUrlMasker::maskUrl(target)));
+            }, target);
         }
         return rv;
     }

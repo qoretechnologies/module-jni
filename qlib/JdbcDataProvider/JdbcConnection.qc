@@ -417,10 +417,13 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         @return the connection object
     */
     private object getImpl(bool connect = True, *hash<auto> rtopts) {
+        # ConnectionProvider confines the members and runtime options for code that the host lent the connection to,
+        # also when a subclass calls this method directly, as in MqttConnection
+        JdbcConnection src = cast<JdbcConnection>(getLentTargetSource(rtopts));
         # the options are read once, and the classpath that is checked is the one that is used: the classpath is fixed
         # when the connection is created, so a changed member is refused before any entry is added (qore#7350)
-        hash<auto> copts = getJdbcOptions();
-        JdbcConnection::checkCreatorMembers(self, copts);
+        hash<auto> copts = src.getJdbcOptions();
+        JdbcConnection::checkCreatorMembers(src, copts);
         if (rtopts) {
             # check any caller-supplied runtime options that select a class, classpath or URL properties (qore#8315)
             Priv::checkJdbcClassOptions(rtopts);
@@ -428,8 +431,8 @@ public class JdbcConnection inherits ConnectionProvider::AbstractConnectionWithI
         }
         # a class option of the connection's creator is not refused to code that the host lent it to (qore#5742), and
         # the creator's classpath entries are added under the creator's sandbox policy (qore#7350)
-        Priv::prepareJdbcDriver(copts, self, creator_classpath);
-        bool own_values = JdbcConnection::hasOwnValues(self, copts, rtopts);
+        Priv::prepareJdbcDriver(copts, src, src.creator_classpath);
+        bool own_values = JdbcConnection::hasOwnValues(src, copts, rtopts);
         # the driver's error can name the URL: it is given with its credentials masked (qore#9296)
         return Priv::ConnectionUrlMasker::call(auto sub () {
             return Priv::get_java_connection(copts, own_values);

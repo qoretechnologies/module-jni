@@ -54,6 +54,12 @@ public class OpcUaDataProvider inherits AbstractFunctionalOpcUaDataProvider {
         DataProviderActionCatalog::checkSandboxAccess(OpcUaDataProvider::AppName);
     }
 
+    #! Creates the object from the options of a connection's creator, for the module's connections
+    constructor(hash<auto> options, Priv::ModuleToken token) : AbstractFunctionalOpcUaDataProvider(options, token) {
+        # Java I/O that the sandbox does not control: sandboxed code is refused (qore#5632)
+        DataProviderActionCatalog::checkSandboxAccess(OpcUaDataProvider::AppName);
+    }
+
     string getName() {
         return "opcua";
     }

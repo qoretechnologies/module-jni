@@ -402,8 +402,11 @@ public class FlywayConnection inherits ConnectionProvider::AbstractConnectionWit
         @return the connection object
     */
     private object getImpl(bool connect = True, *hash<auto> rtopts) {
-        hash<auto> copts = getCheckedFlywayOptions(rtopts);
-        return get_flyway_runner(copts, False, FlywayConnection::hasOwnValues(self, copts, rtopts));
+        # ConnectionProvider confines the members and runtime options for code that the host lent the connection to,
+        # also when a subclass calls this method directly, as in MqttConnection
+        FlywayConnection src = cast<FlywayConnection>(getLentTargetSource(rtopts));
+        hash<auto> copts = src.getCheckedFlywayOptions(rtopts);
+        return get_flyway_runner(copts, False, FlywayConnection::hasOwnValues(src, copts, rtopts));
     }
 }
 }
