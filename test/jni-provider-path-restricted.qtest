@@ -1105,7 +1105,25 @@ class XOpcUa inherits OpcUaConnection {
         try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
     }
 }
+class XJdbc inherits JdbcConnection {
+    static string f(JdbcConnection c, hash<auto> h) {
+        try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
+    }
+}
+class XFlyway inherits FlywayConnection {
+    static string f(FlywayConnection c, hash<auto> h) {
+        try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
+    }
+}
+class XKafka inherits KafkaConnection {
+    static string f(KafkaConnection c, hash<auto> h) {
+        try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
+    }
+}
 string sub mqtt_get_impl(object c, hash<auto> h) { return XMqtt::f(c, h); }
+string sub jdbc_get_impl(object c, hash<auto> h) { return XJdbc::f(c, h); }
+string sub flyway_get_impl(object c, hash<auto> h) { return XFlyway::f(c, h); }
+string sub kafka_get_impl(object c, hash<auto> h) { return XKafka::f(c, h); }
 string sub opcua_get_impl(object c, hash<auto> h) { return XOpcUa::f(c, h); }
 string sub jms_get_impl(object c, hash<auto> h) { return XJms::f(c, h); }
 ");
@@ -1119,6 +1137,16 @@ string sub jms_get_impl(object c, hash<auto> h) { return XJms::f(c, h); }
             assertRegex(lentRefused("XOpcUa", "getImpl", "OpcUaConnection"), p.callFunction("opcua_get_impl",
                 new OpcUaConnection("c", "c", "opcua://127.0.0.1:1"), {"ssl.keystore.location": ods}),
                 l + "opcua getImpl() runtime options");
+            hash<auto> login = {"user": "u", "password": "p"};
+            assertRegex(lentRefused("XJdbc", "getImpl", "JdbcConnection"), p.callFunction("jdbc_get_impl",
+                new JdbcConnection("c", "c", "jdbc:qore-provider-path-none://x", {}, login),
+                {"url": "jdbc:qore-provider-path-none://other"}), l + "jdbc getImpl() runtime options");
+            assertRegex(lentRefused("XFlyway", "getImpl", "FlywayConnection"), p.callFunction("flyway_get_impl",
+                new FlywayConnection("c", "c", "flyway://127.0.0.1:1/x", {}, login),
+                {"url": "jdbc:qore-provider-path-none://other"}), l + "flyway getImpl() runtime options");
+            assertRegex(lentRefused("XKafka", "getImpl", "KafkaConnection"), p.callFunction("kafka_get_impl",
+                new KafkaConnection("c", "c", "kafka://127.0.0.1:1"), {"bootstrap.servers": "127.0.0.1:2"}),
+                l + "kafka getImpl() runtime options");
             assertRegex(lentRefused("XJms", "getImpl", "JmsConnection"), p.callFunction("jms_get_impl",
                 new JmsConnection("c", "c", "jms://x", {}, {"connection_factory_class": classOf("Refused")}),
                 {"provider_classpath": jarOf("Refused")}), l + "jms getImpl() runtime options");

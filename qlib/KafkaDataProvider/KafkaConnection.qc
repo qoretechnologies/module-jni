@@ -998,8 +998,11 @@ public class KafkaConnection inherits ConnectionProvider::AbstractConnectionWith
         @return the connection object
     */
     private KafkaConnectionWrapper getImpl(bool connect = True, *hash<auto> rtopts) {
+        # ConnectionProvider confines the members and runtime options for code that the host lent the connection to,
+        # also when a subclass calls this method directly, as in MqttConnection
+        KafkaConnection src = cast<KafkaConnection>(getLentTargetSource(rtopts));
         # the options are read once, and the members that select code must be the creator's (qore#8326)
-        return new KafkaConnectionWrapper(KafkaConnection::getCheckedKafkaOptions(self));
+        return new KafkaConnectionWrapper(KafkaConnection::getCheckedKafkaOptions(src));
     }
 
     #! Called by the constructor to set the real URL
