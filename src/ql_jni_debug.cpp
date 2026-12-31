@@ -598,6 +598,7 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"dropped-error-sink", DbgJniFailPoint::DroppedErrorSink},
     {"binary-array", DbgJniFailPoint::BinaryArray},
     {"cached-class", DbgJniFailPoint::CachedClass},
+    {"native-state-attach", DbgJniFailPoint::NativeStateAttach},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip, const char* then) {
@@ -733,7 +734,8 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
             "\"class-resolve-abstract\", \"class-publish-incomplete\", \"class-save\", \"version-string\", "
             "\"class-copy-import\", \"module-info\", \"wait-child-status\", \"init-namespace\", "
             "\"program-data-attach\", \"class-unusable-error\", \"object-set-private\", \"class-namespace-add\", "
-            "\"dropped-error-sink\", \"binary-array\", \"cached-class\""
+            "\"dropped-error-sink\", \"binary-array\", \"cached-class\", "
+            "\"native-state-attach\""
 #ifdef QORE_JNI_PROGRAM_DATA_SINK
             ", \"program-release\" or \"program-copy-result\""
 #else
@@ -749,6 +751,16 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
 */
 static QoreValue f_dbg_jni_fail_point_pending(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
     return dbg_jni_fail_point_set.load(std::memory_order_acquire);
+}
+
+//! Releases a new native handle of the closure or call reference given as the NativeCleanup thread does
+/** So that a test can set the fail point \c "native-state-attach" for the release, on its own thread.  DEBUG builds
+    only.
+*/
+static QoreValue f_dbg_jni_native_cleanup_closure(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    jni::dbg_jni_native_cleanup_closure(get_param_value(args, 0).get<const ResolvedCallReferenceNode>());
+    return QoreValue();
 }
 
 //! Returns the number of times that a fail point set with Jni::dbg_jni_fail_point() is still to be passed before it
@@ -2267,6 +2279,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_fail_point_skip", f_dbg_jni_fail_point_skip, QCF_NO_FLAGS, QDOM_DEFAULT,
         bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_native_cleanup_closure", f_dbg_jni_native_cleanup_closure, QCF_NO_FLAGS,
+        QDOM_DEFAULT, nothingTypeInfo, 1, codeTypeInfo, QoreValue(), "call");
     ns.addBuiltinVariant("dbg_jni_program_data_sink", f_dbg_jni_program_data_sink, QCF_NO_FLAGS, QDOM_DEFAULT,
         boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_package_access_live_checks", f_dbg_jni_package_access_live_checks, QCF_NO_FLAGS,

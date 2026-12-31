@@ -15,6 +15,8 @@
 # - other values (a marker, and the class of java.lang.Object whose binary name cannot be allocated in the module's
 #   initialization, which then fails, so that the module, whose counters are gone with it, cannot be loaded again):
 #   run the test with valgrind; a leak is reported as "definitely lost"
+# - the state of a native handle on a thread that cannot be attached to Qore is left on purpose: this case has
+#   "definitely lost" memory under valgrind, so it is left out there (QUNIT_EXCLUDE="*cannot?be?attached*")
 
 %modern
 %no-child-restrictions
@@ -72,6 +74,8 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
             \binaryArrayTest());
         addTestCase("the buffer for the byte code of an embedded class that cannot be allocated",
             \cachedClassTest());
+        addTestCase("the release of a native handle on a thread that cannot be attached to Qore",
+            \nativeStateAttachTest());
         set_return_value(main());
     }
 
@@ -531,6 +535,29 @@ class JniReleaseBeforePushTest inherits QUnit::Test {
         # the class is given once the buffer can be allocated
         binary data = loader.getResourceAsStream(ClassFile).readAllBytes();
         assertEq(<cafebabe>, data.substr(0, 4));
+    }
+
+    nativeStateAttachTest() {
+        int destroyed = Tracked::destroyed;
+        # control: the closure that the handle holds is released
+        cleanupClosure();
+        assertEq(destroyed + 1, Tracked::destroyed);
+        # the thread is refused: nothing is released without a Qore thread context, and no error is raised; the
+        # closure is left to the exit of the process
+        setFailPoint("native-state-attach");
+        cleanupClosure();
+        assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
+        assertEq(destroyed + 1, Tracked::destroyed);
+        # the next release is not affected
+        cleanupClosure();
+        assertEq(destroyed + 2, Tracked::destroyed);
+    }
+
+    #! Releases a native handle of a closure that has the only other reference to a new object
+    private static cleanupClosure() {
+        Tracked t();
+        code c = int sub () { return t ? 1 : 0; };
+        Jni::org::qore::jni::dbg_jni_native_cleanup_closure(c);
     }
 
     #! quotes a string for the shell

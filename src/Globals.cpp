@@ -825,6 +825,11 @@ void jni_release_native_state(void (*release)(void*), void* state) noexcept {
     try {
         // raises an exception if the thread cannot be attached: the release needs a Qore thread state
         QoreThreadAttachHelper attach_helper;
+#ifdef DEBUG
+        if (dbg_jni_fail_at(DbgJniFailPoint::NativeStateAttach)) {
+            throw UnableToRegisterException();
+        }
+#endif
         attach_helper.attach();
         JniJavaCallerScope caller_clear(JniJavaCallerScope::Clear);
         release(state);
@@ -6126,14 +6131,16 @@ void native_cleanup_dispatch(jlong ptr, jint kind) {
     if (!ptr) {
         return;
     }
-    // The cleanup actions below dereference Qore values, which can run Qore-level
-    // cleanup (object destructors, closure-variable derefs, QoreProgram dependency
-    // derefs) that require a valid Qore thread context.  This dedicated cleanup
-    // thread is attached to the JVM but is not a registered Qore thread; without a
-    // Qore thread context such derefs crash (no thread-local Qore context set).
-    // Register the thread as a foreign Qore thread for the duration of the dispatch
-    // so the derefs are safe.  Registration is scoped to the dispatch only (never
-    // held across the blocking queue.remove() wait in native_cleanup_thread_main).
+    // The cleanup actions below release Qore values, which can run Qore code (ex: an
+    // object's destructor) and so require a Qore thread context.  This dedicated cleanup
+    // thread is attached to the JVM but is not a registered Qore thread, so it is
+    // registered as a foreign Qore thread for the duration of the dispatch only (never
+    // across the blocking queue.remove() wait in native_cleanup_thread_main), and one
+    // registration covers the whole dispatch.
+    // Qore can refuse the registration (ex: once the process has started to exit), so the
+    // actions do not rely on it: they only take the handle out of the registry, and its
+    // state is released by jni_release_native_state(), which attaches the thread itself
+    // and leaves the state to the exit of the process if the thread cannot be attached.
     QoreForeignThreadHelper qfth;
     // on the NativeCleanup thread, which attached itself to the JVM and which no Java code calls: when the first jni
     // use of the dispatch sets no Java context (ex: the teardown of a Program), the next one that sets the context
@@ -6257,6 +6264,12 @@ void native_cleanup_thread_main(JavaVM* vm) {
 }
 
 }  // anonymous namespace
+
+#ifdef DEBUG
+void dbg_jni_native_cleanup_closure(const ResolvedCallReferenceNode* call) {
+    native_cleanup_dispatch(jni_handle_add(jni_make_native_state(new JniClosureHandle(call))), 1);
+}
+#endif
 
 void Globals::startNativeCleanupThread() {
     // Module initialization serializes startup. Teardown must only see a successfully created thread.

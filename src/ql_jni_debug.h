@@ -324,6 +324,9 @@ enum class DbgJniFailPoint {
     BinaryArray,
     //! the buffer for the byte code of a class embedded in the module cannot be allocated (std::bad_alloc)
     CachedClass,
+    //! the thread that releases the state of a native handle cannot be attached to Qore (jni_release_native_state();
+    //! jni::UnableToRegisterException)
+    NativeStateAttach,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running
@@ -355,6 +358,11 @@ DLLLOCAL int dbg_jni_set_fail_point(const char* name, int64 skip = 0, const char
     caller owns
 */
 DLLLOCAL QoreStringNode* dbg_jni_set_env_fail_point();
+
+namespace jni {
+//! Releases a new native handle of \a call on the calling thread as the NativeCleanup thread does (in Globals.cpp)
+DLLLOCAL void dbg_jni_native_cleanup_closure(const ResolvedCallReferenceNode* call);
+}
 
 //! True while a fail point is set with Jni::dbg_jni_fail_point(); checked inline in dbg_jni_fail_at()
 DLLLOCAL extern std::atomic<bool> dbg_jni_fail_point_set;
