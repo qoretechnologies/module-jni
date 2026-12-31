@@ -41,8 +41,8 @@ module Log4q {
     on_exit registration.close();
     @endcode
     A JVM-primary application can also construct the Qore registration itself, after initializing its JNI
-    context and loading Log4q. The example uses a thread-local saved Qore object as described in
-    @ref jni_qore_object_lifecycle_managementguide:
+    context and loading Log4q. The example uses a thread-local saved Qore object (see
+    @ref jni_qore_object_lifecycle_managementguide):
     @code{.java}
     QoreObject registration = QoreJavaApi.newObjectSave("Log4q::Log4qRegistration", qoreLogger,
             Log4qAppender.forLogger(ordersConfig));
