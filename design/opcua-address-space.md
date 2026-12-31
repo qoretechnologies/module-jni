@@ -21,13 +21,12 @@ the directories of the process-wide module path, not to modules loaded by path.
 | `OpcUaDataProvider` | its public functions call `OpcUaAddressSpace`; its own Java classes use the same jar |
 
 Both modules add the jar with `global-add-relative-classpath`, so one class loader, which all Programs share, defines
-the package. A class loader looks a class up in its parent first: if one module added the jar to its own class loader
-and the other one to the shared one, the classes already loaded and those loaded later would come from different class
-loaders, and Java refuses access between them to what is not public. A restricted caller can be the first one to load
-`OpcUaAddressSpace`, as the directives of a library module are not refused because of the parse options or the sandbox
-of the code that loads it. Restricted code does not reach the package by name: it cannot import a Java class, whatever
-class loader has it, nor add to the shared class loader; a jar of its own cannot replace a class of the package, as the
-shared class loader is asked first.
+the package. If one module added the jar to its own class loader before the other one added it to the shared one, each
+would have classes of its own (qore#10412), and Java does not accept an object of the one for the other. A restricted
+caller can be the first one to load `OpcUaAddressSpace`, as the directives of a library module are not refused because
+of the parse options or the sandbox of the code that loads it. Restricted code does not reach the package by name: it
+cannot import a Java class, whatever class loader has it, nor add to the shared class loader; a jar of its own cannot
+replace a class of the package, as it is only in the class path of its own Program, which the two modules do not use.
 
 ## The operations
 

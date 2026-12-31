@@ -1,0 +1,67 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+# The release of a native handle that a Java object holds, on a thread that cannot be attached to Qore: it is made to
+# fail at a fail point of a debug build of the module (Jni::org::qore::jni::dbg_jni_fail_point()).  The state of the
+# handle is left to the exit of the process then, as nothing can be released without a Qore thread context.  Under
+# valgrind this memory is reported as "definitely lost", which is expected here; that is why the case is not in
+# test/jni-release-before-push.qtest, where such a report is a fault.
+
+%modern
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires jni
+%requires QUnit
+
+%exec-class JniNativeStateAttachTest
+
+#! Counts the destruction of its objects
+class Tracked {
+    public {
+        #! the number of objects of the class destroyed
+        static int destroyed = 0;
+    }
+
+    destructor() {
+        ++destroyed;
+    }
+}
+
+class JniNativeStateAttachTest inherits QUnit::Test {
+    constructor() : Test("jni native state attach test", "1.0", \ARGV) {
+        addTestCase("the release of a native handle on a thread that cannot be attached to Qore",
+            \nativeStateAttachTest());
+        set_return_value(main());
+    }
+
+    globalTearDown() {
+        # no fail point is left set
+        Jni::org::qore::jni::dbg_jni_fail_point();
+    }
+
+    nativeStateAttachTest() {
+        int destroyed = Tracked::destroyed;
+        # control: the closure that the handle holds is released
+        cleanupClosure();
+        assertEq(destroyed + 1, Tracked::destroyed);
+        # the thread is refused: nothing is released without a Qore thread context, and no error is raised; the
+        # closure is left to the exit of the process
+        Jni::org::qore::jni::dbg_jni_fail_point("native-state-attach");
+        cleanupClosure();
+        assertFalse(Jni::org::qore::jni::dbg_jni_fail_point_pending(), "the fail point was reached");
+        assertEq(destroyed + 1, Tracked::destroyed);
+        # the next release is not affected
+        cleanupClosure();
+        assertEq(destroyed + 2, Tracked::destroyed);
+    }
+
+    #! Releases a native handle of a closure that has the only other reference to a new object
+    private static cleanupClosure() {
+        Tracked t();
+        code c = int sub () { return t ? 1 : 0; };
+        Jni::org::qore::jni::dbg_jni_native_cleanup_closure(c);
+    }
+}

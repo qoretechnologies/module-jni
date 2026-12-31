@@ -188,12 +188,18 @@ class JniDocIndexTest(unittest.TestCase):
                     self.assertTrue(all("#" in href for href in matching), matching)
 
     def test_jms_tables_have_real_headers(self):
-        parser = TableHeaders()
-        parser.feed((BUILD / "docs/JakartaJmsDataProvider/html/index.html").read_text())
-        headers = {text.strip() for text in parser.headers}
-        for expected in ["Provider", "Path", "Purpose", "Qore Type", "JMS Message Type", "Action", "Type"]:
-            self.assertIn(expected, headers)
-        self.assertNotIn("", headers)
+        root = BUILD / "docs/JakartaJmsDataProvider/html"
+        for page, expected in [
+            ("index.html", ("Provider", "Path", "Purpose", "Qore Type", "JMS Message Type")),
+            ("jakartajmsdataprovideractions.html", ("Action", "Type", "Description")),
+        ]:
+            with self.subTest(page=page):
+                parser = TableHeaders()
+                parser.feed((root / page).read_text())
+                headers = {text.strip() for text in parser.headers}
+                for label in expected:
+                    self.assertIn(label, headers)
+                self.assertNotIn("", headers)
 
     def test_strict_docs_reject_bad_reference(self):
         # Use the actual final-pass configuration, with a deliberately broken

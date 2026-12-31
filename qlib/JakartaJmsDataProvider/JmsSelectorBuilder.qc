@@ -29,13 +29,15 @@ public namespace JakartaJmsDataProvider {
 
     Simple equality example:
     @code{.py}
-    hash where = {"color": "red", "size": 42};
+    hash<auto> criteria = {"color": "red", "size": 42};
+    string selector = JmsSelectorBuilder::build(criteria);
     # produces: "color = 'red' AND size = 42"
     @endcode
 
     Operator example:
     @code{.py}
-    hash where = {"price": {"op": ">", "value": 100}};
+    hash<auto> criteria = {"price": {"op": ">", "value": 100}};
+    string selector = JmsSelectorBuilder::build(criteria);
     # produces: "price > 100"
     @endcode
 

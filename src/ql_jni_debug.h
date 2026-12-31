@@ -106,6 +106,10 @@ enum class DbgJniGatePoint {
     //! in the byte code generator, before it takes any lock, when Java loads a class without a class pointer, so that
     //! a test can load the class that is being defined in another thread (qore#10387)
     Generate,
+    //! in the check whether the owner of a Java closure is sandboxed, before the owner is held against its deletion
+    Owner,
+    //! in the same check, while the owner is held, before its sandboxes are read
+    OwnerHeld,
 };
 
 //! Runs the one-shot gate set with Jni::dbg_jni_set_context_gate() if it was set by the current thread for the point
@@ -316,6 +320,13 @@ enum class DbgJniFailPoint {
     //! the sink that converts the error dropped when the partial class of a failed build cannot be published cannot
     //! be allocated (jni_log_dropped_error(); std::bad_alloc; qore#8872)
     DroppedErrorSink,
+    //! the buffer of the binary value for a Java byte array cannot be allocated (Array::getBinary(); std::bad_alloc)
+    BinaryArray,
+    //! the buffer for the byte code of a class embedded in the module cannot be allocated (std::bad_alloc)
+    CachedClass,
+    //! the thread that releases the state of a native handle cannot be attached to Qore (jni_release_native_state();
+    //! jni::UnableToRegisterException)
+    NativeStateAttach,
 };
 
 //! A JDK feature version that the sandbox check of manifest Class-Path attributes assumes as well as the running
@@ -347,6 +358,11 @@ DLLLOCAL int dbg_jni_set_fail_point(const char* name, int64 skip = 0, const char
     caller owns
 */
 DLLLOCAL QoreStringNode* dbg_jni_set_env_fail_point();
+
+namespace jni {
+//! Releases a new native handle of \a call on the calling thread as the NativeCleanup thread does (in Globals.cpp)
+DLLLOCAL void dbg_jni_native_cleanup_closure(const ResolvedCallReferenceNode* call);
+}
 
 //! True while a fail point is set with Jni::dbg_jni_fail_point(); checked inline in dbg_jni_fail_at()
 DLLLOCAL extern std::atomic<bool> dbg_jni_fail_point_set;

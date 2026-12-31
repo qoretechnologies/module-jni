@@ -825,6 +825,11 @@ void jni_release_native_state(void (*release)(void*), void* state) noexcept {
     try {
         // raises an exception if the thread cannot be attached: the release needs a Qore thread state
         QoreThreadAttachHelper attach_helper;
+#ifdef DEBUG
+        if (dbg_jni_fail_at(DbgJniFailPoint::NativeStateAttach)) {
+            throw UnableToRegisterException();
+        }
+#endif
         attach_helper.attach();
         JniJavaCallerScope caller_clear(JniJavaCallerScope::Clear);
         release(state);
@@ -2012,7 +2017,12 @@ static jbyteArray JNICALL qore_url_classloader_get_cached_class(JNIEnv* jenv, jc
 
     // decompress class data
     SimpleRefHolder<BinaryNode> b(new BinaryNode);
-    b->preallocate(i->second.len);
+    DBG_JNI_ALLOC_FAIL_POINT(CachedClass);
+    // not jni_preallocate(): the JVM calls this also on threads that are not attached to Qore, where no Qore exception
+    // can be raised; Java gets an OutOfMemoryError
+    if (b->preallocate(i->second.len)) {
+        throw std::bad_alloc();
+    }
     unsigned size = i->second.len;
     [[maybe_unused]] int rc = BZ2_bzBuffToBuffDecompress((char*)b->getPtr(), &size, (char*)i->second.byte_code,
         i->second.compressed_len, 0, 0);
@@ -3996,6 +4006,7 @@ static GlobalReference<jclass> getPrimitiveClass(Env& env, const char* wrapperNa
 #include "JavaClassQoreURLClassLoader_2.inc"
 #include "JavaClassQoreURLClassLoader_ResolvedClasspath.inc"
 #include "JavaClassQoreURLClassLoader_ProgramDeletedException.inc"
+#include "JavaClassQoreURLClassLoader_ClasspathEntry.inc"
 #include "JavaClassQoreJavaFileObject.inc"
 #include "JavaClassQoreJavaObjectPtr.inc"
 #include "JavaClassJavaClassBuilder.inc"
@@ -4123,6 +4134,8 @@ static ucmap_t ucmap = {
     {"org.qore.jni.QoreURLClassLoader$ProgramDeletedException",
         {java_org_qore_jni_QoreURLClassLoader_ProgramDeletedException_class_len,
         java_org_qore_jni_QoreURLClassLoader_ProgramDeletedException_class}},
+    {"org.qore.jni.QoreURLClassLoader$ClasspathEntry", {java_org_qore_jni_QoreURLClassLoader_ClasspathEntry_class_len,
+        java_org_qore_jni_QoreURLClassLoader_ClasspathEntry_class}},
     {"org.qore.jni.compiler.CompilerOutput", {java_org_qore_jni_CompilerOutput_class_len, java_org_qore_jni_CompilerOutput_class}},
     {"org.qore.jni.compiler.CustomJavaFileObject", {java_org_qore_jni_CustomJavaFileObject_class_len, java_org_qore_jni_CustomJavaFileObject_class}},
     {"org.qore.jni.compiler.PackageInternalsFinder", {java_org_qore_jni_PackageInternalsFinder_class_len, java_org_qore_jni_PackageInternalsFinder_class}},
@@ -5081,6 +5094,9 @@ void Globals::defineQoreURLClassLoader(Env& env) {
     findDefineClass(env, "org.qore.jni.QoreURLClassLoader$ProgramDeletedException", nullptr,
         java_org_qore_jni_QoreURLClassLoader_ProgramDeletedException_class,
         java_org_qore_jni_QoreURLClassLoader_ProgramDeletedException_class_len);
+    findDefineClass(env, "org.qore.jni.QoreURLClassLoader$ClasspathEntry", nullptr,
+        java_org_qore_jni_QoreURLClassLoader_ClasspathEntry_class,
+        java_org_qore_jni_QoreURLClassLoader_ClasspathEntry_class_len);
     // a classpath resolved once for its sandbox check and its use (qore#6818)
     classQoreURLClassLoaderResolvedClasspath = findDefineClass(env, "org.qore.jni.QoreURLClassLoader$ResolvedClasspath",
         nullptr, java_org_qore_jni_QoreURLClassLoader_ResolvedClasspath_class,
@@ -6122,14 +6138,16 @@ void native_cleanup_dispatch(jlong ptr, jint kind) {
     if (!ptr) {
         return;
     }
-    // The cleanup actions below dereference Qore values, which can run Qore-level
-    // cleanup (object destructors, closure-variable derefs, QoreProgram dependency
-    // derefs) that require a valid Qore thread context.  This dedicated cleanup
-    // thread is attached to the JVM but is not a registered Qore thread; without a
-    // Qore thread context such derefs crash (no thread-local Qore context set).
-    // Register the thread as a foreign Qore thread for the duration of the dispatch
-    // so the derefs are safe.  Registration is scoped to the dispatch only (never
-    // held across the blocking queue.remove() wait in native_cleanup_thread_main).
+    // The cleanup actions below release Qore values, which can run Qore code (ex: an
+    // object's destructor) and so require a Qore thread context.  This dedicated cleanup
+    // thread is attached to the JVM but is not a registered Qore thread, so it is
+    // registered as a foreign Qore thread for the duration of the dispatch only (never
+    // across the blocking queue.remove() wait in native_cleanup_thread_main), and one
+    // registration covers the whole dispatch.
+    // Qore can refuse the registration (ex: once the process has started to exit), so the
+    // actions do not rely on it: they only take the handle out of the registry, and its
+    // state is released by jni_release_native_state(), which attaches the thread itself
+    // and leaves the state to the exit of the process if the thread cannot be attached.
     QoreForeignThreadHelper qfth;
     // on the NativeCleanup thread, which attached itself to the JVM and which no Java code calls: when the first jni
     // use of the dispatch sets no Java context (ex: the teardown of a Program), the next one that sets the context
@@ -6253,6 +6271,12 @@ void native_cleanup_thread_main(JavaVM* vm) {
 }
 
 }  // anonymous namespace
+
+#ifdef DEBUG
+void dbg_jni_native_cleanup_closure(const ResolvedCallReferenceNode* call) {
+    native_cleanup_dispatch(jni_handle_add(jni_make_native_state(new JniClosureHandle(call))), 1);
+}
+#endif
 
 void Globals::startNativeCleanupThread() {
     // Module initialization serializes startup. Teardown must only see a successfully created thread.

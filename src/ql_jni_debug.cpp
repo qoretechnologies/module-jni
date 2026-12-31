@@ -183,7 +183,9 @@ std::atomic<bool> dbg_jni_context_gate_set{false};
     test/jni-provider-path-restricted.qtest; \c "class-option": at the end of check_class_option() when the option
     passes, between the check of a connection's options and their use - see test/jni-kafka-creator-rule.qtest;
     \c "generate": before the byte code of a class that Java loads by its name is generated, while no lock is held -
-    see test/jni-class-loading-locks.qtest; with no code, a gate that has not run is cleared
+    see test/jni-class-loading-locks.qtest; \c "owner" and \c "owner-held": in the check of the owner of a Java
+    closure, before the owner is held against its deletion and while it is held - see
+    test/jni-sandbox-callback-owner.qtest; with no code, a gate that has not run is cleared
 */
 static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
@@ -210,10 +212,14 @@ static QoreValue f_dbg_jni_set_context_gate(const QoreListNode* args, RuntimeCon
             point = DbgJniGatePoint::ClassOption;
         } else if (!strcmp(p, "generate")) {
             point = DbgJniGatePoint::Generate;
+        } else if (!strcmp(p, "owner")) {
+            point = DbgJniGatePoint::Owner;
+        } else if (!strcmp(p, "owner-held")) {
+            point = DbgJniGatePoint::OwnerHeld;
         } else if (strcmp(p, "lookup")) {
             xsink->raiseException("DBG-JNI-GATE-ERROR", "unknown gate point '%s'; expecting \"lookup\", "
                 "\"entry\", \"create\", \"issued-class\", \"code-gen-save\", \"creator-classpath\", "
-                "\"class-option\" or \"generate\"", p);
+                "\"class-option\", \"generate\", \"owner\" or \"owner-held\"", p);
             return QoreValue();
         }
     }
@@ -590,6 +596,9 @@ static const std::map<std::string, DbgJniFailPoint> fail_points = {
     {"object-set-private", DbgJniFailPoint::ObjectSetPrivate},
     {"class-namespace-add", DbgJniFailPoint::ClassNamespaceAdd},
     {"dropped-error-sink", DbgJniFailPoint::DroppedErrorSink},
+    {"binary-array", DbgJniFailPoint::BinaryArray},
+    {"cached-class", DbgJniFailPoint::CachedClass},
+    {"native-state-attach", DbgJniFailPoint::NativeStateAttach},
 };
 
 int dbg_jni_set_fail_point(const char* name, int64 skip, const char* then) {
@@ -725,7 +734,8 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
             "\"class-resolve-abstract\", \"class-publish-incomplete\", \"class-save\", \"version-string\", "
             "\"class-copy-import\", \"module-info\", \"wait-child-status\", \"init-namespace\", "
             "\"program-data-attach\", \"class-unusable-error\", \"object-set-private\", \"class-namespace-add\", "
-            "\"dropped-error-sink\""
+            "\"dropped-error-sink\", \"binary-array\", \"cached-class\", "
+            "\"native-state-attach\""
 #ifdef QORE_JNI_PROGRAM_DATA_SINK
             ", \"program-release\" or \"program-copy-result\""
 #else
@@ -741,6 +751,16 @@ static QoreValue f_dbg_jni_fail_point(const QoreListNode* args, RuntimeConfig& r
 */
 static QoreValue f_dbg_jni_fail_point_pending(const QoreListNode* args, RuntimeConfig& rtcfg, ExceptionSink* xsink) {
     return dbg_jni_fail_point_set.load(std::memory_order_acquire);
+}
+
+//! Releases a new native handle of the closure or call reference given as the NativeCleanup thread does
+/** So that a test can set the fail point \c "native-state-attach" for the release, on its own thread.  DEBUG builds
+    only.
+*/
+static QoreValue f_dbg_jni_native_cleanup_closure(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    jni::dbg_jni_native_cleanup_closure(get_param_value(args, 0).get<const ResolvedCallReferenceNode>());
+    return QoreValue();
 }
 
 //! Returns the number of times that a fail point set with Jni::dbg_jni_fail_point() is still to be passed before it
@@ -1839,7 +1859,7 @@ static QoreValue f_dbg_jni_record_program(const QoreListNode* args, RuntimeConfi
 }
 
 //! Returns true if the Program of dbg_jni_record_program() is taken for a sandboxed one, as the Program of a record of
-//! code that runs or of another record
+//! code that runs, of the owner of a Java closure, or of another record
 static QoreValue f_dbg_jni_recorded_program_sandboxed(const QoreListNode* args, RuntimeConfig& rtcfg,
         ExceptionSink* xsink) {
     std::lock_guard<std::mutex> guard(recorded_program_lock);
@@ -1847,7 +1867,19 @@ static QoreValue f_dbg_jni_recorded_program_sandboxed(const QoreListNode* args, 
         xsink->raiseException("JNI-TEST-ERROR", "no Program has been recorded");
         return QoreValue();
     }
-    return jni::dbg_jni_check_recorded_program(recorded_program, get_param_value(args, 0).getAsBool());
+    return jni::dbg_jni_check_recorded_program(recorded_program, get_param_value(args, 0).getAsBool(),
+        get_param_value(args, 1).getAsBool());
+}
+
+//! Removes the sandbox of its own from a Program, as a host can with the C++ API
+static QoreValue f_dbg_jni_remove_program_sandbox(const QoreListNode* args, RuntimeConfig& rtcfg,
+        ExceptionSink* xsink) {
+    ReferenceHolder<QoreProgram> p(static_cast<QoreProgram*>(const_cast<QoreObject*>(get_param_value(args, 0)
+        .get<const QoreObject>())->getReferencedPrivateData(CID_PROGRAM, xsink)), xsink);
+    if (p) {
+        p->setSandboxManager(nullptr);
+    }
+    return QoreValue();
 }
 
 //! Returns true if the owner that a Java closure would get in a call of the current Program is recorded as code that
@@ -2190,8 +2222,10 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         bigIntTypeInfo, 1, objectTypeInfo, QoreValue(), "obj");
     ns.addBuiltinVariant("dbg_jni_record_program", f_dbg_jni_record_program, QCF_NO_FLAGS, QDOM_DEFAULT,
         nothingTypeInfo, 1, QC_PROGRAM->getOrNothingTypeInfo(), QoreValue(), "pgm");
+    ns.addBuiltinVariant("dbg_jni_remove_program_sandbox", f_dbg_jni_remove_program_sandbox, QCF_NO_FLAGS,
+        QDOM_DEFAULT, nothingTypeInfo, 1, objectTypeInfo, QORE_PARAM_NO_ARG, "p");
     ns.addBuiltinVariant("dbg_jni_recorded_program_sandboxed", f_dbg_jni_recorded_program_sandboxed, QCF_NO_FLAGS,
-        QDOM_DEFAULT, boolTypeInfo, 1, boolTypeInfo, QoreValue(), "running");
+        QDOM_DEFAULT, boolTypeInfo, 2, boolTypeInfo, QoreValue(), "running", boolTypeInfo, QoreValue(false), "owner");
     ns.addBuiltinVariant("dbg_jni_owner_runs", f_dbg_jni_owner_runs, QCF_NO_FLAGS, QDOM_DEFAULT, boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_has_program_data", f_dbg_jni_has_program_data, QCF_NO_FLAGS, QDOM_DEFAULT,
         boolTypeInfo, 1, QC_PROGRAM->getTypeInfo(), QoreValue(), "pgm");
@@ -2245,6 +2279,8 @@ void init_jni_debug_functions(QoreNamespace& ns) {
         boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_fail_point_skip", f_dbg_jni_fail_point_skip, QCF_NO_FLAGS, QDOM_DEFAULT,
         bigIntTypeInfo);
+    ns.addBuiltinVariant("dbg_jni_native_cleanup_closure", f_dbg_jni_native_cleanup_closure, QCF_NO_FLAGS,
+        QDOM_DEFAULT, nothingTypeInfo, 1, codeTypeInfo, QoreValue(), "call");
     ns.addBuiltinVariant("dbg_jni_program_data_sink", f_dbg_jni_program_data_sink, QCF_NO_FLAGS, QDOM_DEFAULT,
         boolTypeInfo);
     ns.addBuiltinVariant("dbg_jni_package_access_live_checks", f_dbg_jni_package_access_live_checks, QCF_NO_FLAGS,

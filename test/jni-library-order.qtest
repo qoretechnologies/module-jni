@@ -1,0 +1,147 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+
+%requires QUnit
+%requires Util
+
+%exec-class JniLibraryOrderTest
+
+#! Modules that bring the same Java library work in each order in which they are loaded (qore#10412)
+/** Some modules add a library to the classpath that every Program shares, others to that of their own Program.  A
+    module that has the library first keeps it (see test/jni-classpath-order.qtest); before, it got some of the
+    classes from the shared classpath once another module had added the library there, which failed with an
+    IllegalAccessError.
+
+    Each order is tested in a process of its own, as the shared classpath cannot be changed back.
+*/
+class JniLibraryOrderTest inherits QUnit::Test {
+    private:internal {
+        #! what each step of the child script prints
+        const Results = {
+            "mail": "order text a.xml",
+            "tika": "order",
+            "calendar": "order",
+            "camel": "sent",
+        };
+
+        #! the versions of slf4j; see Shared
+        const Slf4j = {
+            "shared": ("2.0.20",),
+            "own": ("1.7.30", "2.0.20"),
+        };
+
+        #! the libraries that are on the shared classpath by one module and on that of its own Program by another
+        /** With each library, the versions on the shared classpath and those of modules with a classpath of their own.
+            A module that has loaded its library keeps it when another module shares it later, and gets the shared one
+            if that is there first.  So a library may only be entered here if both versions work for each module:
+
+            - angus-activation, istack-commons-runtime, jakarta.activation-api, jakarta.xml.bind-api, jaxb-core,
+              jaxb-runtime, txw2: the same version (Camel; Email, Tika)
+            - bcpkix, bcprov, bcutil: the same version (OPC UA; Tika, OpenDocument)
+            - slf4j: each version finds its own implementation, and no module gives its objects to another
+        */
+        const Shared = {
+            "angus-activation": {"shared": ("2.0.3",), "own": ("2.0.3",)},
+            "bcpkix-jdk18on": {"shared": ("1.87",), "own": ("1.87",)},
+            "bcprov-jdk18on": {"shared": ("1.87",), "own": ("1.87",)},
+            "bcutil-jdk18on": {"shared": ("1.87",), "own": ("1.87",)},
+            "istack-commons-runtime": {"shared": ("4.1.2",), "own": ("4.1.2",)},
+            "jakarta.activation-api": {"shared": ("2.1.4",), "own": ("2.1.4",)},
+            "jakarta.xml.bind-api": {"shared": ("4.0.5",), "own": ("4.0.5",)},
+            "jaxb-core": {"shared": ("4.0.9",), "own": ("4.0.9",)},
+            "jaxb-runtime": {"shared": ("4.0.9",), "own": ("4.0.9",)},
+            "slf4j-api": Slf4j,
+            "slf4j-nop": Slf4j,
+            "txw2": {"shared": ("4.0.9",), "own": ("4.0.9",)},
+        };
+    }
+
+    constructor() : Test("jni modules with the same Java library", "1.0", \ARGV) {
+        addTestCase("mail and Camel", \mailTest());
+        addTestCase("Tika and Camel", \tikaTest());
+        addTestCase("different versions of a logging library", \loggingTest());
+        addTestCase("the libraries on both kinds of classpath", \listTest());
+        set_return_value(main());
+    }
+
+    mailTest() {
+        # the case of the issue
+        check("load:EmailDataProvider", "load:CamelDataProvider", "mail", "camel", "mail");
+        check("load:EmailDataProvider", "mail", "load:CamelDataProvider", "mail", "camel");
+        check("load:CamelDataProvider", "load:EmailDataProvider", "mail", "camel");
+        check("load:CamelDataProvider", "camel", "load:EmailDataProvider", "mail");
+    }
+
+    tikaTest() {
+        check("load:TikaDataProvider", "load:CamelDataProvider", "tika", "camel");
+        check("load:TikaDataProvider", "tika", "load:CamelDataProvider", "camel", "tika");
+        check("load:CamelDataProvider", "load:TikaDataProvider", "camel", "tika");
+        # three modules with the same library
+        check("load:TikaDataProvider", "load:EmailDataProvider", "mail", "load:CamelDataProvider", "tika", "mail",
+            "camel");
+    }
+
+    loggingTest() {
+        check("load:IcsDataProvider", "load:CamelDataProvider", "calendar", "camel");
+        check("load:IcsDataProvider", "calendar", "load:CamelDataProvider", "camel", "calendar");
+        check("load:CamelDataProvider", "camel", "load:IcsDataProvider", "calendar");
+    }
+
+    #! runs the steps in a new process and checks what each one gives
+    private check(string step, ...) {
+        list<string> steps = (step,) + map cast<string>($1), argv;
+        string dir = get_script_dir() + "/library-order";
+        string cmd = sprintf("ulimit -c 0; env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS -u JDK_JAVA_OPTIONS "
+            "%s -b --enable-debug %s %s 2>&1", shellQuote(QORE_ARGV[0]),
+            shellQuote(dir + "/library-order-child.qr"), steps.join(" "));
+        int rc;
+        string out = backquote(cmd, \rc);
+        list<string> expected = map $1 + ": " + (Results{$1} ?? "ok"), steps;
+        list<string> found = map $1, out.split("\n"), $1 =~ /^(load:|mail:|tika:|calendar:|camel:)/;
+        assertEq(expected, found, steps.join(", ") + "\n" + out);
+        assertEq(0, rc, steps.join(", "));
+    }
+
+    listTest() {
+        # by the name of the library: the versions on each kind of classpath
+        hash<auto> libs = {"shared": {}, "own": {}};
+        string qlib = normalize_dir(get_script_dir() + "/../qlib");
+        int modules = 0;
+        foreach string file in ((glob(qlib + "/*/*.qm") ?? ()) + (glob(qlib + "/*.qm") ?? ())) {
+            bool found;
+            foreach string line in (ReadOnlyFile::readTextFile(file).split("\n")) {
+                *list<*string> m = line =~ x/^%module-cmd\(jni\)\s+(global-)?add-(?:relative-)?classpath\s+(\S+)/;
+                if (!m) {
+                    continue;
+                }
+                found = True;
+                foreach string jar in (m[1].split(":")) {
+                    *list<*string> name = basename(jar) =~ x/^(.*?)-(\d[\w.+-]*)\.jar$/;
+                    if (name) {
+                        libs{m[0] ? "shared" : "own"}{name[0]}{name[1]} = True;
+                    }
+                }
+            }
+            if (found) {
+                ++modules;
+            }
+        }
+        # the directives were found
+        assertGt(10, modules);
+        hash<auto> both = map {$1: {
+            "shared": sort(keys libs.shared{$1}),
+            "own": sort(keys libs.own{$1}),
+        }}, sort(keys libs.shared), libs.own{$1};
+        assertEq(Shared, both, "a library that is new here needs a look at both versions; see Shared");
+    }
+
+    #! quotes a string for the shell
+    private static string shellQuote(string s) {
+        return "'" + replace(s, "'", "'\\''") + "'";
+    }
+}

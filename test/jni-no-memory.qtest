@@ -1,0 +1,46 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+#
+# A value for which there is no memory raises an exception, and the process goes on
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%requires QUnit
+%requires Util
+%exec-class JniNoMemoryTest
+
+class JniNoMemoryTest inherits QUnit::Test {
+    public {
+        const Size = 192 * 1024 * 1024;
+        const NoMemory = "MEMORY-ALLOCATION-ERROR: the jni module could not allocate the memory that it needed to ";
+    }
+
+    constructor() : QUnit::Test("JniNoMemory", "1.0", \ARGV) {
+        addTestCase("a Java byte array and a large object without memory for them", \noMemoryTest());
+        set_return_value(main());
+    }
+
+    noMemoryTest() {
+        # the limit is one of the whole process
+        string cmd = sprintf("ulimit -c 0; '%s' -b --enable-debug '%s/no-memory/no-memory-child.qr' 2>&1",
+            QORE_ARGV[0], get_script_dir());
+        int rc;
+        string out = backquote(cmd, \rc);
+        list<string> lines = map $1, out.split("\n"), $1 =~ /^(before|limited|after|end|no limit)/;
+        if (lines.last() == "no limit") {
+            testSkip("the memory of a process cannot be limited here");
+        }
+        string value = sprintf("%d bytes, last 7", Size);
+        assertEq((
+            "before array: " + value,
+            "before lob: " + value,
+            "limited array: " + NoMemory + "convert a Java byte array to a binary value",
+            "limited lob: " + NoMemory + "read a large object",
+            "after array: " + value,
+            "after lob: " + value,
+            "end",
+        ), lines, out);
+        assertEq(0, rc, out);
+    }
+}

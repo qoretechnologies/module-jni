@@ -441,6 +441,31 @@ static inline bool jni_has_nul(const char* str, size_t len) {
     return memchr(str, '\0', len) != nullptr;
 }
 
+//! Raises \c MEMORY-ALLOCATION-ERROR; ExceptionSink::outOfMemory() is not used, as it ends the process
+/** @param xsink the exception is raised here
+    @param what what the memory was needed for (ex: \c "read a large object")
+*/
+static inline void jni_raise_no_memory(ExceptionSink* xsink, const char* what) {
+    xsink->raiseException("MEMORY-ALLOCATION-ERROR", "the jni module could not allocate the memory that it needed to "
+        "%s", what);
+}
+
+//! Allocates the buffer of a binary value; the value must not be written to if this fails
+/** @param b the value
+    @param size the size of the buffer in bytes
+    @param xsink \c MEMORY-ALLOCATION-ERROR is raised here if the memory cannot be allocated
+    @param what what the memory is needed for; see jni_raise_no_memory()
+
+    @return 0 for OK, -1 if the exception was raised
+*/
+[[nodiscard]] static inline int jni_preallocate(BinaryNode& b, size_t size, ExceptionSink* xsink, const char* what) {
+    if (size && b.preallocate(size)) {
+        jni_raise_no_memory(xsink, what);
+        return -1;
+    }
+    return 0;
+}
+
 //! Raises \c JNI-ERROR if a name has a NUL character (qore#6738)
 /** A name (ex: a class, method, field, function or module name) is a NUL-terminated string in %Qore and in JNI, so
     a name with a NUL character would be cut at it, and name something else: it is refused instead, with the error
@@ -815,6 +840,8 @@ struct JniJavaCallerRecord {
     QoreProgram* pgm = nullptr;
     //! true if code of \c pgm runs on the thread as long as the record is used (never in the record of an owner)
     bool running = false;
+    //! true if \c pgm is the owner of a Java closure, which keeps its memory as long as the record is used
+    bool owner = false;
 };
 
 //! Returns the record of the code that obtained a value from Java on the thread (qore#7023)

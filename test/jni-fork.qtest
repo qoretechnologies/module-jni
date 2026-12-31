@@ -368,9 +368,8 @@ class JniForkTest inherits QUnit::Test {
             # the exit status: a child that crashes in its cleanup also closes the pipe
             assertRegex("parent: the child has ended: exited 0", output, label);
             if (ending == "exit") {
-                # exit() deletes no Program, and the module's exit handler leaves it allocated
-                assertRegex("jni-dbg: abandonGlobalContext: forked child: left the Program allocated", output, label);
-                assertFalse(output =~ /deleted the Program/, label);
+                # exit() deletes neither the Program nor the module; a child process runs no exit handlers with Qore 3
+                assertFalse(output =~ /deleted the Program|the module has been deleted/, label);
             } else if (hold == "own-program") {
                 # the thread that ends the module uses the Program, which is not deleted under it
                 assertRegex("jni-dbg: clearGlobalContext: forked child: kept the Program for this thread", output,

@@ -165,6 +165,11 @@ module JdbcDataProvider {
     The app requires DataProvider 3.12 or later and declares <tt>external_io</tt> for its Java calls.
     Data provider consumers reject sandboxed callers with <tt>APP-SANDBOX-ACCESS-DENIED</tt>.
 
+    A sandbox that trusts its code with uncontrolled APIs (\c SandboxManager::setUncontrolledApiPolicy()) allows the
+    app if its filesystem and network policies, with the one for binds, restrict nothing.  The JDBC driver connects to
+    its destinations itself and applies no policy, so with a policy that restricts any of them, a connection is
+    refused (\c INVALID-FUNCTION-ACCESS).
+
     The \c classpath and \c driver_class options, and a \c url with driver properties, are refused to sandboxed
       code (\c JNI-SANDBOX-ERROR).
 

@@ -565,10 +565,13 @@ public class AbstractMqttDataProvider inherits DataProvider::AbstractDataProvide
     }
 
     #! Returns a client for the given options
-    /** @throw PERMISSION-DENIED the calling code is restricted from the \c FILESYSTEM functional domain, and the
+    /** @throw APP-SANDBOX-ACCESS-DENIED the calling code is sandboxed
+        @throw PERMISSION-DENIED the calling code is restricted from the \c FILESYSTEM functional domain, and the
         options name a keystore or truststore file
     */
     static hash<auto> getClient(hash<auto> copts, *LoggerInterface logger) {
+        # Java I/O that the sandbox does not control: sandboxed code is refused
+        DataProviderActionCatalog::checkSandboxAccess(MqttDataProvider::AppName);
         # the options of the calling code (qore#7811)
         AbstractMqttDataProvider::checkFileOptions(copts);
         return AbstractMqttDataProvider::getClientIntern(copts, logger);

@@ -297,6 +297,20 @@ public final class JdbcTransactionDriver implements Driver {
         lobRelease = new CountDownLatch(1);
     }
 
+    private static byte[] huge;
+
+    /** Makes the array of hugeBytes() and returns its size */
+    public static synchronized int makeHugeBytes() {
+        huge = new byte[192 * 1024 * 1024];
+        huge[huge.length - 1] = 7;
+        return huge.length;
+    }
+
+    /** Returns the array that makeHugeBytes() has made */
+    public static synchronized byte[] hugeBytes() {
+        return huge;
+    }
+
     /** Waits until a reader reads the second chunk of the blocking large object */
     public static void awaitLobEntered() throws InterruptedException {
         lobEntered.await();
@@ -508,6 +522,11 @@ public final class JdbcTransactionDriver implements Driver {
             new Column("ReadFails", Types.BLOB, "blob", 0, 0, ResultSetMetaData.columnNullable, "java.sql.Blob",
                 (Supplier<Object>) () -> lob("ReadFails", new byte[] {1}, new AbstractMethodError("free"),
                     new SQLException("injected read error"), false)),
+        });
+        // a large object of the size of hugeBytes()
+        typedResultSets.put("lobhuge", new Column[] {
+            new Column("Huge", Types.BLOB, "blob", 0, 0, ResultSetMetaData.columnNullable, "java.sql.Blob",
+                (Supplier<Object>) () -> lob("Huge", hugeBytes(), null, null, false)),
         });
         // large objects of an unknown length (length() < 0), which are read until a chunk is shorter than requested
         typedResultSets.put("lobunknown", new Column[] {

@@ -107,10 +107,11 @@ QoreJniFunctionalInterface::QoreJniFunctionalInterface(jobject obj)
     if (src_pgm) {
         src_pgm->depRef();
     }
-    // the owner is only compared with Program pointers: its memory is kept, so that no Program created later at its
-    // address is taken for it
+    // the memory of the owner is kept, so that no Program created later at its address is taken for it, and so that a
+    // call can find out whether it still exists and which sandboxes it has (JniJavaCallerRecord::owner)
     if (owner.pgm) {
         owner.pgm->depRef();
+        owner.owner = true;
     }
 }
 

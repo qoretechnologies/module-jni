@@ -448,6 +448,21 @@ string sub mqtt_client(string keystore) {
         \"ssl.keystore.location\": keystore}); return \"created\"; });
 }
 
+string sub opcua_conn(string keystore) {
+    return res(sub () { new OpcUaConnection(\"c\", \"c\", \"opcua://127.0.0.1:1\", {},
+        {\"ssl.keystore.location\": keystore}); return \"created\"; });
+}
+
+string sub opcua_dp(string option, string file) {
+    return res(sub () { new OpcUaDataProvider({\"url\": \"opc.tcp://127.0.0.1:1\", option: file});
+        return \"created\"; });
+}
+
+string sub opcua_client(string option, string file) {
+    return res(sub () { OpcUaDataProvider::getClient({\"url\": \"opc.tcp://127.0.0.1:1\", \"connect_timeout\": 1000,
+        option: file}); return \"created\"; });
+}
+
 string sub child(object o, string name) {
     return res(sub () { o.getChildProviderEx(name); return \"created\"; });
 }
@@ -700,6 +715,15 @@ string sub kafka_own_client_config(object conn) {
                 p.callFunction("mqtt_dp", ods), l + "mqtt data provider keystore");
             assertRegex("^PERMISSION-DENIED: the calling code may not use the mqtt option",
                 p.callFunction("mqtt_client", ods), l + "mqtt client keystore");
+            # OPC UA key store and trust store options, which the module reads
+            assertRegex("^PERMISSION-DENIED: code restricted from the FILESYSTEM functional domain cannot create "
+                "connection", p.callFunction("opcua_conn", ods), l + "opcua connection keystore");
+            foreach string opt in ("ssl.keystore.location", "ssl.truststore.location") {
+                assertRegex("^PERMISSION-DENIED: the calling code may not use the opcua option",
+                    p.callFunction("opcua_dp", opt, ods), l + "opcua data provider " + opt);
+                assertRegex("^PERMISSION-DENIED: the calling code may not use the opcua option",
+                    p.callFunction("opcua_client", opt, ods), l + "opcua client " + opt);
+            }
             # already refused by FileLocationHandler to a direct caller
             assertDenied(p.callFunction("ods_list", ods), "file", l + "ods list-worksheets path");
             assertDenied(p.callFunction("excel_list", xlsx), "file", l + "excel list-worksheets path");
@@ -941,6 +965,7 @@ string sub kafka_own_client_config(object conn) {
         KafkaConnection kafka("c", "c", "kafka://127.0.0.1:1");
         MqttConnection mqtt("c", "c", "mqtt://127.0.0.1:1", {}, {"ssl.keystore.location": ods});
         BusyLightConnection busylight("c", "c", "bltcp://127.0.0.1:1", {}, {"ssl.keystore.location": ods});
+        OpcUaConnection opcua("c", "c", "opcua://127.0.0.1:1", {}, {"ssl.keystore.location": ods});
         AccessReadDataProvider access(accdb);
         JmsConnection jms("c", "c", "jms://x", {},
             {"provider_classpath": jarOf("JmsLibrary"), "connection_factory_class": classOf("JmsLibrary")});
@@ -952,6 +977,8 @@ string sub kafka_own_client_config(object conn) {
             assertRegex("^(ok|JNI-ERROR: org.flywaydb.core.api.FlywayException: No database found)",
                 p.callFunction("lib_dp", fw), l + "flyway connection data provider with the host's locations");
             assertEq("ok", p.callFunction("lib_dp", kafka), l + "kafka connection data provider");
+            assertEq("ok", p.callFunction("lib_dp", opcua), l + "opcua connection data provider with the host's "
+                "keystore");
             assertEq("ok", p.callFunction("lib_dp", mqtt), l + "mqtt connection data provider with the host's "
                 "keystore");
             # the host's classpath is added and the connection factory class loaded, which has no URL setter
@@ -1073,7 +1100,31 @@ class XJms inherits JmsConnection {
         try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
     }
 }
+class XOpcUa inherits OpcUaConnection {
+    static string f(OpcUaConnection c, hash<auto> h) {
+        try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
+    }
+}
+class XJdbc inherits JdbcConnection {
+    static string f(JdbcConnection c, hash<auto> h) {
+        try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
+    }
+}
+class XFlyway inherits FlywayConnection {
+    static string f(FlywayConnection c, hash<auto> h) {
+        try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
+    }
+}
+class XKafka inherits KafkaConnection {
+    static string f(KafkaConnection c, hash<auto> h) {
+        try { c.getImpl(False, h); return \"ok\"; } catch (hash<ExceptionInfo> ex) { return ex.err + \": \" + ex.desc; }
+    }
+}
 string sub mqtt_get_impl(object c, hash<auto> h) { return XMqtt::f(c, h); }
+string sub jdbc_get_impl(object c, hash<auto> h) { return XJdbc::f(c, h); }
+string sub flyway_get_impl(object c, hash<auto> h) { return XFlyway::f(c, h); }
+string sub kafka_get_impl(object c, hash<auto> h) { return XKafka::f(c, h); }
+string sub opcua_get_impl(object c, hash<auto> h) { return XOpcUa::f(c, h); }
 string sub jms_get_impl(object c, hash<auto> h) { return XJms::f(c, h); }
 ");
             string l = r.label + ": subclass: lent ";
@@ -1083,6 +1134,19 @@ string sub jms_get_impl(object c, hash<auto> h) { return XJms::f(c, h); }
             assertRegex(lentRefused("XMqtt", "getImpl", "MqttConnection"), p.callFunction("mqtt_get_impl",
                 new MqttConnection("c", "c", "mqtt://127.0.0.1:1"), {"ssl.keystore.location": ods}),
                 l + "mqtt getImpl() runtime options");
+            assertRegex(lentRefused("XOpcUa", "getImpl", "OpcUaConnection"), p.callFunction("opcua_get_impl",
+                new OpcUaConnection("c", "c", "opcua://127.0.0.1:1"), {"ssl.keystore.location": ods}),
+                l + "opcua getImpl() runtime options");
+            hash<auto> login = {"user": "u", "password": "p"};
+            assertRegex(lentRefused("XJdbc", "getImpl", "JdbcConnection"), p.callFunction("jdbc_get_impl",
+                new JdbcConnection("c", "c", "jdbc:qore-provider-path-none://x", {}, login),
+                {"url": "jdbc:qore-provider-path-none://other"}), l + "jdbc getImpl() runtime options");
+            assertRegex(lentRefused("XFlyway", "getImpl", "FlywayConnection"), p.callFunction("flyway_get_impl",
+                new FlywayConnection("c", "c", "flyway://127.0.0.1:1/x", {}, login),
+                {"url": "jdbc:qore-provider-path-none://other"}), l + "flyway getImpl() runtime options");
+            assertRegex(lentRefused("XKafka", "getImpl", "KafkaConnection"), p.callFunction("kafka_get_impl",
+                new KafkaConnection("c", "c", "kafka://127.0.0.1:1"), {"bootstrap.servers": "127.0.0.1:2"}),
+                l + "kafka getImpl() runtime options");
             assertRegex(lentRefused("XJms", "getImpl", "JmsConnection"), p.callFunction("jms_get_impl",
                 new JmsConnection("c", "c", "jms://x", {}, {"connection_factory_class": classOf("Refused")}),
                 {"provider_classpath": jarOf("Refused")}), l + "jms getImpl() runtime options");
@@ -1819,6 +1883,9 @@ auto sub attack(object o) { return XKafka::f(o); }
         # MQTT keystore options
         assertEq("ok: \"created\"", p.callFunction("mqtt_conn", ods), "mqtt connection keystore");
         assertEq("ok: \"created\"", p.callFunction("mqtt_client", ods), "mqtt client keystore");
+        assertEq("ok: \"created\"", p.callFunction("opcua_conn", ods), "opcua connection keystore");
+        assertEq("ok: \"created\"", p.callFunction("opcua_dp", "ssl.keystore.location", ods),
+            "opcua data provider keystore");
     }
 
     lentHostPathTest() {

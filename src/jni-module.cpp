@@ -361,8 +361,7 @@ static void jni_raise_callback_error(ExceptionSink& xsink, const char* what) noe
         try {
             throw;
         } catch (std::bad_alloc&) {
-            xsink.raiseException("MEMORY-ALLOCATION-ERROR", "the jni module could not allocate the memory that it "
-                "needed to %s", what);
+            jni::jni_raise_no_memory(&xsink, what);
         } catch (std::exception& e) {
             xsink.raiseException("JNI-ERROR", "the jni module could not %s: %s", what, e.what());
         } catch (...) {
@@ -918,7 +917,7 @@ static void jni_module_init(QoreModuleInitContext& ctx, ExceptionSink& xsink) {
     // the JVM is started, so that no fork() is missed, and removed
     // when the module is deleted, or here if its initialization fails, as the module is then unloaded
     if (jni::Jvm::registerForkHandler()) {
-        xsink.outOfMemory();
+        jni::jni_raise_no_memory(&xsink, "register its handler for fork()");
         return;
     }
     fork_handler_registered = true;
