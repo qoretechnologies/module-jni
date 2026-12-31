@@ -27,7 +27,7 @@
 %modern
 
 # supports using the DataProvider module
-%requires(reexport) DataProvider >= 3.12
+%requires(reexport) DataProvider >= 3.74
 %requires DocumentInputLimits
 %requires FileLocationHandler >= 3.6
 %requires Util
@@ -49,7 +49,7 @@
 %module-cmd(jni) import org.qore.dataprovider.avro.AvroWriter
 
 module AvroDataProvider {
-    version = "1.4";
+    version = "1.5";
     desc = "user module providing a data provider API for reading and writing Apache Avro data files";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -321,6 +321,12 @@ AvroReadDataProvider dp("input.avro", {"max_size": 1024 * 1024, "max_uncompresse
 */
 
 /** @page avrodataproviderreleasenotes AvroDataProvider Release Notes
+
+    @section AvroDataProvider_v1_5 AvroDataProvider Module Version 1.5
+    - @ref AvroDataProvider::AvroWriteDataProvider "AvroWriteDataProvider" asks the object
+      given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
+      record
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section AvroDataProvider_v1_4 AvroDataProvider Module Version 1.4
     - a @ref AvroDataProvider::AvroWriteDataProvider "AvroWriteDataProvider" writes its file or stream only with

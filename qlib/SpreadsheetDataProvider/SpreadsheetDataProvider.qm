@@ -27,7 +27,7 @@
 %modern
 
 # supports using the DataProvider module
-%requires(reexport) DataProvider >= 3.12
+%requires(reexport) DataProvider >= 3.74
 # column masks are converted to display format codes as the ExcelDataProvider module converts them
 %requires ValueMask
 
@@ -35,7 +35,7 @@
 %requires SpreadsheetJavaBridge
 
 module SpreadsheetDataProvider {
-    version = "1.8";
+    version = "1.9";
     desc = "user module providing a sandbox-safe data provider API for reading and writing Excel and OpenDocument "
         "spreadsheets in memory";
     author = "David Nichols <david@qore.org>";
@@ -788,6 +788,14 @@ workbook may expand to when it is read; all parts read together may expand to fo
 */
 
 /** @page spreadsheetdataproviderreleasenotes SpreadsheetDataProvider Release Notes
+
+    @section spreadsheetdataprovider_v1_9 SpreadsheetDataProvider v1.9
+    - @ref SpreadsheetDataProvider::SpreadsheetWriteDataProvider "SpreadsheetWriteDataProvider" asks the object
+      given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
+      record
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - a worksheet name with a character that an XML document cannot contain, such as a control character, is refused;
+      before, \c "?" was written in its place
 
     @section spreadsheetdataprovider_v1_8 SpreadsheetDataProvider v1.8
     - a @ref SpreadsheetDataProvider::SpreadsheetWriteDataProvider "SpreadsheetWriteDataProvider" cannot be copied

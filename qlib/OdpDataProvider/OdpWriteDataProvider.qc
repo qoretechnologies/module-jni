@@ -28,6 +28,9 @@ public namespace OdpDataProvider {
 /** The file or stream is written only with commit() or
     @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()"; a provider that is released with records that
     were neither written nor given up with rollback() raises an exception
+
+    The records stay in memory until they are written or given up; trusted code can limit them with
+    @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()".
 */
 public class OdpWriteDataProvider inherits DataProvider::AbstractDataProvider {
     public {
@@ -246,15 +249,27 @@ public class OdpWriteDataProvider inherits DataProvider::AbstractDataProvider {
         For table mode, the record should have key-value pairs matching the table columns.
     */
     private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        if (keep_limited) {
+            keepValue("odp-write", rec);
+            on_error cancelKeptRecord();
+            writeRecord(rec);
+            acceptKeptRecord();
+        } else {
+            writeRecord(rec);
+        }
+        ++created;
+        output.recordCreated();
+        return rec;
+    }
+
+    #! Writes a record in the form of the content type
+    private:internal writeRecord(hash<auto> rec) {
         string content_type = opts.content_type ?? "slides";
         if (content_type == "slides") {
             writer.writeSlide(rec.title ?? "", rec.body ?? "", rec.notes ?? "", rec.layout ?? "TITLE_AND_CONTENT");
         } else {
             writer.writeRow(rec);
         }
-        ++created;
-        output.recordCreated();
-        return rec;
     }
 
     #! Commits (writes) the ODP file
@@ -277,6 +292,8 @@ public class OdpWriteDataProvider inherits DataProvider::AbstractDataProvider {
         # taken out first: the writer is not used again if it cannot be closed, or if code of the output calls this
         # provider
         OdpWriter w = remove writer;
+        # after the writer is gone
+        on_exit releaseAllKept();
         on_exit {
             w.close();
             delete w;
@@ -291,6 +308,7 @@ public class OdpWriteDataProvider inherits DataProvider::AbstractDataProvider {
         output.setDone();
         if (writer) {
             # taken out first: the records are given up even if the writer cannot be closed
+            on_exit releaseAllKept();
             OdpWriter w = remove writer;
             w.close();
             delete w;

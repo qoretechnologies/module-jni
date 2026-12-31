@@ -50,6 +50,8 @@ import java.util.ArrayList;
 import java.util.Date;
 
 import org.qore.jni.Hash;
+import org.qore.dataprovider.format.OdfContent;
+import org.qore.dataprovider.format.XmlText;
 
 /**
  * Helper class for writing ODP (LibreOffice Impress) presentations.
@@ -190,7 +192,7 @@ public class OdpWriter implements Closeable {
     private DrawPageElement createNewSlide(String layout) throws Exception {
         DrawPageElement page = contentDom.newOdfElement(DrawPageElement.class);
         String slideName = layout != null && !layout.isEmpty() ? layout : "page" + (recordCount + 1);
-        page.setDrawNameAttribute(slideName);
+        page.setDrawNameAttribute(XmlText.clean(slideName));
         document.getContentRoot().appendChild(page);
         return page;
     }
@@ -226,7 +228,7 @@ public class OdpWriter implements Closeable {
         String[] lines = text.split("\n");
         for (String line : lines) {
             TextPElement para = contentDom.newOdfElement(TextPElement.class);
-            para.setTextContent(line);
+            para.setTextContent(XmlText.clean(line));
             textBox.appendChild(para);
         }
     }
@@ -255,7 +257,7 @@ public class OdpWriter implements Closeable {
         String[] lines = notesText.split("\n");
         for (String line : lines) {
             TextPElement para = contentDom.newOdfElement(TextPElement.class);
-            para.setTextContent(line);
+            para.setTextContent(XmlText.clean(line));
             textBox.appendChild(para);
         }
     }
@@ -296,6 +298,12 @@ public class OdpWriter implements Closeable {
     }
 
     private void writeTableRow(Hash data) {
+        // checked before anything is made for the table
+        if (currentTable == null && headers.isEmpty() && data.keySet().isEmpty()) {
+            throw new IllegalArgumentException("the first record of a table without headers has no fields, so there "
+                + "are no columns to write");
+        }
+
         try {
             // Initialize table if needed
             if (currentTable == null) {
@@ -333,7 +341,7 @@ public class OdpWriter implements Closeable {
                 OdfTableRow headerRow = currentTable.getRowByIndex(0);
                 for (int i = 0; i < headers.size(); i++) {
                     OdfTableCell cell = currentTable.getCellByPosition(i, 0);
-                    cell.setStringValue(headers.get(i));
+                    cell.setStringValue(XmlText.clean(headers.get(i)));
                 }
                 headersWritten = true;
             }
@@ -344,7 +352,7 @@ public class OdpWriter implements Closeable {
             for (int i = 0; i < headers.size(); i++) {
                 OdfTableCell cell = currentTable.getCellByPosition(i, rowIdx);
                 Object value = data.get(headers.get(i));
-                cell.setStringValue(valueToString(value));
+                cell.setStringValue(XmlText.clean(valueToString(value)));
             }
 
             ++recordCount;
@@ -392,7 +400,7 @@ public class OdpWriter implements Closeable {
      * @param path The file path to write to
      */
     public void writeToFile(String path) throws Exception {
-        document.save(path);
+        OdfContent.save(document, path);
     }
 
     /**
@@ -401,7 +409,7 @@ public class OdpWriter implements Closeable {
      * @param stream The output stream to write to
      */
     public void writeToStream(OutputStream stream) throws Exception {
-        document.save(stream);
+        OdfContent.save(document, stream);
     }
 
     /**
@@ -420,7 +428,7 @@ public class OdpWriter implements Closeable {
      */
     public byte[] getBytes() throws Exception {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            document.save(out);
+            OdfContent.save(document, out);
             return out.toByteArray();
         }
     }

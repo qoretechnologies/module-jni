@@ -1,0 +1,707 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+
+%no-child-restrictions
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires jni
+%requires QUnit
+%requires Util
+%requires reflection
+
+%module-cmd(jni) add-relative-classpath ../build/qore-jni.jar
+%module-cmd(jni) add-relative-classpath ../build/qore-jni-compiler.jar
+%module-cmd(jni) import org.qore.jni.QoreURLClassLoader
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+
+%exec-class JniCompilerChildProgramTest
+
+# Parent Program's Qore class of the same name as the child's class
+class SameQoreClass {
+    string who() {
+        return "parent";
+    }
+
+    string parentOnly() {
+        return "from-parent";
+    }
+}
+
+# Parent helper whose code creates a QoreJavaCompiler without arguments
+object sub make_parent_compiler() {
+    return new QoreJavaCompiler();
+}
+
+#! QoreJavaCompiler without explicit class loader uses the calling Program's class loader (qore#10386)
+/** When a parent Program imports QoreJavaCompiler and a child Program constructs QoreJavaCompiler without
+    arguments (or with options only), the compiler must use the class loader of the Program whose code
+    creates it, not the parent Program that imported the class.
+*/
+class JniCompilerChildProgramTest inherits QUnit::Test {
+    constructor() : QUnit::Test("JNI QoreJavaCompiler class loader in child Program", "1.0", \ARGV) {
+        addTestCase("child Program QoreJavaCompiler() compiles against child Qore class", \childQoreClassTest());
+        addTestCase("child Program QoreJavaCompiler() compiles against child Java class", \childJavaClassTest());
+        addTestCase("child Program that also imports QoreJavaCompiler uses child class loader", \childAlsoImportsTest());
+        addTestCase("child Program QoreJavaCompiler(options) uses child class loader", \childOptionsOverloadTest());
+        addTestCase("explicit class loader argument is still respected", \explicitLoaderTest());
+        addTestCase("PO_NO_INHERIT_PROGRAM_DATA child creates jni data on demand", \noProgramDataChildTest());
+        addTestCase("grandchild Program uses grandchild class loader", \grandchildTest());
+        addTestCase("top-level, closure, reflection, and subclass call sites in child", \childCallSitesTest());
+        addTestCase("a call that a restricting sandbox governs uses the class loader of the code that makes it",
+            \governedCallTest());
+        addTestCase("a call that a restricting sandbox governs is refused if its Program is not known",
+            \governedTopLevelTest());
+        addTestCase("a class of the child created with reflection by the parent", \parentReflectionTest());
+        addTestCase("parent Program and parent helper use parent class loader", \parentControlTest());
+        addTestCase("Java code calling new QoreJavaCompiler() still uses QoreURLClassLoader.getCurrent()",
+            \javaCallerKeepsCurrentTest());
+        addTestCase("child Program QoreKotlinCompiler() uses child class loader", \kotlinChildTest());
+        set_return_value(main());
+    }
+
+    private string makeSameQoreJavaSrc(string class_name, string method_name) {
+        return sprintf("public class %s extends qore.SameQoreClass {
+    public %s() throws Throwable { }
+    public static String run() throws Throwable {
+        %s o = new %s();
+        return o.who() + \":\" + o.%s();
+    }
+}
+", class_name, class_name, class_name, class_name, method_name);
+    }
+
+    childQoreClassTest() {
+        # Ensure parent's Java class for qore.SameQoreClass is already loaded before the child runs
+        object parent_cls = cast<QoreURLClassLoader>(get_class_loader()).loadClass("qore.SameQoreClass");
+        assertEq("qore.SameQoreClass", parent_cls.getName());
+
+        Program child(PO_NEW_STYLE);
+        child.parse("%modern
+class SameQoreClass {
+    string who() { return 'child'; }
+    string childOnly() { return 'from-child'; }
+}
+
+hash<auto> sub compile_in_child(string name, string src) {
+    QoreJavaCompiler c();
+    on_exit c.close();
+    bool own_parent = c.getClassLoader().getParent().equals(jni::get_class_loader());
+    object cls = c.compile({name: src}){name}.cls;
+    return {
+        'own_parent': own_parent,
+        'result': cls.getMethod('run').invoke(NOTHING),
+    };
+}
+", "child-qore-class");
+
+        hash<auto> rv = child.callFunction("compile_in_child", "ChildUser1",
+            makeSameQoreJavaSrc("ChildUser1", "childOnly"));
+        assertTrue(rv.own_parent, "compiler's class loader parent is the child's class loader");
+        assertEq("child:from-child", rv.result, "compiled against child's SameQoreClass");
+
+        # Parent-only method must NOT be visible to the child's compiler
+        assertThrows("JNI-ERROR", "QoreJavaCompilerException", \child.callFunction(),
+            ("compile_in_child", "ChildUserBad", makeSameQoreJavaSrc("ChildUserBad", "parentOnly")));
+    }
+
+    childJavaClassTest() {
+        # Compile two distinct Java classes of the same name samepkg.SameJavaHelper: one on parent's classpath,
+        # one on child's classpath
+        string parent_src = "package samepkg;
+public class SameJavaHelper {
+    public static String who() { return \"parent\"; }
+    public static String parentOnly() { return \"from-parent\"; }
+}
+";
+        string child_src = "package samepkg;
+public class SameJavaHelper {
+    public static String who() { return \"child\"; }
+    public static String childOnly() { return \"from-child\"; }
+}
+";
+        binary parent_bytes;
+        {
+            QoreJavaCompiler c();
+            on_exit c.close();
+            parent_bytes = c.compile({"samepkg.SameJavaHelper": parent_src})."samepkg.SameJavaHelper"
+                .file.openInputStream().readAllBytes();
+        }
+        binary child_bytes;
+        {
+            QoreJavaCompiler c();
+            on_exit c.close();
+            child_bytes = c.compile({"samepkg.SameJavaHelper": child_src})."samepkg.SameJavaHelper"
+                .file.openInputStream().readAllBytes();
+        }
+
+        string base_dir = tmp_location() + "/jni-10386-" + getpid() + "-" + clock_getmicros();
+        string parent_dir = base_dir + "/parent";
+        string child_dir = base_dir + "/child";
+        mkdir_ex(parent_dir + "/samepkg", 0700, True);
+        mkdir_ex(child_dir + "/samepkg", 0700, True);
+        on_exit {
+            unlink(parent_dir + "/samepkg/SameJavaHelper.class");
+            unlink(child_dir + "/samepkg/SameJavaHelper.class");
+            rmdir(parent_dir + "/samepkg");
+            rmdir(child_dir + "/samepkg");
+            rmdir(parent_dir);
+            rmdir(child_dir);
+            rmdir(base_dir);
+        }
+        {
+            File f();
+            f.open2(parent_dir + "/samepkg/SameJavaHelper.class", O_CREAT | O_WRONLY | O_TRUNC);
+            f.write(parent_bytes);
+        }
+        {
+            File f();
+            f.open2(child_dir + "/samepkg/SameJavaHelper.class", O_CREAT | O_WRONLY | O_TRUNC);
+            f.write(child_bytes);
+        }
+
+        # Put parent's version on a parent Program's classpath and child's version on the child Program's classpath
+        Program parent(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        parent.issueModuleCmd("jni", "add-classpath " + parent_dir);
+        parent.parse("%modern
+%requires jni
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+
+string sub compile_parent(string name, string method) {
+    QoreJavaCompiler c();
+    on_exit c.close();
+    string src = sprintf('public class %s {
+        public static String run() { return samepkg.SameJavaHelper.who() + \":\" + samepkg.SameJavaHelper.%s(); }
+    }', name, method);
+    object cls = c.compile({name: src}){name}.cls;
+    return cls.getMethod('run').invoke(NOTHING);
+}
+
+Program sub make_child(string child_dir, binary child_bytes) {
+    Program child(PO_NEW_STYLE);
+    child.issueModuleCmd('jni', 'add-classpath ' + child_dir);
+    child.issueModuleCmd('jni', 'define-class samepkg/SameJavaHelper ' + child_bytes.toBase64());
+    child.parse(\"%modern
+string sub compile_child(string name, string method) {
+    QoreJavaCompiler c();
+    on_exit c.close();
+    string src = sprintf('public class %s {
+        public static String run() { return samepkg.SameJavaHelper.who() + \\\":\\\" + samepkg.SameJavaHelper.%s(); }
+    }', name, method);
+    object cls = c.compile({name: src}){name}.cls;
+    return cls.getMethod('run').invoke(NOTHING);
+}
+\", 'child-java-class');
+    return child;
+}
+", "parent-java-class");
+
+        assertEq("parent:from-parent", parent.callFunction("compile_parent", "ParentJavaUser", "parentOnly"),
+            "parent QoreJavaCompiler() compiles against parent's SameJavaHelper");
+        Program child = parent.callFunction("make_child", child_dir, child_bytes);
+        assertEq("child:from-child", child.callFunction("compile_child", "ChildJavaUser", "childOnly"),
+            "child QoreJavaCompiler() compiles and links against child's SameJavaHelper");
+        assertThrows("JNI-ERROR", "QoreJavaCompilerException", \child.callFunction(),
+            ("compile_child", "ChildJavaUserBad", "parentOnly"));
+    }
+
+    childAlsoImportsTest() {
+        # Even if the child explicitly issues `%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler`,
+        # the QoreClass is inherited from the parent Program; QoreJavaCompiler() must still use the child's loader
+        Program child(PO_NEW_STYLE);
+        child.parse("%modern
+%requires jni
+%module-cmd(jni) import org.qore.jni.compiler.QoreJavaCompiler
+class SameQoreClass {
+    string who() { return 'child-import'; }
+    string childOnly() { return 'from-child-import'; }
+}
+
+string sub run(string src) {
+    QoreJavaCompiler c();
+    on_exit c.close();
+    return c.compile({'ChildImportUser': src}).ChildImportUser.cls.getMethod('run').invoke(NOTHING);
+}
+", "child-also-imports");
+
+        assertEq("child-import:from-child-import",
+            child.callFunction("run", makeSameQoreJavaSrc("ChildImportUser", "childOnly")));
+    }
+
+    childOptionsOverloadTest() {
+        Program child(PO_NEW_STYLE);
+        child.parse("%modern
+class SameQoreClass {
+    string who() { return 'child-opts'; }
+    string childOnly() { return 'from-child-opts'; }
+}
+
+string sub run_with_list(string name, string src) {
+    QoreJavaCompiler c(('-g',));
+    on_exit c.close();
+    return c.compile({name: src}){name}.cls.getMethod('run').invoke(NOTHING);
+}
+
+string sub run_with_nothing(string name, string src) {
+    QoreJavaCompiler c(NOTHING);
+    on_exit c.close();
+    return c.compile({name: src}){name}.cls.getMethod('run').invoke(NOTHING);
+}
+
+string sub run_with_string_opt(string name, string src) {
+    # single string matches constructor(*softlist<*string>) -> QoreJavaCompiler(String[])
+    QoreJavaCompiler c('-g');
+    on_exit c.close();
+    return c.compile({name: src}){name}.cls.getMethod('run').invoke(NOTHING);
+}
+", "child-options");
+
+        assertEq("child-opts:from-child-opts",
+            child.callFunction("run_with_list", "ChildOptsList", makeSameQoreJavaSrc("ChildOptsList", "childOnly")));
+        assertEq("child-opts:from-child-opts",
+            child.callFunction("run_with_nothing", "ChildOptsNothing",
+                makeSameQoreJavaSrc("ChildOptsNothing", "childOnly")));
+        assertEq("child-opts:from-child-opts",
+            child.callFunction("run_with_string_opt", "ChildOptsString",
+                makeSameQoreJavaSrc("ChildOptsString", "childOnly")));
+    }
+
+    explicitLoaderTest() {
+        object parent_loader = get_class_loader();
+        Program child(PO_NEW_STYLE);
+        child.parse("%modern
+class SameQoreClass {
+    string who() { return 'child-explicit'; }
+    string childOnly() { return 'from-child-explicit'; }
+}
+
+string sub run_with_loader(object loader, string name, string src) {
+    QoreJavaCompiler c(loader, NOTHING);
+    on_exit c.close();
+    return c.compile({name: src}){name}.cls.getMethod('run').invoke(NOTHING);
+}
+
+object sub child_loader() {
+    return jni::get_class_loader();
+}
+", "child-explicit");
+
+        # Explicit child loader compiles against child's SameQoreClass
+        assertEq("child-explicit:from-child-explicit",
+            child.callFunction("run_with_loader", child.callFunction("child_loader"), "ExplicitChild",
+                makeSameQoreJavaSrc("ExplicitChild", "childOnly")));
+
+        # Explicit parent loader still compiles against parent's SameQoreClass
+        assertEq("parent:from-parent",
+            child.callFunction("run_with_loader", parent_loader, "ExplicitParent",
+                makeSameQoreJavaSrc("ExplicitParent", "parentOnly")));
+    }
+
+    noProgramDataChildTest() {
+        # Child created with PO_NO_INHERIT_PROGRAM_DATA has no jni external data until QoreJavaCompiler() runs
+        Program child(PO_NEW_STYLE | PO_NO_INHERIT_PROGRAM_DATA);
+        child.parse("%modern
+class SameQoreClass {
+    string who() { return 'no-data-child'; }
+    string childOnly() { return 'from-no-data-child'; }
+}
+
+hash<auto> sub run(string name, string src) {
+    QoreJavaCompiler c();
+    on_exit c.close();
+    bool own_parent = c.getClassLoader().getParent().equals(jni::get_class_loader());
+    object cls = c.compile({name: src}){name}.cls;
+    return {
+        'own_parent': own_parent,
+        'result': cls.getMethod('run').invoke(NOTHING),
+    };
+}
+", "child-no-program-data");
+
+        hash<auto> rv = child.callFunction("run", "NoDataChildUser",
+            makeSameQoreJavaSrc("NoDataChildUser", "childOnly"));
+        assertTrue(rv.own_parent, "PO_NO_INHERIT_PROGRAM_DATA child gets its own class loader");
+        assertEq("no-data-child:from-no-data-child", rv.result);
+
+        # Also a PO_NO_INHERIT_PROGRAM_DATA child defining a Qore subclass of QoreJavaCompiler (self->getProgram()
+        # is the child, which has no jni data yet so setContext() falls back before the compiler caller check)
+        Program sub_child(PO_NEW_STYLE | PO_NO_INHERIT_PROGRAM_DATA);
+        sub_child.parse("%modern
+class SameQoreClass {
+    string who() { return 'no-data-sub'; }
+    string childOnly() { return 'from-no-data-sub'; }
+}
+
+class NoDataSubCompiler inherits QoreJavaCompiler {
+    constructor() : QoreJavaCompiler() {}
+}
+
+string sub run(string name, string src) {
+    NoDataSubCompiler c();
+    on_exit c.close();
+    return c.compile({name: src}){name}.cls.getMethod('run').invoke(NOTHING);
+}
+", "child-no-data-sub");
+        assertEq("no-data-sub:from-no-data-sub",
+            sub_child.callFunction("run", "NoDataSubUser", makeSameQoreJavaSrc("NoDataSubUser", "childOnly")));
+    }
+
+    grandchildTest() {
+        Program child(PO_NEW_STYLE);
+        child.parse("%modern
+class SameQoreClass {
+    string who() { return 'middle'; }
+    string middleOnly() { return 'from-middle'; }
+}
+
+string sub run_grandchild(string src) {
+    Program gc(PO_NEW_STYLE);
+    gc.parse(\"%modern
+class SameQoreClass {
+    string who() { return 'grandchild'; }
+    string grandchildOnly() { return 'from-grandchild'; }
+}
+
+string sub run(string src) {
+    QoreJavaCompiler c();
+    on_exit c.close();
+    return c.compile({'GrandchildUser': src}).GrandchildUser.cls.getMethod('run').invoke(NOTHING);
+}
+\", 'grandchild');
+    return gc.callFunction('run', src);
+}
+", "middle-child");
+
+        assertEq("grandchild:from-grandchild",
+            child.callFunction("run_grandchild", makeSameQoreJavaSrc("GrandchildUser", "grandchildOnly")));
+    }
+
+    childCallSitesTest() {
+        Program child(PO_NEW_STYLE);
+        string top_src = makeSameQoreJavaSrc("TopLevelUser", "childOnly");
+        child.parse(sprintf("%%modern
+%%requires reflection
+class SameQoreClass {
+    string who() { return 'callsites'; }
+    string childOnly() { return 'from-callsites'; }
+}
+
+class ChildCompiler inherits QoreJavaCompiler {
+    constructor() : QoreJavaCompiler() {}
+}
+
+our string top_level_result;
+{
+    QoreJavaCompiler c();
+    on_exit c.close();
+    top_level_result = c.compile({'TopLevelUser': %y}).TopLevelUser.cls.getMethod('run').invoke(NOTHING);
+}
+
+code sub get_closure() {
+    return string sub (string name, string src) {
+        QoreJavaCompiler c();
+        on_exit c.close();
+        return c.compile({name: src}){name}.cls.getMethod('run').invoke(NOTHING);
+    };
+}
+
+string sub run_reflection(string name, string src) {
+    object c = Class::forName('QoreJavaCompiler').newObject();
+    on_exit c.close();
+    return c.compile({name: src}){name}.cls.getMethod('run').invoke(NOTHING);
+}
+
+string sub run_subclass(string name, string src) {
+    ChildCompiler c();
+    on_exit c.close();
+    return c.compile({name: src}){name}.cls.getMethod('run').invoke(NOTHING);
+}
+
+string sub run_background(string name, string src) {
+    Queue q();
+    background sub () {
+        try {
+            QoreJavaCompiler c();
+            on_exit c.close();
+            q.push({'ok': c.compile({name: src}){name}.cls.getMethod('run').invoke(NOTHING)});
+        } catch (hash<ExceptionInfo> ex) {
+            q.push({'err': ex});
+        }
+    }();
+    hash<auto> rv = q.get();
+    if (rv.err) {
+        throw rv.err.err, rv.err.desc, rv.err.arg;
+    }
+    return rv.ok;
+}
+", top_src), "child-callsites");
+
+        child.run();
+        assertEq("callsites:from-callsites", child.getGlobalVariable("top_level_result"), "top-level child.run()");
+
+        code fn = child.callFunction("get_closure");
+        assertEq("callsites:from-callsites",
+            fn("ClosureUser", makeSameQoreJavaSrc("ClosureUser", "childOnly")), "closure called from parent");
+
+        assertEq("callsites:from-callsites",
+            child.callFunction("run_reflection", "ReflectUser", makeSameQoreJavaSrc("ReflectUser", "childOnly")),
+            "reflection Class::forName().newObject() in child");
+
+        assertEq("callsites:from-callsites",
+            child.callFunction("run_subclass", "SubclassUser", makeSameQoreJavaSrc("SubclassUser", "childOnly")),
+            "Qore subclass of QoreJavaCompiler in child");
+
+        assertEq("callsites:from-callsites",
+            child.callFunction("run_background", "BackgroundUser", makeSameQoreJavaSrc("BackgroundUser", "childOnly")),
+            "background thread in child");
+    }
+
+    #! Returns a child Program with the compiler of the parent
+    private Program compilerChild() {
+        Program child(PO_NEW_STYLE);
+        child.parse("%modern
+our string top_level_result;
+our *Program top_level;
+
+bool sub create() {
+    QoreJavaCompiler c();
+    on_exit c.close();
+    return c.getClassLoader().getParent().equals(jni::get_class_loader());
+}
+
+string sub run_top_level() {
+    top_level.run();
+    return top_level_result;
+}
+
+nothing sub clear_result() {
+    top_level_result = '';
+}
+
+nothing sub set_top_level(*Program p) {
+    top_level = p;
+}
+
+# a call that a sandbox of its caller governs, where this Program's code may use jni
+code sub capability(bool run) {
+    int domains = DOM_UNCONTROLLED_API | DOM_FILESYSTEM | DOM_NETWORK | DOM_EXTERNAL_PROCESS;
+    return run
+        ? SandboxManager::createSystemPolicyCall(\\run_top_level(), domains)
+        : SandboxManager::createSystemPolicyCall(\\create(), domains);
+}
+
+{
+    QoreJavaCompiler c();
+    on_exit c.close();
+    top_level_result = c.getClassLoader().getParent().equals(jni::get_class_loader()) ? 'own' : 'other';
+}
+", "compiler-child");
+        return child;
+    }
+
+    #! Returns a Program that a restricting sandbox governs and that calls what it is given
+    private Program sandboxedCaller() {
+        Program caller(PO_NEW_STYLE);
+        caller.parse("%modern
+auto sub call(code c) { return c(); }
+", "sandboxed-caller");
+        caller.setSandboxManager(new SandboxManager());
+        return caller;
+    }
+
+    governedCallTest() {
+        # a sandbox that restricts nothing
+        Program child = compilerChild();
+        SandboxManager sm();
+        sm.setUncontrolledApiPolicy(True);
+        sm.setFilesystemDefaultPolicy(True);
+        sm.setNetworkDefaultPolicy(True);
+        sm.setNetworkBindDefaultPolicy(True);
+        child.setSandboxManager(sm);
+        assertTrue(child.callFunction("create"), "a sandbox that restricts nothing");
+
+        # a restricting sandbox refuses jni to the code of its own Program
+        child = compilerChild();
+        child.setSandboxManager(new SandboxManager());
+        assertThrows("INVALID-FUNCTION-ACCESS", "uncontrolled API", \child.callFunction(), "create");
+
+        # code of the child that may use jni, in a call that a restricting sandbox governs
+        child = compilerChild();
+        code create = child.callFunction("capability", False);
+        assertTrue(sandboxedCaller().callFunction("call", create), "a call by sandboxed code");
+    }
+
+    governedTopLevelTest() {
+        Program child = compilerChild();
+        child.callFunction("set_top_level", child);
+        on_exit child.callFunction("set_top_level", NOTHING);
+        code run_top_level = child.callFunction("capability", True);
+        # without a sandbox, the top-level code uses the class loader of its Program
+        assertEq("own", run_top_level());
+        child.callFunction("clear_result");
+        assertEq("own", sandboxedCaller().callFunction("call", run_top_level), "a call by sandboxed code");
+
+        # top-level code of another Program: the call does not name the Program, and the class loader of the Program
+        # that imported the compiler is not used instead
+        Program other = compilerChild();
+        child.callFunction("set_top_level", other);
+        assertThrows("JNI-ERROR", "caller, which is not known", \sandboxedCaller().callFunction(),
+            ("call", run_top_level));
+    }
+
+    parentReflectionTest() {
+        # the Program that the class was looked up in counts, not the one whose code calls newObject()
+        Program child(PO_NEW_STYLE);
+        child.parse("%modern
+object sub child_loader() { return jni::get_class_loader(); }
+", "reflection-child");
+        object c = Class::forName(child, "QoreJavaCompiler").newObject();
+        on_exit c.close();
+        assertTrue(c.getClassLoader().getParent().equals(child.callFunction("child_loader")));
+        object pc = Class::forName("QoreJavaCompiler").newObject();
+        on_exit pc.close();
+        assertTrue(pc.getClassLoader().getParent().equals(get_class_loader()));
+    }
+
+    parentControlTest() {
+        # Direct creation in parent uses parent's class loader
+        {
+            QoreJavaCompiler c();
+            on_exit c.close();
+            assertTrue(c.getClassLoader().getParent().equals(get_class_loader()),
+                "parent compiler's class loader parent is parent's class loader");
+            object cls = c.compile({"ParentDirectUser": makeSameQoreJavaSrc("ParentDirectUser", "parentOnly")})
+                .ParentDirectUser.cls;
+            assertEq("parent:from-parent", cls.getMethod("run").invoke(NOTHING));
+        }
+
+        # Calling a parent helper function from a child Program creates the compiler in parent's code
+        Program child(PO_NEW_STYLE);
+        child.importFunction("make_parent_compiler");
+        child.parse("%modern
+class SameQoreClass {
+    string who() { return 'child-helper'; }
+    string childOnly() { return 'from-child-helper'; }
+}
+
+string sub compile_via_parent_helper(string name, string src) {
+    object c = make_parent_compiler();
+    on_exit c.close();
+    return c.compile({name: src}){name}.cls.getMethod('run').invoke(NOTHING);
+}
+", "child-calls-parent-helper");
+
+        assertEq("parent:from-parent",
+            child.callFunction("compile_via_parent_helper", "ParentHelperUser",
+                makeSameQoreJavaSrc("ParentHelperUser", "parentOnly")));
+    }
+
+    javaCallerKeepsCurrentTest() {
+        # Java code of a parent-owned object calling `new QoreJavaCompiler()` directly in Java must keep using
+        # QoreURLClassLoader.getCurrent() (the parent's context entered by exec_java_method), not be overridden
+        string java_helper_src = "import org.qore.jni.compiler.QoreJavaCompiler;
+public class ParentJavaCompilerFactory {
+    public String compileAndRun(String name, String src) throws Throwable {
+        try (QoreJavaCompiler c = new QoreJavaCompiler()) {
+            Class<?> cls = c.compile(name, src).cls;
+            return (String) cls.getMethod(\"run\").invoke(null);
+        }
+    }
+}
+";
+        object factory;
+        {
+            QoreJavaCompiler c();
+            on_exit c.close();
+            object fcls = c.compile({"ParentJavaCompilerFactory": java_helper_src}).ParentJavaCompilerFactory.cls;
+            factory = fcls.getDeclaredConstructor().newInstance();
+        }
+
+        Program child(PO_NEW_STYLE);
+        child.parse("%modern
+class SameQoreClass {
+    string who() { return 'child-java-factory'; }
+    string childOnly() { return 'from-child-java-factory'; }
+}
+
+string sub call_factory(object f, string name, string src) {
+    return f.compileAndRun(name, src);
+}
+", "child-java-factory");
+
+        assertEq("parent:from-parent",
+            child.callFunction("call_factory", factory, "JavaFactoryUser",
+                makeSameQoreJavaSrc("JavaFactoryUser", "parentOnly")),
+            "Java code in parent object still compiles with QoreURLClassLoader.getCurrent()");
+    }
+
+    kotlinChildTest() {
+        *list<string> jars = getKotlinJars();
+        if (!jars) {
+            testSkip("Kotlin compiler JAR not available");
+        }
+        Program parent(PO_NEW_STYLE | PO_NO_CHILD_PO_RESTRICTIONS);
+        foreach string jar in (jars) {
+            parent.issueModuleCmd("jni", "global-add-classpath " + jar);
+        }
+        parent.parse("%modern
+%requires jni
+%module-cmd(jni) import org.qore.jni.compiler.QoreKotlinCompiler
+class SameKotlinClass {
+    string who() { return 'parent-kt'; }
+    string parentOnly() { return 'from-parent-kt'; }
+}
+
+string sub run_child() {
+    Program child(PO_NEW_STYLE);
+    child.parse(\"%modern
+class SameKotlinClass {
+    string who() { return 'child-kt'; }
+    string childOnly() { return 'from-child-kt'; }
+}
+
+string sub compile_kt() {
+    QoreKotlinCompiler c();
+    on_exit c.close();
+    hash<auto> out = c.compile({
+        'ChildKotlinUser': 'import qore.SameKotlinClass
+class ChildKotlinUser : SameKotlinClass() {
+    fun run(): String = who() + \\\":\\\" + childOnly()
+}',
+    });
+    object loader = jni::get_class_loader();
+    loader.addPendingClass('ChildKotlinUser', out.ChildKotlinUser);
+    object cls = loader.loadClass('ChildKotlinUser');
+    object obj = cls.getDeclaredConstructor().newInstance();
+    return obj.run();
+}
+\", 'kotlin-child');
+    return child.callFunction('compile_kt');
+}
+", "kotlin-parent");
+
+        assertEq("child-kt:from-child-kt", parent.callFunction("run_child"));
+    }
+
+    private static *list<string> getKotlinJars() {
+        list<string> dirs = ();
+        if (ENV.KOTLIN_HOME) {
+            dirs += ENV.KOTLIN_HOME + "/lib";
+        }
+        dirs += ("/opt/kotlin/lib", "/opt/kotlinc/lib", "/usr/share/qore/java/kotlin/lib");
+        foreach string d in (dirs) {
+            if (is_file(d + "/kotlin-compiler.jar")) {
+                list<string> jars = (d + "/kotlin-compiler.jar",);
+                foreach string extra in (("kotlin-stdlib.jar", "kotlin-reflect.jar", "kotlin-script-runtime.jar")) {
+                    if (is_file(d + "/" + extra)) {
+                        jars += d + "/" + extra;
+                    }
+                }
+                return jars;
+            }
+        }
+        return NOTHING;
+    }
+}

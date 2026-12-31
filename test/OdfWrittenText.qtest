@@ -1,0 +1,205 @@
+#!/usr/bin/env qore
+# -*- mode: qore; indent-tabs-mode: nil -*-
+
+# Copyright (C) 2026 Qore Technologies, s.r.o.
+# SPDX-License-Identifier: MIT
+
+%prepend-module-path "${SCRIPT_DIR}/../build"
+%prepend-module-path "${SCRIPT_DIR}/../qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib"
+%prepend-module-path "${SCRIPT_DIR}/../build/qlib-qmod"
+%requires FsUtil
+%requires QUnit
+%requires Util
+%requires jni
+%requires ExcelDataProvider
+%requires OdpDataProvider
+%requires OdsDataProvider
+%requires OdtDataProvider
+%requires SpreadsheetDataProvider
+
+%module-cmd(jni) import java.io.ByteArrayInputStream
+%module-cmd(jni) import java.util.zip.ZipEntry
+%module-cmd(jni) import java.util.zip.ZipInputStream
+
+%exec-class OdfWrittenTextTest
+
+#! ODS, ODT and ODP files can be read whatever characters the values have
+/** Characters that an XML document cannot contain are written as "?"
+*/
+public class OdfWrittenTextTest inherits QUnit::Test {
+    private {
+        #! Texts to write; a character that XML cannot contain is replaced, valid ones beside it are not
+        const Texts = (
+            "a\x01b",
+            "a" + chr(0) + "b",
+            "\x1f",
+            "a" + <efbfbe>.toString("UTF-8") + "b",
+            "é€😀\x02😀<&>",
+        );
+
+        #! The same texts as they are read back
+        const Written = (
+            "a?b",
+            "a?b",
+            "?",
+            "a?b",
+            "é€😀?😀<&>",
+        );
+
+        #! A text and how it is read back
+        const Bad = "x\x01y";
+        const Good = "x?y";
+
+        TmpDir tmp();
+    }
+
+    constructor() : Test("OdfWrittenTextTest", "1.0") {
+        addTestCase("ods", \odsTest());
+        addTestCase("worksheet names", \sheetNameTest());
+        addTestCase("odt", \odtTest());
+        addTestCase("odp", \odpTest());
+        set_return_value(main());
+    }
+
+    odsTest() {
+        # the text of a format code is in the styles of the file
+        OdsWriteDataProvider dp({
+            "headers": ("a", Bad, "n"),
+            "column_headers": {"a": "A" + Bad},
+            "column_formats": {"n": "0.00\"" + Bad + "\""},
+        });
+        map dp.createRecord({"a": $1, Bad: $1, "n": 1}), Texts;
+        binary data = dp.finishCreate().data;
+        list<hash<auto>> rows = map $1,
+            (new OdsWorksheetReadDataProvider({"data": data, "header_names": True})).searchRecords();
+        assertEq(("A" + Good, Good, "n"), keys rows[0]);
+        assertEq(Written, (map $1{Good}, rows));
+        assertEq(Written, (map $1{"A" + Good}, rows));
+
+        # an emoji in the text of a number format
+        dp = new OdsWriteDataProvider({"column_formats": {"n": "0.00\" 😀🎉\""}});
+        dp.createRecord({"n": 1.5});
+        data = dp.finishCreate().data;
+        rows = map $1, (new OdsWorksheetReadDataProvider({"data": data, "header_names": True})).searchRecords();
+        assertEq(1.5, rows[0].n);
+        # ODFDOM writes such a character as a reference
+        assertRegex("<number:text> (😀🎉|&#128512;&#127881;)</number:text>", getStyles(data));
+
+        # characters beyond the first plane in a worksheet name and next to each other, in a file, and after more records
+        string emoji = "😀🎉 & &#55357;";
+        string path = tmp.path + DirSep + "emoji.ods";
+        dp = new OdsWriteDataProvider({"path": path, "worksheet": "S😀"});
+        dp.createRecord({"a😀": emoji});
+        assertGt(0, dp.getData().size());
+        dp.createRecord({"a😀": "🎉"});
+        assertGt(0, dp.getData().size());
+        dp.commit();
+        rows = map $1,
+            (new OdsWorksheetReadDataProvider({"path": path, "worksheet": "S😀", "header_names": True})).searchRecords();
+        assertEq(({"a😀": emoji}, {"a😀": "🎉"}), rows);
+
+        SpreadsheetWriteDataProvider sdp({"format": "ods"});
+        map sdp.createRecord({"a": $1}), Texts;
+        data = sdp.finishCreate().data;
+        rows = map $1, (new OdsWorksheetReadDataProvider({"data": data, "header_names": True})).searchRecords();
+        assertEq(Written, (map $1.a, rows));
+    }
+
+    #! Returns the two parts of an ODF file that can hold its styles
+    private static string getStyles(binary data) {
+        string rv = "";
+        ZipInputStream zip(new ByteArrayInputStream(data));
+        on_exit zip.close();
+        while (*ZipEntry entry = zip.getNextEntry()) {
+            if (entry.getName() == "styles.xml" || entry.getName() == "content.xml") {
+                rv += zip.readAllBytes().toString("UTF-8");
+            }
+        }
+        return rv;
+    }
+
+    #! A name is refused, as two names could become the same
+    sheetNameTest() {
+        foreach string name in (Bad, "x" + chr(0)) {
+            assertThrows("ODS-WRITE-OPTION-ERROR", "worksheet.*cannot contain", sub () {
+                new OdsWriteDataProvider({"worksheet": name});
+            });
+            assertThrows("ODS-WRITE-OPTION-ERROR", "cannot contain", sub () {
+                new OdsWriteDataProvider({"sheets": ({"worksheet": name},)});
+            });
+            assertThrows("EXCEL-WRITE-OPTION-ERROR", "worksheet.*cannot contain", sub () {
+                new ExcelWriteDataProvider({"worksheet": name});
+            });
+            assertThrows("EXCEL-WRITE-OPTION-ERROR", "cannot contain", sub () {
+                new ExcelWriteDataProvider({"sheets": ({"worksheet": name},)});
+            });
+            foreach string format in ("xlsx", "xls", "ods") {
+                string desc = "";
+                try {
+                    SpreadsheetWriteDataProvider dp({"format": format, "worksheet": name});
+                    dp.createRecord({"a": 1});
+                    dp.finishCreate();
+                } catch (hash<ExceptionInfo> ex) {
+                    desc = ex.desc;
+                }
+                assertRegex("an XML document cannot contain", desc, format);
+            }
+        }
+    }
+
+    odtTest() {
+        OdtWriteDataProvider dp({"title": Bad});
+        foreach string style in ("Normal", "Heading2") {
+            map dp.createRecord({"text": $1, "style": style}), Texts;
+        }
+        list<string> texts = map $1.text, (new OdtReadDataProvider({"data": dp.finishCreate().data})).searchRecords();
+        assertEq((Good,) + Written + Written, texts);
+
+        dp = new OdtWriteDataProvider();
+        dp.createRecord({"text": "😀🎉"});
+        assertGt(0, dp.getData().size());
+        dp.createRecord({"text": "🎉"});
+        assertEq(("😀🎉", "🎉"),
+            (map $1.text, (new OdtReadDataProvider({"data": dp.finishCreate().data})).searchRecords()));
+
+        dp = new OdtWriteDataProvider({"content_type": "table", "headers": ("a", Bad)});
+        map dp.createRecord({"a": $1, Bad: $1}), Texts;
+        list<hash<auto>> rows = map $1, (new OdtReadDataProvider({
+            "data": dp.finishCreate().data,
+            "content_type": "table",
+            "header_row": True,
+        })).searchRecords();
+        assertEq(("a", Good), keys rows[0]);
+        assertEq(Written, (map $1.a, rows));
+        assertEq(Written, (map $1{Good}, rows));
+    }
+
+    odpTest() {
+        OdpWriteDataProvider dp({"title": Bad});
+        map dp.createRecord({"title": $1, "body": $1 + "\nz", "notes": $1, "layout": Bad}), Texts;
+        list<hash<auto>> slides = map $1, (new OdpReadDataProvider({"data": dp.finishCreate().data})).searchRecords();
+        assertEq((Good,) + Written, (map $1.title, slides));
+        hash<auto> slide = shift slides;
+        assertEq((map $1 + "\nz", Written), (map $1.body, slides));
+        assertEq(Written, (map $1.notes, slides));
+
+        dp = new OdpWriteDataProvider();
+        dp.createRecord({"title": "😀🎉", "body": "🎉"});
+        assertGt(0, dp.getData().size());
+        dp.createRecord({"title": "🎉", "body": "😀"});
+        assertEq((("😀🎉", "🎉"), ("🎉", "😀")),
+            (map ($1.title, $1.body), (new OdpReadDataProvider({"data": dp.finishCreate().data})).searchRecords()));
+
+        dp = new OdpWriteDataProvider({"content_type": "table", "headers": ("a", Bad), "title": Bad});
+        map dp.createRecord({"a": $1, Bad: $1}), Texts;
+        list<hash<auto>> rows = map $1, (new OdpReadDataProvider({
+            "data": dp.finishCreate().data,
+            "content_type": "table",
+            "header_row": True,
+        })).searchRecords();
+        assertEq(("a", Good), keys rows[0]);
+        assertEq(Written, (map $1.a, rows));
+        assertEq(Written, (map $1{Good}, rows));
+    }
+}

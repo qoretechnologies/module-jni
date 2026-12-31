@@ -27,7 +27,7 @@
 %modern
 
 # supports using the DataProvider module
-%requires(reexport) DataProvider >= 3.12
+%requires(reexport) DataProvider >= 3.74
 %requires FileLocationHandler >= 3.0
 %requires Util
 
@@ -76,7 +76,7 @@
 %module-cmd(jni) import org.qore.dataprovider.jasperreports.JasperTemplateException
 
 module JasperReportsDataProvider {
-    version = "1.4";
+    version = "1.5";
     desc = "user module providing a data provider API for generating reports from JasperReports templates";
     author = "David Nichols <david@qore.org>";
     url = "http://qore.org";
@@ -353,6 +353,12 @@ module JasperReportsDataProvider {
 */
 
 /** @page jasperreportsdataproviderreleasenotes JasperReportsDataProvider Release Notes
+
+    @section JasperReportsDataProvider_v1_5 JasperReportsDataProvider Module Version 1.5
+    - @ref JasperReportsDataProvider::JasperReportsDataProvider "JasperReportsDataProvider" asks the object
+      given with @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()" before it keeps a
+      record
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
 
     @section JasperReportsDataProvider_v1_4 JasperReportsDataProvider Module Version 1.4
     - a @ref JasperReportsDataProvider::JasperReportsDataProvider "JasperReportsDataProvider" cannot be copied

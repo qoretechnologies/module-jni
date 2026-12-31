@@ -25,6 +25,10 @@
 #! the JasperReportsDataProvider namespace. All classes used in the JasperReportsDataProvider module should be inside this namespace
 public namespace JasperReportsDataProvider {
 #! Provides a data provider for generating reports from JasperReports templates
+/** The records stay in memory until commit(), @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()"
+    or the end of the provider; trusted code can limit them with
+    @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()".
+*/
 public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvider {
     public {
         #! Provider info
@@ -316,7 +320,14 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         @return the record created (echoes back the input)
     */
     private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
-        generator.addRecord(rec);
+        if (keep_limited) {
+            keepValue("jasperreports", rec);
+            on_error cancelKeptRecord();
+            generator.addRecord(rec);
+            acceptKeptRecord();
+        } else {
+            generator.addRecord(rec);
+        }
         ++created;
         return rec;
     }
@@ -337,6 +348,7 @@ public class JasperReportsDataProvider inherits DataProvider::AbstractDataProvid
         }
         on_exit {
             delete generator;
+            releaseAllKept();
         }
         if (outputPath) {
             binary data = generateReport();

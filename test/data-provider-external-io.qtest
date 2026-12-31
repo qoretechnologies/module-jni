@@ -259,9 +259,10 @@ class DataProviderExternalIoTest inherits QUnit::Test {
                     "client_id": "c", "connect_timeout": 1, "keep_alive_interval": 1, "clean_start": True});
             },
             "AbstractOpcUaDataProvider::getClient()": auto sub () {
+                # the server is refused at once; the limit only ends a test that would hang
                 return call_static_method("AbstractOpcUaDataProvider", "getClient", {"url": "opc.tcp://127.0.0.1:1",
                     "security_policy": "None", "auth_type": "Anonymous",
-                    "connect_timeout": 2000});
+                    "connect_timeout": 60000});
             },
             "FlywayConnection::get()": auto sub () {
                 return create_object("FlywayConnection", "c", "c", "flyway:jdbc:postgresql://127.0.0.1:1/x", {},

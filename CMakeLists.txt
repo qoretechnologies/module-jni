@@ -10,7 +10,7 @@ project(qore-jni-module)
 
 set (VERSION_MAJOR 3)
 set (VERSION_MINOR 0)
-set (VERSION_PATCH 1)
+set (VERSION_PATCH 2)
 
 set (BYTE_BUDDY_JAR ${CMAKE_SOURCE_DIR}/byte-buddy/byte-buddy-1.18.10.jar)
 
@@ -363,6 +363,7 @@ set(SPREADSHEET_FORMAT_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/SpreadsheetColumnType.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/SpreadsheetSheetName.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/XmlDocuments.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/XmlText.java
 )
 
 # Shared Qore stream adapter sources (compiled into each data provider jar)
@@ -376,12 +377,14 @@ set(INPUT_LIMIT_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/jni/InputLimits.java
 )
 
-# Shared sources with the reader of OpenDocument packages (compiled into the ODT and ODP provider jars)
+# Shared sources with the reader of OpenDocument packages and the text of written ones (compiled into the ODT and ODP
+# provider jars)
 set(ODF_READER_SOURCES
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/OdfArchive.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/OdfPart.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/OdfTable.java
     ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/OdfText.java
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/XmlText.java
 )
 
 # Build-tree home of the AOT-compiled qlib modules; qore_external_user_module() emits each
@@ -657,6 +660,11 @@ add_custom_target(qore-powerpoint-jar
 # install the PowerPoint jar file manually
 qore_jni_install_provider_jar(${POWERPOINT_JAR} PowerPointDataProvider)
 
+# Shared by the providers that write ODF documents with ODFDOM (.ods, .odt and .odp)
+set(ODF_WRITER_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/java/org/qore/dataprovider/format/OdfContent.java
+)
+
 # ODS data provider jar
 set(ODS_JAR ${CMAKE_CURRENT_BINARY_DIR}/qore-dataprovider-ods.jar)
 set(ODS_CLASSPATH ${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/odfdom-java-0.13.0.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/xercesImpl-2.12.2.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/serializer-2.7.3.jar:${CMAKE_SOURCE_DIR}/qlib/OdsDataProvider/jar/commons-lang3-3.22.0.jar)
@@ -676,8 +684,10 @@ add_custom_command(
     OUTPUT ${ODS_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODS_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-ods ${ODS_JAR} ${ODS_SOURCES_DIR}
-        ${SPREADSHEET_FORMAT_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${ODS_CLASSPATH}
-    DEPENDS ${module_name} ${ODS_SOURCES} ${SPREADSHEET_FORMAT_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES}
+        ${SPREADSHEET_FORMAT_SOURCES} ${ODF_WRITER_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES}
+        -cp ${ODS_CLASSPATH}
+    DEPENDS ${module_name} ${ODS_SOURCES} ${SPREADSHEET_FORMAT_SOURCES} ${ODF_WRITER_SOURCES} ${INPUT_LIMIT_SOURCES}
+        ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
 )
@@ -750,8 +760,9 @@ add_custom_command(
     OUTPUT ${ODT_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODT_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-odt ${ODT_JAR} ${ODT_SOURCES_DIR}
-        ${ODF_READER_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${ODT_CLASSPATH}
-    DEPENDS ${module_name} ${ODT_SOURCES} ${ODF_READER_SOURCES} ${INPUT_LIMIT_SOURCES}
+        ${ODF_READER_SOURCES} ${ODF_WRITER_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES}
+        -cp ${ODT_CLASSPATH}
+    DEPENDS ${module_name} ${ODT_SOURCES} ${ODF_READER_SOURCES} ${ODF_WRITER_SOURCES} ${INPUT_LIMIT_SOURCES}
         ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM
@@ -779,8 +790,9 @@ add_custom_command(
     OUTPUT ${ODP_JAR}
     COMMAND ${QORE_JNI_RUN_QORE} -l jni ${CMAKE_SOURCE_DIR}/bin/qjava2jar
         --root=${ODP_ROOT} -d ${CMAKE_CURRENT_BINARY_DIR}/jar-odp ${ODP_JAR} ${ODP_SOURCES_DIR}
-        ${ODF_READER_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES} -cp ${ODP_CLASSPATH}
-    DEPENDS ${module_name} ${ODP_SOURCES} ${ODF_READER_SOURCES} ${INPUT_LIMIT_SOURCES}
+        ${ODF_READER_SOURCES} ${ODF_WRITER_SOURCES} ${INPUT_LIMIT_SOURCES} ${QORE_STREAM_SOURCES}
+        -cp ${ODP_CLASSPATH}
+    DEPENDS ${module_name} ${ODP_SOURCES} ${ODF_READER_SOURCES} ${ODF_WRITER_SOURCES} ${INPUT_LIMIT_SOURCES}
         ${QORE_STREAM_SOURCES}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     VERBATIM

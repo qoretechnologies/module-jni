@@ -8145,6 +8145,24 @@ jarray QoreJniClassMap::getJavaArrayIntern(Env& env, const QoreListNode* l, jcla
     return array.release();
 }
 
+//! Returns true if the Java constructor of \a qc takes its default class loader from QoreURLClassLoader.getCurrent()
+//! and therefore needs the class loader of the calling Program as the thread's context (qore#10386)
+static bool jni_constructor_uses_caller_class_loader(const QoreClass& qc, const BaseMethod& m) {
+    if (m.getFullArity() >= 2) {
+        return false;
+    }
+    const JniQoreClass* jqc = dynamic_cast<const JniQoreClass*>(&qc);
+    if (!jqc) {
+        return false;
+    }
+    const std::string& bin = jqc->getJavaBinaryName();
+    return bin == "org.qore.jni.compiler.QoreJavaCompiler"
+        || bin == "org.qore.jni.compiler.QoreKotlinCompiler";
+}
+
+static bool jni_thread_in_program(const QoreProgram& pgm);
+static QoreProgram* jni_compiler_call_program(const JniJavaCallerRecord& site);
+
 static void exec_java_constructor(const QoreMethod& qmeth, BaseMethod* m, QoreObject* self, const QoreListNode* args,
         q_rt_flags_t rtflags, ExceptionSink* xsink) {
     // the Program of the calling code, for Java's calls into Qore during the call (qore#7023)
@@ -8156,6 +8174,36 @@ static void exec_java_constructor(const QoreMethod& qmeth, BaseMethod* m, QoreOb
         QoreProgram* pgm = self->getProgram(); //qmeth.getClass()->getProgram();
         JniContextProgramHolder ctx_holder;
         JniExternalProgramData* jpc = JniExternalProgramData::setContext(pgm, ctx_holder);
+        if (jni_constructor_uses_caller_class_loader(*qmeth.getClass(), *m)) {
+            // qore#10386: QoreJavaCompiler and QoreKotlinCompiler without an explicit class loader take the thread's
+            // current class loader (QoreURLClassLoader.getCurrent()); when the class was imported by a parent Program,
+            // self->getProgram(), getProgram() and qore_get_call_program_context() all name that parent, so take the
+            // Program of the code at the call site (creating its jni data on demand if it has none yet, as
+            // get_class_loader() does).
+            QoreProgram* call_pgm = jni_compiler_call_program(site);
+            if (call_pgm && call_pgm != jpc->getProgram()) {
+                // Keep call_pgm alive while looking up or creating its jni data and reading its class loader: if the
+                // current thread is already entered in call_pgm, call_pgm's thread count is already held (and
+                // re-entering would run its entry handler again); otherwise (ex: qore#7202 foreign calling code),
+                // enter it for this scope (qore#6183).
+                std::optional<JniProgramEntryHelper> call_epch;
+                if (call_pgm != ::getProgram() && !jni_thread_in_program(*call_pgm)) {
+                    call_epch.emplace(xsink, call_pgm);
+                    if (*xsink) {
+                        return;
+                    }
+                }
+                JniExternalProgramData* call_jpc = JniExternalProgramData::getCreateJniProgramData(call_pgm);
+                if (call_jpc != jpc) {
+                    Env env;
+                    env.callVoidMethod(call_jpc->getClassLoader(), Globals::methodQoreURLClassLoaderSetContext, nullptr);
+                }
+                call_epch.reset();
+                if (*xsink) {
+                    return;
+                }
+            }
+        }
 
         /*
         // issue #xxxx: check if class is abstract, if so we need to create a new class and instantiate it
@@ -8834,7 +8882,6 @@ bool jni_restricting_sandbox_governs() {
     return jni_sandbox_restricts_io(governing.get());
 }
 
-#ifdef QORE_HAVE_CALLER_PROGRAM
 // returns true if the current thread runs in (has entered) the given Program, which then cannot be deleted while the
 // thread's call uses it
 static bool jni_thread_in_program(const QoreProgram& pgm) {
@@ -8850,7 +8897,6 @@ static bool jni_thread_in_program(const QoreProgram& pgm) {
     }
     return false;
 }
-#endif
 
 QoreProgram* jni_calling_code_program(QoreProgram* pgm, bool& known) noexcept {
     known = true;
@@ -9021,6 +9067,47 @@ JniJavaCallerRecord JniJavaCallerScope::callSite() {
 
 JniJavaCallerRecord JniJavaCallerScope::current() {
     return jni_calling_code_record(::getProgram());
+}
+
+//! Returns the Program whose code creates a compiler without a class loader (qore#10386)
+/** @param site the record of the call site
+
+    @return the Program, or nullptr if it is not known for code that no restricting sandbox governs
+
+    @throw BasicException a restricting sandbox governs the call, and the calling code has no Program of its own that is
+    known
+*/
+static QoreProgram* jni_compiler_call_program(const JniJavaCallerRecord& site) {
+    if (site.deny) {
+        throw BasicException(JNI_CALLER_NOT_KNOWN);
+    }
+    bool governed;
+    try {
+        governed = jni_restricting_sandbox_governs();
+    } catch (...) {
+        // fail closed if the sandbox cannot be resolved
+        governed = true;
+    }
+    if (site.pgm) {
+        // qore#7394: never create or use JNI state on a shared module Program for a sandboxed caller; when the
+        // compiler class was imported by another Program, ::getProgram() is that Program rather than site.pgm, so
+        // jni_calling_code_program() did not resolve a module site.pgm via qore_get_caller_program()
+        if (governed && site.pgm->getParseOptions().hasAny(QoreParseOptions(PO_IN_MODULE))) {
+            throw BasicException(JNI_CALLER_NOT_KNOWN);
+        }
+        return site.pgm;
+    }
+    // no Program is known for the calling code: for code that a restricting sandbox governs, the class loader of the
+    // Program that imported the compiler must not be used instead
+    if (governed) {
+        throw BasicException(JNI_CALLER_NOT_KNOWN);
+    }
+    // When callSite() returns no Program for trusted code (ex: top-level code run through Program::run(), whose
+    // builtin frame records the parent Program), the innermost builtin frame still records the Program of the code
+    // that made the constructor call.
+    JniCallSiteProbe probe;
+    const QoreStackLocation* frame = probe.previous();
+    return frame ? frame->getProgram() : nullptr;
 }
 
 QoreProgram* JniJavaCallerScope::callSiteFrame() {

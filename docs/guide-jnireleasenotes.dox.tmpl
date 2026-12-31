@@ -4,6 +4,23 @@
 
     @tableofcontents
 
+    @section jni_3_0_2 jni Module Version 3.0.2
+
+    - the write data providers for Avro, EML, Excel, ICS, ODP, ODS, ODT, PowerPoint, VCF and Word files, for
+      spreadsheets and for JasperReports reports ask the object given with \c setKeepLimit() before they keep a
+      record in memory (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - \c EmailDataProvider 1.4: a provider for an EML file takes one message and refuses a second one with
+      \c EML-WRITE-ERROR; before, the second message replaced the first one without an error
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - \c ExcelDataProvider 1.9: a record that cannot be written leaves no incomplete row in the workbook
+      (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - emojis can be written to ODS, ODT and ODP files
+    - Fixed: \c QoreJavaCompiler (and \c QoreKotlinCompiler) created without an explicit class loader in a child
+      %Program used the parent %Program's class loader when the compiler class had been imported by the parent
+      %Program; it now uses the class loader of the %Program whose code creates it; see
+      @ref jni_dynamic_imports_compile
+      (<a href="https://github.com/qoretechnologies/qore/issues/10386">issue 10386</a>)
+
     @section jni_3_0_1 jni Module Version 3.0.1
 
     - \c KafkaDataProvider 2.6: the size of a record and of a poll is limited (64 MiB by default); a consumer stops at a

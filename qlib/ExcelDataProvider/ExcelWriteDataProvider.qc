@@ -58,9 +58,16 @@ hashdecl ExcelWriteSheetInfo {
 /** The file or stream is written only with commit() or
     @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()"; a provider that is released with records that
     were neither written nor given up with rollback() raises an exception
+
+    The records stay in memory until they are written or given up; trusted code can limit them with
+    @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()"; with the
+    \c streaming option, rows of an \c xlsx file are written to temporary files and are not counted.
 */
 public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider {
     public {
+        #! The most UTF-16 units that a cell can hold as text, in XLSX and XLS
+        const MaxCellText = 32767;
+
         #! Provider info
         const ProviderInfo = <DataProviderInfo>{
             "type": "ExcelWriteDataProvider",
@@ -463,6 +470,9 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
             checkColumns(opts{"column_formats", "column_masks", "column_headers"}, opts.headers);
         }
         checkHeaderRow(opts.header_row ?? 1, opts.write_headers ?? True);
+        if (opts.write_headers ?? True) {
+            checkHeaderTexts("headers", opts.headers, opts.column_headers);
+        }
         writer = new ExcelWriter(opts.worksheet ?? "Sheet1", opts.format ?? "xlsx", opts.streaming ?? False);
         # the writer is released if it cannot be set up, as the destructor does not run when a constructor fails
         on_error {
@@ -578,6 +588,9 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
             "header_row": values.header_row ?? 1,
         };
         checkHeaderRow(rv.header_row, rv.write_headers);
+        if (rv.write_headers) {
+            checkHeaderTexts("columns", values.columns, values.column_headers, label);
+        }
         if (exists values.when) {
             try {
                 rv.condition = DataProvider::parseDpqlExpression(values.when);
@@ -682,6 +695,31 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
         return rv;
     }
 
+    #! Checks that a cell can hold each header that is known before the first record
+    /** @param opt the option with the names of the columns, which are the headers of the columns without a text
+        @param columns the names of the columns, if they are given
+        @param column_headers the header texts by column name, if any
+        @param label the worksheet of the \c sheets option the options are given for, if any
+
+        @throw EXCEL-WRITE-OPTION-ERROR a header is longer than a cell can hold
+    */
+    private checkHeaderTexts(string opt, *softlist<string> columns, *hash<auto> column_headers, *string label) {
+        foreach string column in (columns ?? keys column_headers) {
+            bool given = exists column_headers{column};
+            string text = given ? column_headers{column} : column;
+            # the length is counted in UTF-16 units, of which a text has at most as many as bytes
+            if (text.size() <= MaxCellText) {
+                continue;
+            }
+            int len = convert_encoding(text, "UTF-16BE").size() / 2;
+            if (len > MaxCellText) {
+                error("EXCEL-WRITE-OPTION-ERROR", "%s: the header of column %y has %d characters; a cell can hold at "
+                    "most %d", getColumnOptionError(given ? "column_headers" : opt, label),
+                    column.length() > 100 ? column.substr(0, 100) + "..." : column, len, MaxCellText);
+            }
+        }
+    }
+
     #! Checks that each column in the \c column_formats, \c column_masks and \c column_headers options is written
     /** @param column_opts the column options
         @param columns the columns written
@@ -760,6 +798,17 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
         or the condition of a worksheet cannot be evaluated for the record
     */
     private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        if (!keep_limited) {
+            return writeRecord(rec);
+        }
+        on_error cancelKeptRecord();
+        hash<auto> rv = writeRecord(rec);
+        acceptKeptRecord();
+        return rv;
+    }
+
+    #! Writes a record; a limit is asked for each row that is kept
+    private:internal hash<auto> writeRecord(hash<auto> rec) {
         if (sheets) {
             return createSheetRecord(rec);
         }
@@ -767,10 +816,18 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
         if (!created && !opts.headers && (opts.column_formats || opts.column_masks || opts.column_headers)) {
             checkColumns(opts{"column_formats", "column_masks", "column_headers"}, keys rec);
         }
+        if (keep_limited && !isStreaming()) {
+            keepValue("excel-write", rec);
+        }
         writer.writeRow(getRow(rec));
         ++created;
         output.recordCreated();
         return rec;
+    }
+
+    #! Returns @ref True if the rows are written to temporary files and are not kept in memory
+    private:internal bool isStreaming() {
+        return opts.streaming && (opts.format ?? "xlsx") == "xlsx";
     }
 
     #! Writes a record to the worksheets of the \c sheets option whose conditions it matches
@@ -794,15 +851,28 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
                 "%s; with \"unmatched\": \"skip\", records that match no worksheet are skipped", record_no,
                 (foldl $1 + "; " + $2, (map sprintf("%y: %s", $1.name, $1.when), sheets)));
         }
+        if (keep_limited && !isStreaming()) {
+            # each worksheet keeps a row of its own
+            map keepValue("excel-write", rec), targets;
+        }
         hash<auto> row = getRow(rec);
+        list<string> columns = keys rec;
+        # a record that cannot be written to one of its worksheets is written to none
         foreach int i in (targets) {
             # the first record written to a worksheet without columns: its keys are the columns
             if (!sheets[i].columns) {
-                list<string> columns = keys rec;
                 checkColumns(sheets[i].column_opts, columns, sprintf("worksheet %y", sheets[i].name));
+            }
+            # writeRow() checks the row again, so the check is not needed for a single worksheet
+            if (targets.size() > 1) {
+                writer.checkRow(i, row);
+            }
+        }
+        foreach int i in (targets) {
+            writer.writeRow(i, row);
+            if (!sheets[i].columns) {
                 sheets[i].columns = columns;
             }
-            writer.writeRow(i, row);
             ++sheets[i].count;
         }
         ++created;
@@ -869,6 +939,8 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
         # taken out first: the writer is not used again if it cannot be closed, or if code of the output calls this
         # provider
         ExcelWriter w = remove writer;
+        # after the writer is gone
+        on_exit releaseAllKept();
         on_exit {
             Priv::JavaObjectCloser::close(w);
             delete w;
@@ -883,6 +955,7 @@ public class ExcelWriteDataProvider inherits DataProvider::AbstractDataProvider 
         output.setDone();
         if (writer) {
             # taken out first: the records are given up even if the writer cannot be closed
+            on_exit releaseAllKept();
             ExcelWriter w = remove writer;
             Priv::JavaObjectCloser::close(w);
             delete w;

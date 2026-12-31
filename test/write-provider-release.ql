@@ -34,17 +34,22 @@ class WriteProviderReleaseChecks {
         # True if the provider writes no data without a record
         bool empty_without_records;
 
+        # True if the provider takes only one record
+        bool one_record;
+
         # a location handler is registered once for the process
         static ReleaseTestHandler handler = WriteProviderReleaseChecks::getHandler();
     }
 
-    constructor(Test t, string dir, code make, code make_derived, hash<auto> rec, bool empty_without_records = False) {
+    constructor(Test t, string dir, code make, code make_derived, hash<auto> rec, bool empty_without_records = False,
+            bool one_record = False) {
         self.t = t;
         self.dir = dir;
         self.make = make;
         self.make_derived = make_derived;
         self.rec = rec;
         self.empty_without_records = empty_without_records;
+        self.one_record = one_record;
     }
 
     private static ReleaseTestHandler getHandler() {
@@ -89,12 +94,14 @@ class WriteProviderReleaseChecks {
             *hash<ExceptionInfo> ex = getError(sub () {
                 AbstractDataProvider prov = make(opts);
                 prov.createRecord(rec);
-                prov.createRecord(rec);
+                if (!one_record) {
+                    prov.createRecord(rec);
+                }
                 delete prov;
             });
             if (raises && opts) {
                 t.assertRegex("^[A-Z]+-WRITE-ERROR$", ex.err, l);
-                t.assertRegex("^2 records .* are lost", ex.desc, l);
+                t.assertRegex(one_record ? "^1 record .* lost" : "^2 records .* are lost", ex.desc, l);
             } else {
                 t.assertNothing(ex, l);
             }
@@ -343,13 +350,22 @@ class WriteProviderReleaseChecks {
         AbstractDataProvider prov = make({"path": path});
         int records = 0;
         LentClientCloseTest::checkCopies(t, label, prov, getCopyError(prov), sub (string desc) {
-            prov.createRecord(rec);
-            ++records;
+            if (one_record && records) {
+                # the owner still has its record
+                t.assertThrows("CREATE-RECORD-ERROR", "holds one", \prov.createRecord(), rec, desc);
+            } else {
+                prov.createRecord(rec);
+                ++records;
+            }
             t.assertEq(binary(Before), File::readBinaryFile(path), desc + ": nothing is written");
         });
         call_object_method(prov, "commit");
         t.assertNeq(binary(Before), File::readBinaryFile(path), label + ": the owner writes its records");
-        t.assertGt(1, records);
+        if (one_record) {
+            t.assertEq(1, records);
+        } else {
+            t.assertGt(1, records);
+        }
         t.assertNothing(getError(sub () { delete prov; }), label);
     }
 

@@ -861,7 +861,7 @@ public class EmailDataProviderTest inherits QUnit::Test {
                 return new DerivedEmlWriter(opts);
             },
             {"from": "writer@example.com", "to": ("reader@example.com",),
-                "subject": "Test", "body_text": "Text"}, True);
+                "subject": "Test", "body_text": "Text"}, True, True);
         checks.check();
     }
 }

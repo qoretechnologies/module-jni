@@ -58,6 +58,9 @@ hashdecl OdsWriteSheetInfo {
 /** The file or stream is written only with commit() or
     @ref DataProvider::AbstractDataProvider::finishCreate() "finishCreate()"; a provider that is released with records that
     were neither written nor given up with rollback() raises an exception
+
+    The records stay in memory until they are written or given up; trusted code can limit them with
+    @ref DataProvider::AbstractDataProcessor::setKeepLimit() "setKeepLimit()".
 */
 public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
     public {
@@ -408,6 +411,11 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
                 error("ODS-WRITE-OPTION-ERROR", "the %y option is used only with the \"sheets\" option", opt);
             }
         }
+        if (opts.worksheet) {
+            if (*string issue = OdsWriter::sheetNameIssue(opts.worksheet)) {
+                error("ODS-WRITE-OPTION-ERROR", "invalid \"worksheet\" option %y: %s", opts.worksheet, issue);
+            }
+        }
         hash<string, string> formats = {};
         if (opts.column_formats) {
             checkColumnFormats(opts.column_formats);
@@ -717,12 +725,26 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
         or the condition of a worksheet cannot be evaluated for the record
     */
     private *hash<auto> createRecordImpl(hash<auto> rec, *hash<auto> create_options) {
+        if (!keep_limited) {
+            return writeRecord(rec);
+        }
+        on_error cancelKeptRecord();
+        hash<auto> rv = writeRecord(rec);
+        acceptKeptRecord();
+        return rv;
+    }
+
+    #! Writes a record; a limit is asked for each row that is kept
+    private:internal hash<auto> writeRecord(hash<auto> rec) {
         if (sheets) {
             return createSheetRecord(rec);
         }
         # without headers, the first record's keys are the columns
         if (!created && !opts.headers && (opts.column_formats || opts.column_masks || opts.column_headers)) {
             checkColumns(opts{"column_formats", "column_masks", "column_headers"}, keys rec);
+        }
+        if (keep_limited) {
+            keepValue("ods-write", rec);
         }
         writer.writeRow(getRow(rec));
         ++created;
@@ -751,15 +773,28 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
                 "%s; with \"unmatched\": \"skip\", records that match no worksheet are skipped", record_no,
                 (foldl $1 + "; " + $2, (map sprintf("%y: %s", $1.name, $1.when), sheets)));
         }
+        if (keep_limited) {
+            # each worksheet keeps a row of its own
+            map keepValue("ods-write", rec), targets;
+        }
         hash<auto> row = getRow(rec);
+        list<string> columns = keys rec;
+        # a record that cannot be written to one of its worksheets is written to none
         foreach int i in (targets) {
             # the first record written to a worksheet without columns: its keys are the columns
             if (!sheets[i].columns) {
-                list<string> columns = keys rec;
                 checkColumns(sheets[i].column_opts, columns, sprintf("worksheet %y", sheets[i].name));
+            }
+            # writeRow() checks the row again, so the check is not needed for a single worksheet
+            if (targets.size() > 1) {
+                writer.checkRow(i, row);
+            }
+        }
+        foreach int i in (targets) {
+            writer.writeRow(i, row);
+            if (!sheets[i].columns) {
                 sheets[i].columns = columns;
             }
-            writer.writeRow(i, row);
             ++sheets[i].count;
         }
         ++created;
@@ -826,6 +861,8 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
         # taken out first: the writer is not used again if it cannot be closed, or if code of the output calls this
         # provider
         OdsWriter w = remove writer;
+        # after the writer is gone
+        on_exit releaseAllKept();
         on_exit {
             Priv::JavaObjectCloser::close(w);
             delete w;
@@ -840,6 +877,7 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
         output.setDone();
         if (writer) {
             # taken out first: the records are given up even if the writer cannot be closed
+            on_exit releaseAllKept();
             OdsWriter w = remove writer;
             Priv::JavaObjectCloser::close(w);
             delete w;
