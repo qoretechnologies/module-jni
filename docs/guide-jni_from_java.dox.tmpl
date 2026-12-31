@@ -239,6 +239,15 @@ Object obj = newClassData.cls.getDeclaredConstructor().newInstance();
 # ...
     @endcode
 
+    A compiler that %Qore code creates without a class loader uses the class loader of the %Program whose code creates
+    it, also when a parent %Program imported the class:
+    - for an object created with reflection, this is the %Program that the class was looked up in (ex: \c child in
+      <tt>Class::forName(child, "QoreJavaCompiler").newObject()</tt>)
+    - a Java subclass of the compiler whose constructor calls \c super() without a class loader uses the class loader of
+      the %Program that owns the subclass
+    - in a call that a restricting sandbox governs, the constructor raises an exception if the %Program is not known
+      (ex: in library code); give the class loader as an argument there
+
     @note
     - The \c qjavac helper script can be used to compile Java sources to class files; ex
       @verbatim qjavac -cp my-jar.jar MySource.java @endverbatim

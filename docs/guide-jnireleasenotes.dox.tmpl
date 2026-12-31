@@ -158,6 +158,11 @@
       class of the root namespace that the %Program used in Java already, so that a cast of an object of such a class
       failed with a \c ClassCastException; it now uses the class of the %Program (see @ref jni_child_program_classes)
       (<a href="https://github.com/qoretechnologies/qore/issues/10384">issue 10384</a>)
+    - Fixed: \c QoreJavaCompiler (and \c QoreKotlinCompiler) created without an explicit class loader in a child
+      %Program used the parent %Program's class loader when the compiler class had been imported by the parent
+      %Program; it now uses the class loader of the %Program whose code creates it; if that %Program is not known in
+      a call that a restricting sandbox governs (ex: through library code), the call is refused
+      (<a href="https://github.com/qoretechnologies/qore/issues/10386">issue 10386</a>)
     - Fixed: the JVM refused the Java class of a %Python module with a \c clone() function (such as PyTorch), and of a
       class with a static method over an inherited method that is not public or over an abstract method of an interface
       ("Duplicate method name")
