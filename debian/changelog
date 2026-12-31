@@ -1,3 +1,11 @@
+qore-jni-module (3.0.2~git20261231.1+ds-0qore1~ubuntu26.04) resolute; urgency=medium
+
+  * The write data providers ask the limit for kept records.
+  * The Java and Kotlin compilers use the class loader of the calling
+    Program.
+
+ -- David Nichols <david@qore.org>  Thu, 31 Dec 2026 22:00:00 +0000
+
 qore-jni-module (3.0.1~git20261231.1+ds-0qore1~ubuntu26.04) resolute; urgency=medium
 
   * Limit the size of a record and of a poll of a Kafka consumer.

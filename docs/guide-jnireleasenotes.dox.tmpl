@@ -4,11 +4,8 @@
 
     @tableofcontents
 
-    @section jni_3_0_1 jni Module Version 3.0.1
+    @section jni_3_0_2 jni Module Version 3.0.2
 
-    - \c KafkaDataProvider 2.6: the size of a record and of a poll is limited (64 MiB by default); a consumer stops at a
-      larger record and skips no record; set the new options \c max.record.bytes and \c max.poll.bytes for larger
-      records
     - the write data providers for Avro, EML, Excel, ICS, ODP, ODS, ODT, PowerPoint, VCF and Word files, for
       spreadsheets and for JasperReports reports ask the object given with \c setKeepLimit() before they keep a
       record in memory (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
@@ -18,6 +15,17 @@
     - \c ExcelDataProvider 1.9: a record that cannot be written leaves no incomplete row in the workbook
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
     - emojis can be written to ODS, ODT and ODP files
+    - Fixed: \c QoreJavaCompiler (and \c QoreKotlinCompiler) created without an explicit class loader in a child
+      %Program used the parent %Program's class loader when the compiler class had been imported by the parent
+      %Program; it now uses the class loader of the %Program whose code creates it; see
+      @ref jni_dynamic_imports_compile
+      (<a href="https://github.com/qoretechnologies/qore/issues/10386">issue 10386</a>)
+
+    @section jni_3_0_1 jni Module Version 3.0.1
+
+    - \c KafkaDataProvider 2.6: the size of a record and of a poll is limited (64 MiB by default); a consumer stops at a
+      larger record and skips no record; set the new options \c max.record.bytes and \c max.poll.bytes for larger
+      records
 
     @section jni_3_0_0 jni Module Version 3.0.0
 
@@ -167,11 +175,6 @@
       class of the root namespace that the %Program used in Java already, so that a cast of an object of such a class
       failed with a \c ClassCastException; it now uses the class of the %Program (see @ref jni_child_program_classes)
       (<a href="https://github.com/qoretechnologies/qore/issues/10384">issue 10384</a>)
-    - Fixed: \c QoreJavaCompiler (and \c QoreKotlinCompiler) created without an explicit class loader in a child
-      %Program used the parent %Program's class loader when the compiler class had been imported by the parent
-      %Program; it now uses the class loader of the %Program whose code creates it; if that %Program is not known in
-      a call that a restricting sandbox governs (ex: through library code), the call is refused
-      (<a href="https://github.com/qoretechnologies/qore/issues/10386">issue 10386</a>)
     - Fixed: the JVM refused the Java class of a %Python module with a \c clone() function (such as PyTorch), and of a
       class with a static method over an inherited method that is not public or over an abstract method of an interface
       ("Duplicate method name")

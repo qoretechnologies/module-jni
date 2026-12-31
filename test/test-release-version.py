@@ -18,12 +18,13 @@ class ReleaseVersionTest(unittest.TestCase):
         cmake = (ROOT / 'CMakeLists.txt').read_text()
         version = '.'.join(re.search(rf'set\s*\(VERSION_{part}\s+(\d+)\)', cmake)[1]
                            for part in ('MAJOR', 'MINOR', 'PATCH'))
-        self.assertEqual('3.0.1', version)
+        self.assertEqual('3.0.2', version)
         self.assertIn('Version: ' + version + '\n', (ROOT / 'qore-jni-module.spec').read_text())
         self.assertTrue((ROOT / 'debian/changelog').read_text().startswith('qore-jni-module (' + version + '~'))
         notes = (ROOT / 'docs/guide-jnireleasenotes.dox.tmpl').read_text()
         sections = re.findall(r'@section\s+(jni_\S+)\s+jni Module Version (\S+)', notes)
-        self.assertEqual([('jni_3_0_1', version), ('jni_3_0_0', '3.0.0'), ('jni_2_4_0', '2.4.0')], sections[:3])
+        self.assertEqual([('jni_3_0_2', version), ('jni_3_0_1', '3.0.1'), ('jni_3_0_0', '3.0.0'),
+                          ('jni_2_4_0', '2.4.0')], sections[:4])
         self.assertFalse(any(v.startswith(('2.5', '2.6', '2.7')) for _, v in sections))
 
     def test_api_since_and_migration_help_use_the_released_version(self):

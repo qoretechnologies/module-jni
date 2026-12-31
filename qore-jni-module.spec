@@ -26,7 +26,7 @@
 %global __brp_java_repack_jars %{nil}
 %global _find_debuginfo_dwz_opts %{nil}
 Name: qore-jni-module
-Version: 3.0.1
+Version: 3.0.2
 Release: 1%{?dist}
 Summary: Bidirectional Java bridge and Java data providers for Qore
 License: MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND EPL-2.0 AND LGPL-2.1-or-later AND LGPL-3.0-or-later AND MPL-1.1 AND MPL-2.0 AND LicenseRef-Public-Domain AND LicenseRef-OpenPDF-notices AND LicenseRef-W3C-notices
@@ -410,6 +410,10 @@ qore-data-provider-i18n --no-color --check-source-tree --require-standard-locale
 %doc %{_docdir}/%{name}-doc/
 %endif
 %changelog
+* Thu Dec 31 2026 David Nichols <david@qore.org> - 3.0.2-1
+- The write data providers ask the limit for kept records.
+- The Java and Kotlin compilers use the class loader of the calling Program.
+
 * Thu Dec 31 2026 David Nichols <david@qore.org> - 3.0.1-1
 - Limit the size of a record and of a poll of a Kafka consumer.
 

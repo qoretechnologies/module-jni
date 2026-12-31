@@ -10,7 +10,7 @@ project(qore-jni-module)
 
 set (VERSION_MAJOR 3)
 set (VERSION_MINOR 0)
-set (VERSION_PATCH 1)
+set (VERSION_PATCH 2)
 
 set (BYTE_BUDDY_JAR ${CMAKE_SOURCE_DIR}/byte-buddy/byte-buddy-1.18.10.jar)
 
