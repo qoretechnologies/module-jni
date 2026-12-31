@@ -454,6 +454,10 @@ OdpReadDataProvider dp("input.odp", {"max_size": 1024 * 1024, "max_uncompressed_
       record sets the columns; before, the
       error did not say why
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - a character that an XML document cannot contain, such as a control character, is written as \c "?", as in the
+      Office formats; before, the file could not be read
+    - a character outside the Basic Multilingual Plane, such as an emoji, does not make the written file unreadable any
+      more
 
     @section OdpDataProvider_v1_4 OdpDataProvider Module Version 1.4
     - a @ref OdpDataProvider::OdpWriteDataProvider "OdpWriteDataProvider" writes its file or stream only with

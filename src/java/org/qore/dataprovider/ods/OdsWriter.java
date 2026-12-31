@@ -67,6 +67,8 @@ import java.util.Map;
 import org.qore.jni.Hash;
 import org.qore.dataprovider.format.SpreadsheetFormatCode;
 import org.qore.dataprovider.format.SpreadsheetSheetName;
+import org.qore.dataprovider.format.OdfContent;
+import org.qore.dataprovider.format.XmlText;
 
 /**
  * Helper class for writing ODS (OpenDocument Spreadsheet) files from Qore.
@@ -359,7 +361,8 @@ public class OdsWriter implements Closeable {
         }
         for (int i = 0; i < state.headers.size(); i++) {
             OdfTableCell cell = state.table.getCellByPosition(i, state.rowOffset + state.currentRow);
-            cell.setStringValue(state.columnHeaders.getOrDefault(state.headers.get(i), state.headers.get(i)));
+            cell.setStringValue(XmlText.clean(state.columnHeaders.getOrDefault(state.headers.get(i),
+                state.headers.get(i))));
         }
         state.currentRow++;
         state.headersWritten = true;
@@ -620,7 +623,7 @@ public class OdsWriter implements Closeable {
     private static OdfElement createPart(OdfFileDom dom, SpreadsheetFormatCode.Part part) {
         if (part instanceof SpreadsheetFormatCode.Literal) {
             NumberTextElement text = new NumberTextElement(dom);
-            text.setTextContent(((SpreadsheetFormatCode.Literal) part).text);
+            text.setTextContent(XmlText.clean(((SpreadsheetFormatCode.Literal) part).text));
             return text;
         }
         if (part instanceof SpreadsheetFormatCode.TextValue) {
@@ -725,7 +728,7 @@ public class OdsWriter implements Closeable {
         } else if (value instanceof Date) {
             setDateTimeValue(cell, LocalDateTime.ofInstant(((Date) value).toInstant(), ZoneId.systemDefault()));
         } else {
-            cell.setStringValue(value.toString());
+            cell.setStringValue(XmlText.clean(value.toString()));
         }
     }
 
@@ -748,7 +751,7 @@ public class OdsWriter implements Closeable {
      */
     public void writeToFile(String path) throws Exception {
         finish();
-        document.save(path);
+        OdfContent.save(document, path);
     }
 
     /**
@@ -756,7 +759,7 @@ public class OdsWriter implements Closeable {
      */
     public void writeToStream(OutputStream stream) throws Exception {
         finish();
-        document.save(stream);
+        OdfContent.save(document, stream);
     }
 
     /**
@@ -772,7 +775,7 @@ public class OdsWriter implements Closeable {
     public byte[] getBytes() throws Exception {
         finish();
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            document.save(out);
+            OdfContent.save(document, out);
             return out.toByteArray();
         }
     }

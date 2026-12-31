@@ -44,6 +44,8 @@ import java.util.ArrayList;
 import java.util.Date;
 
 import org.qore.jni.Hash;
+import org.qore.dataprovider.format.OdfContent;
+import org.qore.dataprovider.format.XmlText;
 
 /**
  * Helper class for writing ODT (OpenDocument Text) documents.
@@ -137,7 +139,7 @@ public class OdtWriter implements Closeable {
             OfficeTextElement contentRoot = document.getContentRoot();
             TextHElement heading = document.getContentDom().newOdfElement(TextHElement.class);
             heading.setTextOutlineLevelAttribute(level);
-            heading.setTextContent(text != null ? text : "");
+            heading.setTextContent(text != null ? XmlText.clean(text) : "");
             contentRoot.appendChild(heading);
             ++recordCount;
         } catch (Exception e) {
@@ -162,7 +164,7 @@ public class OdtWriter implements Closeable {
         try {
             OfficeTextElement contentRoot = document.getContentRoot();
             TextPElement para = document.getContentDom().newOdfElement(TextPElement.class);
-            para.setTextContent(text != null ? text : "");
+            para.setTextContent(text != null ? XmlText.clean(text) : "");
             contentRoot.appendChild(para);
             ++recordCount;
         } catch (Exception e) {
@@ -215,7 +217,7 @@ public class OdtWriter implements Closeable {
             OdfTableRow headerRow = currentTable.getRowByIndex(0);
             for (int i = 0; i < headers.size(); i++) {
                 OdfTableCell cell = headerRow.getCellByIndex(i);
-                cell.setStringValue(headers.get(i));
+                cell.setStringValue(XmlText.clean(headers.get(i)));
             }
             headersWritten = true;
             tableRowIndex = 1;
@@ -227,7 +229,7 @@ public class OdtWriter implements Closeable {
         for (int i = 0; i < headers.size(); i++) {
             OdfTableCell cell = row.getCellByIndex(i);
             Object value = data.get(headers.get(i));
-            cell.setStringValue(valueToString(value));
+            cell.setStringValue(XmlText.clean(valueToString(value)));
         }
         ++tableRowIndex;
         ++recordCount;
@@ -256,7 +258,7 @@ public class OdtWriter implements Closeable {
      * @param path The file path to write to
      */
     public void writeToFile(String path) throws Exception {
-        document.save(path);
+        OdfContent.save(document, path);
     }
 
     /**
@@ -265,7 +267,7 @@ public class OdtWriter implements Closeable {
      * @param stream The output stream to write to
      */
     public void writeToStream(OutputStream stream) throws Exception {
-        document.save(stream);
+        OdfContent.save(document, stream);
     }
 
     /**
@@ -284,7 +286,7 @@ public class OdtWriter implements Closeable {
      */
     public byte[] getBytes() throws Exception {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            document.save(out);
+            OdfContent.save(document, out);
             return out.toByteArray();
         }
     }

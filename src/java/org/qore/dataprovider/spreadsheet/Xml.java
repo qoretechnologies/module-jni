@@ -110,40 +110,4 @@ final class Xml {
         }
         return null;
     }
-
-    /**
-     * Returns the text of a string, with each character that XML 1.0 cannot hold replaced by {@code ?}, as Apache
-     * POI writes them
-     */
-    static String xmlText(String s) {
-        StringBuilder sb = null;
-        for (int i = 0; i < s.length(); ++i) {
-            char c = s.charAt(i);
-            boolean ok;
-            if (c < 0x20) {
-                ok = c == '\t' || c == '\n' || c == '\r';
-            } else if (Character.isHighSurrogate(c)) {
-                ok = i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1));
-                if (ok) {
-                    if (sb != null) {
-                        sb.append(c).append(s.charAt(i + 1));
-                    }
-                    ++i;
-                    continue;
-                }
-            } else if (Character.isLowSurrogate(c)) {
-                ok = false;
-            } else {
-                ok = c != 0xfffe && c != 0xffff;
-            }
-            if (!ok && sb == null) {
-                sb = new StringBuilder(s.length());
-                sb.append(s, 0, i);
-            }
-            if (sb != null) {
-                sb.append(ok ? c : '?');
-            }
-        }
-        return sb == null ? s : sb.toString();
-    }
 }

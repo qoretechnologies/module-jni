@@ -24,9 +24,10 @@ package org.qore.dataprovider.format;
 /**
  * The rules for the names of the worksheets of a written workbook
  *
- * A worksheet name is not empty, and two worksheets of a workbook cannot have names that differ only in case.  An
- * Excel worksheet name also has at most 31 characters, contains none of {@code : \ / ? * [ ]}, and does not begin
- * or end with an apostrophe, as Apache POI checks them; an OpenDocument table name has no other rules.
+ * A worksheet name is not empty and has no character that XML cannot contain, and two worksheets of a workbook cannot
+ * have names that differ only in case.  An Excel worksheet name also has at most 31 characters, contains none of
+ * {@code : \ / ? * [ ]}, and does not begin or end with an apostrophe, as Apache POI checks them; an OpenDocument
+ * table name has no other rules.
  */
 public final class SpreadsheetSheetName {
     /** The maximum length of an Excel worksheet name */
@@ -48,6 +49,10 @@ public final class SpreadsheetSheetName {
     public static String issue(String name, boolean excel) {
         if (name == null || name.isEmpty()) {
             return "a worksheet name cannot be empty";
+        }
+        // not replaced, as two names could become the same
+        if (!XmlText.clean(name).equals(name)) {
+            return "it contains a character that an XML document cannot contain, such as a control character";
         }
         if (!excel) {
             return null;

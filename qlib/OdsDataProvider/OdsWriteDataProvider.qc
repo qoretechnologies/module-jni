@@ -411,6 +411,11 @@ public class OdsWriteDataProvider inherits DataProvider::AbstractDataProvider {
                 error("ODS-WRITE-OPTION-ERROR", "the %y option is used only with the \"sheets\" option", opt);
             }
         }
+        if (opts.worksheet) {
+            if (*string issue = OdsWriter::sheetNameIssue(opts.worksheet)) {
+                error("ODS-WRITE-OPTION-ERROR", "invalid \"worksheet\" option %y: %s", opts.worksheet, issue);
+            }
+        }
         hash<string, string> formats = {};
         if (opts.column_formats) {
             checkColumnFormats(opts.column_formats);

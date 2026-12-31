@@ -34,6 +34,7 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
 
 import org.qore.dataprovider.format.SpreadsheetFormatCode;
+import org.qore.dataprovider.format.XmlText;
 
 /**
  * Writes an OpenDocument Spreadsheet (.ods) workbook to memory as a stream
@@ -181,7 +182,7 @@ final class OdsSink extends SheetSink {
             }
         }
         xw.writeStartElement(OdsSource.NS_TABLE, "table");
-        xw.writeAttribute(OdsSource.NS_TABLE, "name", Xml.xmlText(name));
+        xw.writeAttribute(OdsSource.NS_TABLE, "name", XmlText.clean(name));
         // ODF requires a table to declare its columns before its rows
         xw.writeEmptyElement(OdsSource.NS_TABLE, "table-column");
         if (columns > 1) {
@@ -233,7 +234,7 @@ final class OdsSink extends SheetSink {
             String text;
             if (v instanceof String) {
                 xw.writeAttribute(OdsSource.NS_OFFICE, "value-type", "string");
-                writeText(Xml.xmlText((String)v));
+                writeText(XmlText.clean((String)v));
                 xw.writeEndElement();
                 continue;
             } else if (v instanceof Long || v instanceof Double) {
@@ -436,7 +437,7 @@ final class OdsSink extends SheetSink {
     private static void writePart(XMLStreamWriter w, SpreadsheetFormatCode.Part part) throws XMLStreamException {
         if (part instanceof SpreadsheetFormatCode.Literal) {
             w.writeStartElement(NS_NUMBER, "text");
-            w.writeCharacters(Xml.xmlText(((SpreadsheetFormatCode.Literal)part).text));
+            w.writeCharacters(XmlText.clean(((SpreadsheetFormatCode.Literal)part).text));
             w.writeEndElement();
             return;
         }

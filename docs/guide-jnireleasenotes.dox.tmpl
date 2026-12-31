@@ -39,6 +39,8 @@
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
     - \c ExcelDataProvider 1.9: a record that cannot be written leaves no incomplete row in the workbook
       (<a href="https://github.com/qoretechnologies/qore/issues/10454">issue 10454</a>)
+    - \c OdsDataProvider 1.7, \c OdtDataProvider 1.5 and \c OdpDataProvider 1.5: emojis and control characters in the
+      values do not make the written file unreadable any more
     - Fixed: Java code that clears the class loader context of its thread and then calls
       @ref org.qore.jni.QoreJavaApi.initQore() gets the global Java context of the module also in a process that %Qore
       started; a Debug build of the module ended there with a failed assertion.  Java code that must not reach this
